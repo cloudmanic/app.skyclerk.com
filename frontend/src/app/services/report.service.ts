@@ -52,6 +52,14 @@ export class ReportService {
 	}
 
 	//
+	// Get the income statement PDF. Both dates are included in the statement.
+	//
+	getIncomeStatementPdf(start: string, end: string): Observable<Blob> {
+		let accountId = localStorage.getItem('account_id');
+		return this.http.get(`${environment.app_server}/api/v3/${accountId}/reports/income-statement?start=${start}&end=${end}`, { responseType: 'blob' });
+	}
+
+	//
 	// Get profit loss by cateogry
 	//
 	getProfitLossByCategory(start: Date, end: Date, sort: string): Observable<PnlNameAmount[]> {
