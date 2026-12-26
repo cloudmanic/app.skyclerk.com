@@ -41,7 +41,7 @@ func GetLabelsPnL(db models.Datastore, accountId uint, start time.Time, end time
 	sql := "SELECT LabelsName as name, SUM(LedgerAmount) as amount FROM LabelsToLedger "
 	sql = sql + "JOIN Ledger ON LabelsToLedger.LabelsToLedgerLedgerId = Ledger.LedgerId "
 	sql = sql + "JOIN Labels ON Labels.LabelsId = LabelsToLedger.LabelsToLedgerLabelId "
-	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ? "
+	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ? "
 	sql = sql + "GROUP BY LabelsName ORDER BY name "
 
 	// Struct we return
@@ -56,7 +56,7 @@ func GetLabelsPnL(db models.Datastore, accountId uint, start time.Time, end time
 	sql = sql + sort
 
 	// Run query
-	db.New().Raw(sql, accountId, start.Format("2006-01-02"), end.Format("2006-01-02")).Scan(&rt)
+	db.New().Raw(sql, accountId, start.Format("2006-01-02"), dayAfter(end)).Scan(&rt)
 
 	// Return happy.
 	return rt
@@ -69,7 +69,7 @@ func GetCategoriesPnL(db models.Datastore, accountId uint, start time.Time, end 
 	// SQL String
 	sql := "SELECT CategoriesName as name, SUM(LedgerAmount) as amount "
 	sql = sql + "FROM Ledger JOIN Categories ON Categories.CategoriesId = Ledger.LedgerCategoryId "
-	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ? "
+	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ? "
 	sql = sql + "GROUP BY CategoriesName ORDER BY name "
 
 	// Struct we return
@@ -84,7 +84,7 @@ func GetCategoriesPnL(db models.Datastore, accountId uint, start time.Time, end 
 	sql = sql + sort
 
 	// Run query
-	db.New().Raw(sql, accountId, start.Format("2006-01-02"), end.Format("2006-01-02")).Scan(&rt)
+	db.New().Raw(sql, accountId, start.Format("2006-01-02"), dayAfter(end)).Scan(&rt)
 
 	// Return happy.
 	return rt
@@ -100,7 +100,7 @@ func GetIncomeByContact(db models.Datastore, accountId uint, start time.Time, en
 	sql = sql + "sum(LedgerAmount) AS amount "
 	sql = sql + "FROM Ledger "
 	sql = sql + "JOIN Contacts ON Contacts.ContactsId = Ledger.LedgerContactId "
-	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ? "
+	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ? "
 	sql = sql + "AND LedgerAmount > 0 GROUP BY name ORDER BY name "
 
 	// Struct we return
@@ -115,7 +115,7 @@ func GetIncomeByContact(db models.Datastore, accountId uint, start time.Time, en
 	sql = sql + sort
 
 	// Run query
-	db.New().Raw(sql, accountId, start.Format("2006-01-02"), end.Format("2006-01-02")).Scan(&rt)
+	db.New().Raw(sql, accountId, start.Format("2006-01-02"), dayAfter(end)).Scan(&rt)
 
 	// Return happy.
 	return rt
@@ -131,7 +131,7 @@ func GetExpenseByContact(db models.Datastore, accountId uint, start time.Time, e
 	sql = sql + "sum(LedgerAmount) AS amount "
 	sql = sql + "FROM Ledger "
 	sql = sql + "JOIN Contacts ON Contacts.ContactsId = Ledger.LedgerContactId "
-	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ? "
+	sql = sql + "WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ? "
 	sql = sql + "AND LedgerAmount < 0 GROUP BY name ORDER BY name "
 
 	// Struct we return
@@ -146,7 +146,7 @@ func GetExpenseByContact(db models.Datastore, accountId uint, start time.Time, e
 	sql = sql + sort
 
 	// Run query
-	db.New().Raw(sql, accountId, start.Format("2006-01-02"), end.Format("2006-01-02")).Scan(&rt)
+	db.New().Raw(sql, accountId, start.Format("2006-01-02"), dayAfter(end)).Scan(&rt)
 
 	// Return happy.
 	return rt
@@ -170,7 +170,7 @@ func GetPnL(db models.Datastore, accountId uint, start time.Time, end time.Time,
 	// Build sql based on group type (SQLite syntax)
 	switch group {
 	case "month":
-		sql = "SELECT strftime('%Y-%m', LedgerDate) AS date, SUM(LedgerAmount) AS profit, SUM(CASE WHEN LedgerAmount>0 THEN LedgerAmount ELSE 0 END) AS income, SUM(CASE WHEN LedgerAmount<0 THEN LedgerAmount ELSE 0 END) AS expense FROM Ledger WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ? GROUP BY strftime('%Y-%m', LedgerDate) ORDER BY date " + sort
+		sql = "SELECT strftime('%Y-%m', LedgerDate) AS date, SUM(LedgerAmount) AS profit, SUM(CASE WHEN LedgerAmount>0 THEN LedgerAmount ELSE 0 END) AS income, SUM(CASE WHEN LedgerAmount<0 THEN LedgerAmount ELSE 0 END) AS expense FROM Ledger WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ? GROUP BY strftime('%Y-%m', LedgerDate) ORDER BY date " + sort
 
 	case "quarter":
 		sql = `SELECT strftime('%Y', LedgerDate) || '-Q' || CAST((CAST(strftime('%m', LedgerDate) AS INTEGER) + 2) / 3 AS TEXT) AS date,
@@ -178,7 +178,7 @@ func GetPnL(db models.Datastore, accountId uint, start time.Time, end time.Time,
 		SUM(CASE WHEN LedgerAmount>0 THEN LedgerAmount ELSE 0 END) AS income,
 		SUM(CASE WHEN LedgerAmount<0 THEN LedgerAmount ELSE 0 END) AS expense
 		FROM Ledger
-		WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ?
+		WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ?
 		GROUP BY date ORDER BY date ` + sort
 
 	case "year":
@@ -187,7 +187,7 @@ func GetPnL(db models.Datastore, accountId uint, start time.Time, end time.Time,
 		SUM(CASE WHEN LedgerAmount>0 THEN LedgerAmount ELSE 0 END) AS income,
 		SUM(CASE WHEN LedgerAmount<0 THEN LedgerAmount ELSE 0 END) AS expense
 		FROM Ledger
-		WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate <= ?
+		WHERE LedgerAccountId = ? AND LedgerDate >= ? AND LedgerDate < ?
 		GROUP BY date ORDER BY date ` + sort
 
 	default:
@@ -195,7 +195,7 @@ func GetPnL(db models.Datastore, accountId uint, start time.Time, end time.Time,
 	}
 
 	// Run query
-	db.New().Raw(sql, accountId, start.Format("2006-01-02"), end.Format("2006-01-02")).Scan(&rt)
+	db.New().Raw(sql, accountId, start.Format("2006-01-02"), dayAfter(end)).Scan(&rt)
 
 	// Return happy.
 	return rt
@@ -221,6 +221,14 @@ func GetCurrentYearPnL(db models.Datastore, accountId uint, year int) YearPnL {
 
 	// Return happy.
 	return rt
+}
+
+//
+// dayAfter returns the day after a date, for use as an exclusive upper bound. LedgerDate is
+// stored as text with a time, so comparing it to the end date itself would skip that whole day.
+//
+func dayAfter(end time.Time) string {
+	return end.AddDate(0, 0, 1).Format("2006-01-02")
 }
 
 /* End File */

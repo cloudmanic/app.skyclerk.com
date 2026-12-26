@@ -7,12 +7,15 @@
 package controllers
 
 import (
+	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"app.skyclerk.com/backend/library/helpers"
 	"app.skyclerk.com/backend/library/reports"
+	"app.skyclerk.com/backend/services"
 )
 
 //
@@ -99,6 +102,63 @@ func (t *Controller) ReportsCurrentPnl(c *gin.Context) {
 
 	// Return happy JSON
 	c.JSON(200, pl)
+}
+
+//
+// ReportsIncomeStatement returns an income statement PDF for a date range. The start and end
+// dates are required, inclusive, and formatted as YYYY-MM-DD.
+//
+func (t *Controller) ReportsIncomeStatement(c *gin.Context) {
+	const layout = "2006-01-02"
+
+	// A bad date must fail here, because a statement for the wrong period looks correct.
+	errs := gin.H{}
+	start, startErr := time.Parse(layout, c.Query("start"))
+	end, endErr := time.Parse(layout, c.Query("end"))
+
+	if startErr != nil {
+		errs["start"] = "The start field must be a date formatted as YYYY-MM-DD."
+	}
+
+	if endErr != nil {
+		errs["end"] = "The end field must be a date formatted as YYYY-MM-DD."
+	}
+
+	if len(errs) == 0 && end.Before(start) {
+		errs["end"] = "The end date must be on or after the start date."
+	}
+
+	if len(errs) > 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"errors": errs})
+		return
+	}
+
+	// Get the account, for its name and currency.
+	account, err := t.db.GetAccountById(uint(c.MustGet("accountId").(int)))
+
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"errors": gin.H{"system": "Account not found."}})
+		return
+	}
+
+	// Build the statement and draw it.
+	var pdf []byte
+	statement, err := reports.GetIncomeStatement(t.db, account.Id, start, end)
+
+	if err == nil {
+		pdf, err = reports.RenderIncomeStatementPDF(account, statement)
+	}
+
+	if err != nil {
+		services.LogInfo("Unable to create income statement: " + err.Error())
+		c.JSON(http.StatusInternalServerError, gin.H{"errors": gin.H{"system": "Unable to create the income statement."}})
+		return
+	}
+
+	// Return the PDF as a download.
+	filename := fmt.Sprintf("income-statement-%s-to-%s.pdf", start.Format(layout), end.Format(layout))
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	c.Data(http.StatusOK, "application/pdf", pdf)
 }
 
 /* End File */
