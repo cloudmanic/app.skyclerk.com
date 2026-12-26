@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -658,6 +659,82 @@ func TestReportsCurrentPnl01(t *testing.T) {
 	st.Expect(t, err, nil)
 	st.Expect(t, results.Year, time.Now().Year())
 	st.Expect(t, helpers.Round(results.Value, 2), helpers.Round(total, 2))
+}
+
+//
+// TestReportsIncomeStatement01 - Get an income statement PDF, and reject bad date ranges.
+//
+func TestReportsIncomeStatement01(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	// Setup controllers
+	c := &Controller{}
+	c.SetDB(db)
+
+	account := test.GetRandomAccount(33)
+	db.New().Save(&account)
+
+	l := test.GetRandomLedger(33)
+	l.Date = helpers.ParseDateNoError("2019-03-31")
+	db.LedgerCreate(&l)
+
+	gin.SetMode("release")
+	gin.DisableConsoleColor()
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("accountId", 33)
+		c.Set("userId", uint(109))
+	})
+	r.GET("/api/v3/:account/reports/income-statement", c.ReportsIncomeStatement)
+
+	cases := []struct {
+		query string
+		code  int
+	}{
+		{"?start=2019-03-01&end=2019-03-31", 200},
+		{"?start=2019-03-31&end=2019-03-31", 200},
+		{"", 400},
+		{"?start=2019-03-01", 400},
+		{"?start=2019-02-30&end=2019-03-31", 400},
+		{"?start=2019-03-31&end=2019-03-01", 400},
+	}
+
+	for _, row := range cases {
+		req, _ := http.NewRequest("GET", "/api/v3/33/reports/income-statement"+row.query, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		st.Expect(t, w.Code, row.code)
+
+		if row.code == 200 {
+			st.Expect(t, w.Header().Get("Content-Type"), "application/pdf")
+			st.Expect(t, strings.HasPrefix(w.Body.String(), "%PDF-"), true)
+		}
+	}
+}
+
+//
+// TestReportsPnlEndDate01 - Entries on the end date are part of the report.
+//
+func TestReportsPnlEndDate01(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	for _, date := range []string{"2019-03-01", "2019-03-31", "2019-04-01"} {
+		l := test.GetRandomLedger(33)
+		l.Amount = 100
+		l.Date = helpers.ParseDateNoError(date)
+		db.LedgerCreate(&l)
+	}
+
+	rt := reports.GetPnL(db, 33, helpers.ParseDateNoError("2019-03-01"), helpers.ParseDateNoError("2019-03-31"), "year", "asc")
+
+	st.Expect(t, len(rt), 1)
+	st.Expect(t, rt[0].Income, 200.00)
 }
 
 /* End File */

@@ -97,6 +97,7 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.GET("/:account/reports/income-by-contact", t.ReportsIncomeByContact)
 		apiV1.GET("/:account/reports/expenses-by-contact", t.ReportsExpensesByContact)
 		apiV1.GET("/:account/reports/pnl-current-year", t.ReportsCurrentPnl)
+		apiV1.GET("/:account/reports/income-statement", t.ReportsIncomeStatement)
 
 		// Stripe
 		apiV1.GET("/:account/stripe/authorize", t.StripeAuthorizeURL)
