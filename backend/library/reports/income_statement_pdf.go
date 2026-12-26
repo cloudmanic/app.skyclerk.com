@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/go-pdf/fpdf"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/text/currency"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -57,6 +58,7 @@ var (
 type moneyFormatter struct {
 	printer  *message.Printer
 	currency string
+	symbol   string
 	scale    int
 }
 
@@ -165,11 +167,7 @@ func (p *statementPDF) drawSummary() {
 		amount := p.money.format(tile.amount)
 		p.text("B", 16, tile.color)
 
-		// Shrink very large amounts so they stay inside the tile.
-		if w := p.GetStringWidth(amount); w > width-24 {
-			p.SetFontSize(16 * (width - 24) / w)
-		}
-
+		p.shrinkToFit(amount, width-24)
 		p.CellFormat(width-24, 20, amount, "", 0, "L", false, 0, "")
 	}
 
@@ -255,7 +253,13 @@ func (p *statementPDF) amountRow(label string, amount float64, height float64) {
 	labelWidth := pdfWidth - pdfAmountWidth - pdfPercentWidth
 
 	p.CellFormat(labelWidth, height, p.fit(label, labelWidth-12), "", 0, "L", false, 0, "")
-	p.CellFormat(pdfAmountWidth, height, p.money.format(amount), "", 0, "R", false, 0, "")
+
+	money := p.money.format(amount)
+	size, _ := p.GetFontSize()
+	p.shrinkToFit(money, pdfAmountWidth)
+	p.CellFormat(pdfAmountWidth, height, money, "", 0, "R", false, 0, "")
+	p.SetFontSize(size)
+
 	p.CellFormat(pdfPercentWidth, height, p.money.percent(amount, p.statement.TotalIncome), "", 1, "R", false, 0, "")
 }
 
@@ -311,6 +315,17 @@ func (p *statementPDF) fit(s string, width float64) string {
 }
 
 //
+// shrinkToFit lowers the font size when text is too wide, so a large amount is never cut or overlapped.
+//
+func (p *statementPDF) shrinkToFit(s string, width float64) {
+	size, _ := p.GetFontSize()
+
+	if w := p.GetStringWidth(s); w > width {
+		p.SetFontSize(size * width / w)
+	}
+}
+
+//
 // newMoneyFormatter builds a formatter, using US English and US dollars for unknown values.
 //
 func newMoneyFormatter(locale string, code string) moneyFormatter {
@@ -318,6 +333,11 @@ func newMoneyFormatter(locale string, code string) moneyFormatter {
 
 	if err != nil {
 		tag = language.AmericanEnglish
+	}
+
+	// The PDF font has no other digits, such as the Arabic ones some locales default to.
+	if latin, err := tag.SetTypeForKey("nu", "latn"); err == nil {
+		tag = latin
 	}
 
 	unit, err := currency.ParseISO(code)
@@ -329,14 +349,58 @@ func newMoneyFormatter(locale string, code string) moneyFormatter {
 	// Some currencies, such as the yen, have no decimals.
 	scale, _ := currency.Standard.Rounding(unit)
 
-	return moneyFormatter{printer: message.NewPrinter(tag), currency: unit.String(), scale: scale}
+	return moneyFormatter{
+		printer:  message.NewPrinter(tag),
+		currency: unit.String(),
+		symbol:   currencySymbol(unit),
+		scale:    scale,
+	}
 }
 
 //
-// format prints an amount, with parentheses around negatives as accountants do.
+// currencySymbol returns the text to put before an amount. It falls back to the currency code
+// when the PDF font cannot draw the symbol, and adds a space after letters, as in "CHF 10.00".
+//
+func currencySymbol(unit currency.Unit) string {
+	symbol := message.NewPrinter(language.AmericanEnglish).Sprint(currency.NarrowSymbol(unit))
+
+	if !fontHas(robotoRegular, symbol) || !fontHas(robotoBold, symbol) {
+		symbol = unit.String()
+	}
+
+	if last := []rune(symbol); len(last) > 0 && unicode.IsLetter(last[len(last)-1]) {
+		symbol += "\u00a0"
+	}
+
+	return symbol
+}
+
+//
+// fontHas reports whether a font can draw every character of the text.
+//
+func fontHas(ttf []byte, s string) bool {
+	font, err := sfnt.Parse(ttf)
+
+	if err != nil {
+		return false
+	}
+
+	var buf sfnt.Buffer
+
+	for _, r := range s {
+		if index, err := font.GlyphIndex(&buf, r); err != nil || index == 0 {
+			return false
+		}
+	}
+
+	return true
+}
+
+//
+// format prints an amount with its currency symbol, with parentheses around negatives as accountants do.
 //
 func (m moneyFormatter) format(v float64) string {
-	s := m.printer.Sprint(number.Decimal(math.Abs(v), number.Scale(m.scale)))
+	s := m.symbol + m.printer.Sprint(number.Decimal(math.Abs(v), number.Scale(m.scale)))
 
 	if v < 0 {
 		return "(" + s + ")"
