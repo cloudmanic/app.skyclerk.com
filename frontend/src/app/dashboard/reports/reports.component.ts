@@ -38,6 +38,7 @@ export class ReportsComponent implements OnInit {
 	// Income statement vars.
 	incomeTotal: number = 0.00;
 	expenseTotal: number = 0.00;
+	pdfLoading: boolean = false;
 
 	//
 	// Constructor
@@ -104,6 +105,58 @@ export class ReportsComponent implements OnInit {
 				}
 			}
 		});
+	}
+
+	//
+	// Download the income statement as a PDF for the selected dates.
+	//
+	downloadPdf() {
+		// Large statements take a moment, so ignore repeat clicks.
+		if (this.pdfLoading) {
+			return;
+		}
+
+		let start = moment(this.startDate).format('YYYY-MM-DD');
+		let end = moment(this.endDate).format('YYYY-MM-DD');
+
+		if (start > end) {
+			alert("The start date must be on or before the end date.");
+			return;
+		}
+
+		this.pdfLoading = true;
+
+		this.reportService.getIncomeStatementPdf(start, end).takeUntil(this.destory).subscribe(
+			// Success
+			(pdf: Blob) => {
+				this.pdfLoading = false;
+				this.saveFile(pdf, `income-statement-${start}-to-${end}.pdf`);
+			},
+
+			// Error
+			() => {
+				this.pdfLoading = false;
+				alert("We could not create your PDF. Please try again.");
+			}
+		);
+	}
+
+	//
+	// Save a file to the user's computer. The API needs an auth header, so a plain link
+	// to the file would not work.
+	//
+	private saveFile(file: Blob, name: string) {
+		let url = window.URL.createObjectURL(file);
+		let link = document.createElement('a');
+
+		link.href = url;
+		link.download = name;
+		document.body.appendChild(link);
+		link.click();
+		document.body.removeChild(link);
+
+		// Some browsers read the file after the click returns, so free it later.
+		setTimeout(() => window.URL.revokeObjectURL(url), 10000);
 	}
 
 	//

@@ -173,12 +173,12 @@
                       <h1>{{ type }}</h1>
 
                       <ul class="list-actions-primary">
-                        <!-- <li>
-                          <a href="#">
-                            <i class="ico-print"></i>
-                            Print Graph
+                        <li>
+                          <a (click)="downloadPdf()">
+                            <i class="ico-export"></i>
+                            {{ pdfLoading ? 'Creating PDF...' : 'PDF' }}
                           </a>
-                        </li> -->
+                        </li>
                       </ul><!-- /.list-actions-primary -->
                     </div><!-- /.section-head -->
 
