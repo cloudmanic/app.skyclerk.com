@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"app.skyclerk.com/backend/models"
 	"github.com/gin-gonic/gin"
@@ -52,6 +53,34 @@ func TestAuthMiddleware01(t *testing.T) {
 
 	// Validate results
 	st.Expect(t, w.Body.String(), `{"error":"Account not found (001)."}`)
+}
+
+//
+// TestTouchAccountActivity01 - Only the last activity time changes, even when the row changed since it was read
+//
+func TestTouchAccountActivity01(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	// Create controller
+	c := &Controller{}
+	c.SetDB(db)
+
+	// Create a test user in DB (this function is in oauth_test.go)
+	_, account, _ := createTestUserInDB(db)
+
+	// Another request renames the account and changes its currency.
+	db.New().Model(&models.Account{}).Where("id = ?", account.Id).Updates(map[string]interface{}{"name": "Renamed Co", "currency": "EUR", "last_activity": time.Now().AddDate(0, 0, -3)})
+
+	c.touchAccountActivity(int64(account.Id))
+
+	// The rename is kept and the activity time is now.
+	after := models.Account{}
+	db.New().Find(&after, account.Id)
+	st.Expect(t, after.Name, "Renamed Co")
+	st.Expect(t, after.Currency, "EUR")
+	st.Expect(t, time.Since(after.LastActivity) < time.Minute, true)
 }
 
 //

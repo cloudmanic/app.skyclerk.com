@@ -64,16 +64,17 @@ func (t *Controller) AuthMiddleware() gin.HandlerFunc {
 		c.Set("accountId", int(accountID))
 
 		// Set last activity with account.
-		go func() {
-			account := models.Account{}
-			t.db.New().Find(&account, accountID)
-			account.LastActivity = time.Now()
-			t.db.New().Save(&account)
-		}()
+		go t.touchAccountActivity(accountID)
 
 		// On to next request in the Middleware chain.
 		c.Next()
 	}
+}
+
+// touchAccountActivity records that the account was just used. It writes only the last_activity
+// column, so it cannot undo a change another request makes to the same account at that moment.
+func (t *Controller) touchAccountActivity(accountID int64) {
+	t.db.New().Model(&models.Account{}).Where("id = ?", accountID).UpdateColumn("last_activity", time.Now())
 }
 
 //
