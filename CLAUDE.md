@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Skyclerk is a SaaS bookkeeping application with:
 - **Backend**: Go (Gin framework) serving RESTful API at `/api/v3`
-- **Frontend**: Angular 7.2 app in `frontend/` 
+- **Frontend**: React 19 + TypeScript app in `frontend/` (Vite, Tailwind CSS 4, react-router, TanStack Query)
 - **Admin**: Angular 8.1 app in `centcom/`
 - **Database**: SQLite with GORM ORM
 - **Cache**: SQLite-based key-value cache
@@ -47,10 +47,10 @@ go test ./... -timeout 10m -p 1
 ```bash
 cd frontend
 npm install
-npm start          # Dev server at http://localhost:4200
-npm run build      # Production build
-npm test           # Unit tests
-npm run e2e        # E2E tests
+npm run dev        # Dev server at http://localhost:4200
+npm run build      # Type-check and production build to frontend/dist
+npm test           # Unit tests (Vitest)
+npm run lint       # oxlint
 ```
 
 ## Key Patterns
@@ -62,7 +62,7 @@ npm run e2e        # E2E tests
 - Environment config via `.env` file (copy from `.env.sample`)
 
 ### API Conventions
-- Multi-tenant: URLs include account ID: `/api/v3/accounts/{accountId}/...`
+- Multi-tenant: URLs include account ID: `/api/v3/{accountId}/...`
 - Authentication: Bearer token in Authorization header
 - JSON responses with `response` wrapper for data
 
@@ -72,10 +72,12 @@ npm run e2e        # E2E tests
 - Mock external services with `gock`
 - Tests should never rely on a .env file Nor should it read a .env file
 
-### Frontend Routing
-- Main app routes: `/ledger`, `/settings`, `/contacts`, `/snapclerk`
-- Auth required except for `/login`, `/register`, `/forgot-password`
-- Angular services in `frontend/src/app/services/`
+### Frontend Structure
+- `frontend/src/design/` is the design system (same look as the iOS app); screens are built only from it
+- `frontend/src/api/` holds typed calls and data hooks; `frontend/src/lib/api.ts` is the server client
+- `frontend/src/features/<area>/` holds the screens; `frontend/src/app/router.tsx` lists every route
+- One test file per source file, beside it (`Thing.tsx` → `Thing.test.tsx`); tests use `src/test/server.ts` and never the network
+- Main routes: `/`, `/ledger`, `/snapclerk`, `/more`, `/reports`, `/settings/*`; signed-out: `/login`, `/register`, `/forgot-password`, `/reset-password`
 
 ## Commit Message Guidelines
 - Create commit messages that are detailed and explain the purpose of the change

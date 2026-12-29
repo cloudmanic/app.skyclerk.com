@@ -1,0 +1,12 @@
+/*
+ * Date: 2026-12-29
+ * Author: Spicer Matthews (spicer@skyclerk.com)
+ * Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+ */
+
+/* While a sheet made for paper is on the page, the printer gets that sheet alone, without the app around it. */
+@media print {
+  body:has(> [data-print-sheet]) > :not([data-print-sheet]) {
+    display: none !important;
+  }
+}

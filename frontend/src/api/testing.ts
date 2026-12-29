@@ -1,0 +1,91 @@
+//
+// Date: 2026-12-29
+// Author: Spicer Matthews (spicer@skyclerk.com)
+// Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
+import { signInForTest } from '../test/render'
+import type { Category, Contact, Label, LedgerEntry, StoredFile } from './types'
+
+/**
+ * Runs a read hook the way the app does, inside the data cache, so a test can wait for what it loads.
+ * The test person is signed in first unless told otherwise.
+ */
+export function renderApiHook<Result>(hook: () => Result, { signedIn = true }: { signedIn?: boolean } = {}) {
+  if (signedIn) signInForTest()
+  // Tests must not wait on retries or share loaded data.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  /** Gives the hook the data cache it needs. */
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+  return { ...renderHook(hook, { wrapper }), client }
+}
+
+/** A contact as the server sends one, for tests. */
+export function contactFixture(overrides: Partial<Contact> = {}): Contact {
+  return {
+    id: 51,
+    account_id: 1,
+    name: 'Home Depot',
+    first_name: '',
+    last_name: '',
+    email: '',
+    avatar_url: 'https://cdn.test/avatars/51.png?sig=1',
+    address: '',
+    city: '',
+    state: '',
+    zip: '',
+    phone: '',
+    fax: '',
+    website: '',
+    account_number: '',
+    twitter: '',
+    facebook: '',
+    linkedin: '',
+    country: '',
+    ...overrides,
+  }
+}
+
+/** A stored file as the server sends one, for tests. */
+export function fileFixture(overrides: Partial<StoredFile> = {}): StoredFile {
+  return { id: 120, account_id: 1, name: 'receipt.pdf', type: 'application/pdf', size: 48213, url: 'https://cdn.test/120_receipt.pdf?sig=1', thumb_600_by_600_url: 'https://cdn.test/120_thumb.jpeg?sig=1', ...overrides }
+}
+
+/** A label as the server sends one, for tests. */
+export function labelFixture(overrides: Partial<Label> = {}): Label {
+  return { id: 4, account_id: 1, name: 'Shop', count: 0, ...overrides }
+}
+
+/**
+ * An expense entry exactly as the server sends one inside the ledger: the category's kind is the number "1".
+ * It is typed as the server's JSON, not as the cleaned entry the API layer returns.
+ */
+export function rawEntryFixture(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 912,
+    account_id: 1,
+    contact_id: 51,
+    contact: contactFixture(),
+    // Noon on the test computer's own clock, so the entry falls on December 14 wherever the tests run.
+    date: new Date(2026, 11, 14, 12).toISOString(),
+    added_by_id: 7,
+    amount: -84.12,
+    category_id: 9,
+    category: { id: 9, account_id: 1, name: 'Supplies', type: '1', count: 0 },
+    note: 'Shelving for the shop',
+    lat: 0,
+    lon: 0,
+    labels: [labelFixture()],
+    files: [fileFixture()],
+    ...overrides,
+  }
+}
+
+/** The same entry as the API layer returns it, with the category's kind as a word. */
+export function entryFixture(overrides: Partial<LedgerEntry> = {}): LedgerEntry {
+  const category: Category = { id: 9, account_id: 1, name: 'Supplies', type: 'expense', count: 0 }
+  return { ...(rawEntryFixture() as unknown as LedgerEntry), category, ...overrides }
+}

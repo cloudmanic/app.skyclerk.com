@@ -11,6 +11,9 @@ CLAUDE.md
 # Node modules and build artifacts
 frontend/node_modules
 frontend/dist
+frontend/coverage
+frontend/.playwright
+frontend/.playwright-cli
 centcom/node_modules  
 centcom/dist
 

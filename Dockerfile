@@ -1,20 +1,24 @@
 # Multi-stage Dockerfile for Skyclerk
-# Builds both frontend Angular apps and Go backend into a single image
+# Builds the React web app, the Angular admin app and the Go backend into a single image
 
-# Stage 1: Build Frontend
-FROM node:16-alpine AS frontend-builder
+# Stage 1: Build the web app (React + Vite)
+FROM node:24-alpine AS frontend-builder
 
-# Set working directory
+WORKDIR /app/frontend
+
+# Install packages first so this layer is reused until the lock file changes
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+# Type-check and build. The output lands in /app/frontend/dist
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: Build the centcom admin app (Angular 8, which only builds on Node 16)
+FROM node:16-alpine AS centcom-builder
+
 WORKDIR /app
 
-# Build main frontend app
-COPY frontend/package*.json ./frontend/
-RUN cd frontend && npm ci
-
-COPY frontend/ ./frontend/
-RUN cd frontend && npm run build -- --configuration=production
-
-# Build centcom admin app  
 COPY centcom/package*.json ./centcom/
 RUN cd centcom && npm ci --legacy-peer-deps
 
@@ -22,7 +26,7 @@ COPY centcom/ ./centcom/
 RUN cd centcom/src && export NODE_ENV=production && npx tailwindcss build tailwind.css -o styles.css
 RUN cd centcom && npm run build -- --configuration=production --base-href="/centcom/"
 
-# Stage 2: Build Go Backend
+# Stage 3: Build Go Backend
 FROM golang:1.21-bookworm AS backend-builder
 
 # Install build dependencies
@@ -45,10 +49,10 @@ COPY backend/ ./
 # Build the application
 RUN CGO_ENABLED=1 go build -o skyclerk .
 
-# Stage 3: Extract imaginary binary from Docker image
+# Stage 4: Extract imaginary binary from Docker image
 FROM --platform=linux/amd64 h2non/imaginary:1.1.0 AS imaginary-extractor
 
-# Stage 4: Runtime Image with Imaginary
+# Stage 5: Runtime Image with Imaginary
 FROM debian:bookworm-slim
 
 # Install runtime dependencies including supervisor for multi-process management and libvips
@@ -76,8 +80,8 @@ WORKDIR /app
 COPY --from=backend-builder /app/skyclerk .
 
 # Copy frontend build files
-COPY --from=frontend-builder /app/frontend/dist/frontend ./frontend
-COPY --from=frontend-builder /app/centcom/dist ./centcom
+COPY --from=frontend-builder /app/frontend/dist ./frontend
+COPY --from=centcom-builder /app/centcom/dist ./centcom
 
 # Copy fonts directory
 COPY fonts/ ./fonts/

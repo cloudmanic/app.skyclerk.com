@@ -3,9 +3,47 @@
 ## Development Requirements
 
 ### Frontend
-- Node.js version 12.22.2 (required for Angular 7.2 compatibility)
-  - Use `nvm use 12.22.2` if you have nvm installed
-  - Or download directly from [nodejs.org](https://nodejs.org/)
+- Node.js 22.12 or newer (production builds with Node 24)
+
+## Web app (`frontend/`)
+
+The web app is React 19 + TypeScript, built with Vite, styled with Tailwind CSS 4, and tested with Vitest.
+It shares its look with the iOS app.
+
+```bash
+cd frontend
+npm install
+npm run dev              # dev server at http://localhost:4200, calls the Go server at http://127.0.0.1:9090
+npm test                 # unit tests
+npm run lint             # oxlint
+npm run build            # type-check and build to frontend/dist
+npm run build:localtest  # production-style build with tracking off, for a local Go server
+```
+
+Layout of `frontend/src`:
+
+| Folder | What is in it |
+|---|---|
+| `design/` | The design system: screens, pills, rows, fields, pen marks, charts, dialogs |
+| `lib/` | Server client, sign-in storage, money, dates, CSV, tracking |
+| `api/` | Typed calls and data hooks, one file per resource |
+| `app/` | The frame: sidebar, bottom bar, routes, sign-in guard, the 10 second ping |
+| `features/` | The screens, one folder per area |
+| `test/` | Test helpers: a pretend server and a screen renderer |
+
+Settings live in `frontend/src/lib/config.ts`. Production values are the defaults, so a production build
+needs no `.env` file. `.env.development`, `.env.localtest` and `.env.test` replace them for other modes.
+None of these values is a secret.
+
+To serve a build from a Go server on your own computer, point the server at it:
+
+```bash
+cd frontend && npm run build:localtest
+cd ../backend && FRONTEND_DIR=../frontend/dist go run main.go
+```
+
+In production the Go server serves `/app/frontend`. Files under `/assets/` have a hash in their name and are
+cached for a year. `index.html` is checked on every visit, so a deploy reaches people at once.
 
 ## Backend Commands
 
@@ -50,8 +88,9 @@ The command provides a detailed summary showing:
 
 ## Production deployment and registration security
 
-GitHub Actions (`.github/workflows/fly-deploy.yml`) tests and deploys `master` to
-Fly.io app `app-skyclerk-com`. The Digital Ocean instructions below are historical.
+GitHub Actions (`.github/workflows/fly-deploy.yml`) runs the Go tests and the web app checks
+(lint, unit tests, build) on every pull request, and deploys `master` to Fly.io app `app-skyclerk-com`
+when both pass. The Digital Ocean instructions below are historical.
 
 Set GitHub repository secrets `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from
 1Password item **Cloudflare Turnstile - Skyclerk.com**. The existing `FLY_API_TOKEN`

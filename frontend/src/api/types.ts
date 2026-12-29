@@ -1,0 +1,280 @@
+//
+// Date: 2026-12-29
+// Author: Spicer Matthews (spicer@skyclerk.com)
+// Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+// The shapes below are written with the server's own key names, so nothing has to be renamed on the way in or out.
+
+/** A business whose books are kept in Skyclerk. */
+export interface Account {
+  id: number
+  name: string
+  owner_id: number
+  /** How numbers are written, such as "en-US". */
+  locale: string
+  /** The currency of the books, such as "USD". */
+  currency: string
+}
+
+/** The signed-in person and the businesses they can open. */
+export interface Me {
+  id: number
+  first_name: string
+  last_name: string
+  email: string
+  accounts: Account[]
+}
+
+/** Someone who can open a business. */
+export interface User {
+  id: number
+  first_name: string
+  last_name: string
+  email: string
+  last_activity?: string | null
+  /** Only the signed-in person comes with their businesses; everyone else has none here. */
+  accounts?: Account[] | null
+}
+
+/** Someone asked to join a business who has not signed up yet. */
+export interface Invite {
+  id: number
+  account_id: number
+  email: string
+  first_name: string
+  last_name: string
+  /** The note sent with the invitation, as plain text with real line breaks. */
+  message: string
+  created_at: string
+  updated_at?: string
+  /** The invitation stops working at this moment, a week after it was sent. */
+  expires_at: string
+}
+
+/** Whether a category is for money going out or coming in. */
+export type CategoryKind = 'expense' | 'income'
+
+/**
+ * How the server writes a category's kind. It writes "1" (expense) and "2" (income) inside an entry, and
+ * the words when it lists categories. It only accepts the numbers.
+ */
+export type CategoryType = '1' | '2' | CategoryKind
+
+/**
+ * Reads a category's kind from either way the server writes it.
+ */
+export function categoryKind(type: CategoryType | number | undefined): CategoryKind {
+  return type === '2' || type === 2 || type === 'income' ? 'income' : 'expense'
+}
+
+/**
+ * Writes a category's kind the one way the server accepts it.
+ */
+export function categoryCode(kind: CategoryKind): '1' | '2' {
+  return kind === 'income' ? '2' : '1'
+}
+
+/** What an entry is filed under. Every category the API layer returns has its kind as a word. */
+export interface Category {
+  id: number
+  account_id?: number
+  name: string
+  type: CategoryKind
+  /** How many entries use it. */
+  count?: number
+}
+
+/** A free tag on entries. */
+export interface Label {
+  id: number
+  account_id?: number
+  name: string
+  /** How many entries use it. */
+  count?: number
+}
+
+/** Who money came from or went to. */
+export interface Contact {
+  id: number
+  account_id?: number
+  /** The company's name. */
+  name: string
+  first_name: string
+  last_name: string
+  email: string
+  avatar_url?: string
+  address: string
+  city: string
+  state: string
+  zip: string
+  phone: string
+  fax: string
+  website: string
+  account_number: string
+  twitter: string
+  facebook: string
+  linkedin: string
+  country: string
+}
+
+/** A stored file, such as a receipt. */
+export interface StoredFile {
+  id: number
+  account_id?: number
+  name: string
+  /** The MIME type. */
+  type: string
+  size: number
+  url: string
+  thumb_600_by_600_url: string
+}
+
+/** One line of the books. Income is above zero and an expense is below. */
+export interface LedgerEntry {
+  id: number
+  account_id?: number
+  contact_id?: number
+  category_id?: number
+  /** The person who made the entry. It has to be sent back on every save, or the server forgets it. */
+  added_by_id?: number
+  date: string
+  amount: number
+  note: string
+  lat: number
+  lon: number
+  contact: Contact
+  category: Category
+  labels: Label[]
+  files: StoredFile[]
+}
+
+/** A receipt sent in to be read and filed. */
+export interface SnapClerk {
+  id: number
+  account_id?: number
+  added_by_id?: number
+  /** "Pending", "Processed" or "Rejected". */
+  status: string
+  file_id?: number
+  file: StoredFile
+  /** The entry the receipt became, or 0. */
+  ledger_id: number
+  amount: number
+  contact: string
+  category: string
+  labels: string
+  note: string
+  lat?: string
+  lon?: string
+  created_at: string
+  /** When the receipt was read or turned down. Null until then. */
+  processed_at?: string | null
+}
+
+/** Something that happened in a business. */
+export interface Activity {
+  id: number
+  account_id?: number
+  user_id?: number
+  /** The contact's name at the time. */
+  name: string
+  /** "income", "expense" or "snapclerk". */
+  action: string
+  /** "create", "update" or "delete". */
+  sub_action: string
+  /** The server's own sentence for what happened. */
+  message: string
+  amount: number
+  /** Who did it. Their id is 0 when they no longer exist. */
+  user: User
+  /** The entry it was about, or null when there is none or it has since been deleted. */
+  ledger: LedgerEntry | null
+  /** The id of the entry it was about, kept even after that entry is deleted. */
+  ledger_id: number
+  contact_id: number
+  label_id: number
+  category_id: number
+  snapclerk_id: number
+  created_at: string
+  updated_at?: string
+}
+
+/** How a business pays for Skyclerk. */
+export interface Billing {
+  id: number
+  /** "Monthly" or "Yearly". */
+  subscription: string
+  /** "Trial", "Active", "Expired" or "Delinquent". */
+  status: string
+  /** "None", "Stripe" or "Apple In-App". */
+  payment_processor: string
+  trial_expire: string | null
+  card_brand: string
+  card_last_4: string
+  card_exp_month: number
+  card_exp_year: number
+  /** The paid period. Both are null when there is no subscription. */
+  current_period_start: string | null
+  current_period_end: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+/** One past charge. */
+export interface BillingInvoice {
+  date: string
+  amount: number
+  transaction: string
+  payment_method: string
+  invoice_url: string
+}
+
+/** A name with an amount, as the reports return. */
+export interface NameAmount {
+  name: string
+  amount: number
+}
+
+/** Money in and out over one period. `date` is "2026-08", "2026-Q3" or "2026". */
+export interface PnlPeriod {
+  date: string
+  profit: number
+  income: number
+  /** Below zero. */
+  expense: number
+}
+
+/** The year's profit so far, for the line at the top of the app. */
+export interface PnlCurrentYear {
+  year: number
+  value: number
+}
+
+/** A category or label with how many entries use it. */
+export interface NameCount {
+  id: number
+  name: string
+  count: number
+}
+
+/** A year with how many entries fall in it. */
+export interface YearCount {
+  year: number
+  count: number
+}
+
+/** What the ledger can be narrowed by: only years, labels and categories that have entries. */
+export interface LedgerSummary {
+  years: YearCount[]
+  labels: NameCount[]
+  categories: NameCount[]
+}
+
+/** The totals of every entry that matches a set of filters. */
+export interface LedgerPlSummary {
+  income: number
+  /** Below zero. */
+  expense: number
+  profit: number
+}
