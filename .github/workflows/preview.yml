@@ -47,7 +47,7 @@ jobs:
       - uses: actions/setup-go@v5
         if: steps.gate.outputs.skip != 'true'
         with:
-          go-version: "1.21"
+          go-version: "1.26"
 
       - uses: actions/setup-node@v4
         if: steps.gate.outputs.skip != 'true'

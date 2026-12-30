@@ -15,7 +15,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build Go Backend
-FROM golang:1.21-bookworm AS backend-builder
+FROM golang:1.26-bookworm AS backend-builder
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y \

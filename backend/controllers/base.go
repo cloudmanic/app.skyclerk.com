@@ -167,7 +167,7 @@ func (t *Controller) StartWebServer() {
 			HostPolicy: autocert.HostWhitelist(os.Getenv("SITE_DOMAIN")),
 		}
 
-		log.Printf("Starting secure server on " + os.Getenv("SITE_URL"))
+		log.Print("Starting secure server on " + os.Getenv("SITE_URL"))
 
 		log.Fatal(autotls.RunWithManager(router, m))
 	}

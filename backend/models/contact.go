@@ -60,6 +60,17 @@ type Contact struct {
 }
 
 // generateAvatarsWorkerJob struct
+// ContactUsage is a contact together with how the account has used it in the ledger.
+type ContactUsage struct {
+	Id         uint            `json:"id"`
+	Name       string          `json:"name"`
+	FirstName  string          `json:"first_name"`
+	LastName   string          `json:"last_name"`
+	Entries    int             `json:"entries"`
+	LastDate   string          `json:"last_date"`
+	Categories []CategoryUsage `json:"categories"`
+}
+
 type generateAvatarsWorkerJob struct {
 	name      string
 	count     int
@@ -208,6 +219,68 @@ func (db *DB) GetContactByAccountAndId(accountId uint, conId uint) (Contact, err
 
 	// Return result
 	return l, nil
+}
+
+//
+// SearchContactUsage finds the account's contacts whose name holds every word of the query, in
+// any order and any letter case, so "depot home" finds "The Home Depot". The most used contacts
+// come first. Each one says how many ledger entries it has, the date of the last one and the
+// expense categories those entries went to most, which is what tells a new entry where to go.
+//
+func (db *DB) SearchContactUsage(accountId uint, query string, limit int) []ContactUsage {
+	results := []ContactUsage{}
+	words := strings.Fields(query)
+
+	// A search for nothing would return the whole address book.
+	if len(words) == 0 {
+		return results
+	}
+
+	sql := "SELECT ContactsId AS id, ContactsName AS name, ContactsFirstName AS first_name, ContactsLastName AS last_name, "
+	sql = sql + "COUNT(LedgerId) AS entries, COALESCE(SUBSTR(MAX(LedgerDate), 1, 10), '') AS last_date FROM Contacts "
+	sql = sql + "LEFT JOIN Ledger ON Ledger.LedgerContactId = Contacts.ContactsId "
+	sql = sql + "WHERE ContactsAccountId = ? "
+	args := []interface{}{accountId}
+
+	// The escape keeps a % or _ printed on a receipt from matching every contact.
+	escaper := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+	for _, word := range words {
+		sql = sql + `AND (ContactsName || ' ' || ContactsFirstName || ' ' || ContactsLastName) LIKE ? ESCAPE '\' `
+		args = append(args, "%"+escaper.Replace(word)+"%")
+	}
+
+	sql = sql + "GROUP BY ContactsId ORDER BY entries DESC, ContactsName ASC LIMIT ?"
+	args = append(args, limit)
+
+	db.New().Raw(sql, args...).Scan(&results)
+
+	// Add the expense categories each contact's entries went to most.
+	catSql := "SELECT CategoriesName AS name, COUNT(LedgerId) AS count FROM Ledger "
+	catSql = catSql + "INNER JOIN Categories ON Ledger.LedgerCategoryId = Categories.CategoriesId "
+	catSql = catSql + "WHERE LedgerAccountId = ? AND LedgerContactId = ? AND CategoriesType = '1' "
+	catSql = catSql + "GROUP BY CategoriesId ORDER BY count DESC, CategoriesName ASC LIMIT 3"
+
+	for key, row := range results {
+		results[key].Categories = []CategoryUsage{}
+		db.New().Raw(catSql, accountId, row.Id).Scan(&results[key].Categories)
+	}
+
+	return results
+}
+
+//
+// GetContactRecentLedgers returns the newest ledger entries of one contact, with the category
+// and the labels of each.
+//
+func (db *DB) GetContactRecentLedgers(accountId uint, contactId uint, limit int) []Ledger {
+	results := []Ledger{}
+
+	db.New().Preload("Category").Preload("Labels").
+		Where("LedgerAccountId = ? AND LedgerContactId = ?", accountId, contactId).
+		Order("LedgerDate DESC, LedgerId DESC").Limit(limit).Find(&results)
+
+	return results
 }
 
 //

@@ -60,6 +60,10 @@ npm run lint       # oxlint
 - One test file per source file (`file.go` → `file_test.go`)
 - Environment config via `.env` file (copy from `.env.sample`)
 
+### Snap!Clerk
+- `backend/library/snapclerk/` has Claude read each uploaded receipt and file it in the ledger; the prompt and the tools the model gets are in `reader.go`
+- It runs only when `ANTHROPIC_API_KEY` is set, and never in tests; tests use a stand-in API server (`newFakeAPI` in `reader_test.go`)
+
 ### API Conventions
 - Multi-tenant: URLs include account ID: `/api/v3/{accountId}/...`
 - Authentication: Bearer token in Authorization header

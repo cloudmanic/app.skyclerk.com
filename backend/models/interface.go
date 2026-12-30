@@ -8,7 +8,11 @@
 
 package models
 
-import "github.com/jinzhu/gorm"
+import (
+	"time"
+
+	"github.com/jinzhu/gorm"
+)
 
 // Datastore interface
 type Datastore interface {
@@ -51,6 +55,7 @@ type Datastore interface {
 	GetCategoryByAccountAndId(accountId uint, categoryId uint) (Category, error)
 	GetCategoryUsageByAccount(accountId uint) []CategoryUsage
 	GetOrCreateCategory(accountID uint, name string, catType string) Category
+	GetExpenseCategoriesByAccount(accountId uint) []Category
 
 	// Contact
 	GenerateAvatarsForAllMissing() error
@@ -58,6 +63,8 @@ type Datastore interface {
 	ConfirmContactAvatar(contact *Contact) error
 	DeleteContactByAccountAndId(accountId uint, contactId uint) error
 	GetContactByAccountAndId(accountId uint, conId uint) (Contact, error)
+	SearchContactUsage(accountId uint, query string, limit int) []ContactUsage
+	GetContactRecentLedgers(accountId uint, contactId uint, limit int) []Ledger
 	ValidateContactNameOrFirstLast(contact Contact, accountId uint, objId uint, action string) error
 	GenerateAvatarsForAllMissingWoker(jobs <-chan generateAvatarsWorkerJob, results chan<- int)
 
@@ -68,6 +75,7 @@ type Datastore interface {
 	GetLabelUsageByAccount(accountId uint) []LabelUsage
 	GetLabelByAccountAndName(accountId uint, name string) (Label, error)
 	GetOrCreateLabel(accountID uint, name string) Label
+	GetLabelsByAccount(accountId uint) []Label
 
 	// User
 	GetUserById(id uint) (User, error)
@@ -101,6 +109,9 @@ type Datastore interface {
 	SnapClerkCreate(sc *SnapClerk) error
 	SnapClerkMonthlyUsage(accountId uint) int
 	ConvertSnapclerkToLedger(sc SnapClerk) (Ledger, error)
+	FileSnapClerk(sc SnapClerk, contact Contact, category Category) (Ledger, error)
+	GetSnapClerksToRead(since time.Time, maxAttempts int, limit int) []SnapClerk
+	AddSnapClerkReadAttempt(id uint) error
 	GetSnapClerkByAccountAndId(accountId uint, id uint) (SnapClerk, error)
 
 	// Billing

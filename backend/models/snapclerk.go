@@ -16,6 +16,7 @@ import (
 	"time"
 
 	validation "github.com/go-ozzo/ozzo-validation"
+	"github.com/jinzhu/gorm"
 
 	"app.skyclerk.com/backend/library/slack"
 	"app.skyclerk.com/backend/services"
@@ -40,6 +41,7 @@ type SnapClerk struct {
 	Note         string    `gorm:"column:SnapClerkNote" sql:"not null;type:TEXT" json:"note"`
 	Lat          string    `gorm:"column:SnapClerkLat" sql:"not null;type:TEXT" json:"lat"`
 	Lon          string    `gorm:"column:SnapClerkLon" sql:"not null;type:TEXT" json:"lon"`
+	ReadAttempts int       `gorm:"column:SnapClerkReadAttempts" sql:"not null;default:0" json:"-"`
 	ProcessedAt  time.Time `gorm:"column:SnapClerkProcessedAt" sql:"not null" json:"processed_at"` // This has to be at the end GORM (auto update stuff)
 }
 
@@ -130,16 +132,52 @@ func (db *DB) SnapClerkMonthlyUsage(accountId uint) int {
 }
 
 //
-// ConvertSnapclerkToLedger takes a snapclerk model saves a ledger entry.
+// GetSnapClerksToRead returns the receipts that still wait to be read: pending ones that came in
+// after since and were tried fewer than maxAttempts times. The limits keep a receipt that can not
+// be read from being tried, and paid for, forever. Oldest first.
+//
+func (db *DB) GetSnapClerksToRead(since time.Time, maxAttempts int, limit int) []SnapClerk {
+	results := []SnapClerk{}
+
+	db.New().Preload("File").
+		Where("SnapClerkStatus = ? AND SnapClerkCreatedAt > ? AND SnapClerkReadAttempts < ?", "Pending", since, maxAttempts).
+		Order("SnapClerkId ASC").Limit(limit).Find(&results)
+
+	return results
+}
+
+//
+// AddSnapClerkReadAttempt counts one more try to read a receipt. It changes only the counter, so
+// a save of the same receipt from another request is not undone.
+//
+func (db *DB) AddSnapClerkReadAttempt(id uint) error {
+	return db.New().Model(&SnapClerk{}).Where("SnapClerkId = ?", id).
+		UpdateColumn("SnapClerkReadAttempts", gorm.Expr("SnapClerkReadAttempts + 1")).Error
+}
+
+//
+// ConvertSnapclerkToLedger takes a snapclerk model saves a ledger entry. The contact and the
+// category are found by the names on the receipt, or made when the account has none with that name.
 //
 func (db *DB) ConvertSnapclerkToLedger(sc SnapClerk) (Ledger, error) {
+	contact := Contact{Name: sc.Contact, AccountId: sc.AccountId}
+	category := Category{Name: sc.Category, Type: "1", AccountId: sc.AccountId}
+
+	return db.FileSnapClerk(sc, contact, category)
+}
+
+//
+// FileSnapClerk saves a ledger entry for a receipt under a contact and a category that are already
+// chosen. Pass a stored contact or category whole, as the database returned it, so that saving the
+// entry does not blank its other fields. Pass one with only a name to find or make it by that name.
+// The amount, date, note and labels come from the receipt.
+//
+func (db *DB) FileSnapClerk(sc SnapClerk, contact Contact, category Category) (Ledger, error) {
 	ledger := Ledger{}
 
-	// Create category
-	ledger.Category = Category{Name: sc.Category, Type: "1", AccountId: sc.AccountId}
-
-	// Create contact
-	ledger.Contact = Contact{Name: sc.Contact, AccountId: sc.AccountId}
+	// Who was paid and what for.
+	ledger.Category = category
+	ledger.Contact = contact
 
 	// Build lat / Lon
 	var lat float64

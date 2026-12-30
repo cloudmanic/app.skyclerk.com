@@ -20,6 +20,7 @@ import (
 	"app.skyclerk.com/backend/library/email"
 	"app.skyclerk.com/backend/library/request"
 	"app.skyclerk.com/backend/library/response"
+	"app.skyclerk.com/backend/library/snapclerk"
 	"app.skyclerk.com/backend/library/store/object"
 	"app.skyclerk.com/backend/models"
 	"app.skyclerk.com/backend/services"
@@ -84,6 +85,9 @@ func (t *Controller) CreateSnapClerkByFileId(c *gin.Context) {
 	// Notify users we received this.
 	t.NoifyReceiptWasReceived(sc)
 
+	// Have the receipt read and filed while the person moves on.
+	snapclerk.ReadInBackground(t.db, sc.Id)
+
 	// Return happy.
 	response.RespondCreated(c, sc, nil)
 }
@@ -138,6 +142,9 @@ func (t *Controller) CreateSnapClerk(c *gin.Context) {
 
 	// Notify users we received this.
 	t.NoifyReceiptWasReceived(sc)
+
+	// Have the receipt read and filed while the person moves on.
+	snapclerk.ReadInBackground(t.db, sc.Id)
 
 	// Return happy.
 	response.RespondCreated(c, sc, nil)

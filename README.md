@@ -119,6 +119,21 @@ authorizes deployment. The workflow requires both Turnstile keys and stages them
 as Fly.io runtime secrets before deploying. No credentials are committed or
 embedded in the frontend build. `/registration-config` exposes only the public key.
 
+Set the repository secret `ANTHROPIC_API_KEY` from 1Password item **Skyclerk Claude API Key**.
+The workflow stages it the same way. Locally it goes in `backend/.env`.
+
+## Snap!Clerk receipts
+
+Claude (`claude-opus-5-6`) reads each receipt as soon as it is uploaded and files it in the
+ledger. It can search the account's contacts and see how earlier entries were filed. It picks
+an existing contact and category where one fits and makes a new one where none does. On the
+receipt, handwritten text after `#` becomes a label, text after `@` names the category, and
+any other handwritten words become the note. The code is in `backend/library/snapclerk/`.
+
+A receipt whose reading fails stays pending. A sweep every 5 minutes tries it again, up to
+3 times in all, and only for receipts from the last 48 hours. Without `ANTHROPIC_API_KEY`
+nothing is read and receipts stay pending, which is what a pull request preview does.
+
 Turnstile protects both new accounts and invited registrations. Cloudflare must
 return a successful verification with action `register` and hostname matching
 `SITE_DOMAIN` (`app.skyclerk.com` in production). Ensure the widget allows
