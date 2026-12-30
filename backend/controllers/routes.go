@@ -129,7 +129,7 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 
 	// -------- Static Files ------------ //
 
-	registerStatic(r, staticDir("FRONTEND_DIR", frontendDir), staticDir("CENTCOM_DIR", centcomDir))
+	registerStatic(r, staticDir("FRONTEND_DIR", frontendDir))
 }
 
 /* End File */

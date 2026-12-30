@@ -14,8 +14,6 @@ frontend/dist
 frontend/coverage
 frontend/.playwright
 frontend/.playwright-cli
-centcom/node_modules  
-centcom/dist
 
 # Go build artifacts
 backend/builds

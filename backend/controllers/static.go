@@ -17,13 +17,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// frontendDir and centcomDir are where the image holds the built web app and the built admin app.
-const (
-	frontendDir = "/app/frontend"
-	centcomDir  = "/app/centcom"
-)
+// frontendDir is where the image holds the built web app.
+const frontendDir = "/app/frontend"
 
-// staticDir returns the folder an app is served from. The image's folder is the default; the named
+// staticDir returns the folder the web app is served from. The image's folder is the default; the named
 // environment variable points the server at a build somewhere else, such as on a developer's computer.
 func staticDir(envName string, fallback string) string {
 	if dir := strings.TrimSpace(os.Getenv(envName)); dir != "" {
@@ -35,14 +32,11 @@ func staticDir(envName string, fallback string) string {
 // frontendAssetsDir is the folder of the web app whose file names carry a hash of their content.
 const frontendAssetsDir = "/assets"
 
-// registerStatic serves the web app and the admin app for every request that no API route took.
-// Any other address answers with the web app's page, because the web app does its own routing.
-func registerStatic(r *gin.Engine, frontend string, centcom string) {
+// registerStatic serves the web app for every request that no API route took. An address that is
+// not a file answers with the web app's page, because the web app does its own routing.
+func registerStatic(r *gin.Engine, frontend string) {
 	r.Use(frontendCacheControl(frontend))
 	r.Use(static.Serve("/", static.LocalFile(frontend, false)))
-	r.Use(static.Serve("/centcom", static.LocalFile(centcom, true)))
-	r.Use(static.Serve("/centcom/accounts", static.LocalFile(centcom, true)))
-	r.Use(static.Serve("/centcom/snapclerk", static.LocalFile(centcom, true)))
 	r.NoRoute(func(c *gin.Context) { c.File(filepath.Join(frontend, "index.html")) })
 }
 
@@ -53,12 +47,6 @@ func registerStatic(r *gin.Engine, frontend string, centcom string) {
 func frontendCacheControl(frontend string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		urlPath := path.Clean("/" + c.Request.URL.Path)
-
-		// The admin app keeps the browser's default caching.
-		if urlPath == "/centcom" || strings.HasPrefix(urlPath, "/centcom/") {
-			c.Next()
-			return
-		}
 
 		if urlPath == frontendAssetsDir || strings.HasPrefix(urlPath, frontendAssetsDir+"/") {
 			info, err := os.Stat(filepath.Join(frontend, filepath.FromSlash(urlPath)))

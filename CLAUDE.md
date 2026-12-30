@@ -7,7 +7,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Skyclerk is a SaaS bookkeeping application with:
 - **Backend**: Go (Gin framework) serving RESTful API at `/api/v3`
 - **Frontend**: React 19 + TypeScript app in `frontend/` (Vite, Tailwind CSS 4, react-router, TanStack Query)
-- **Admin**: Angular 8.1 app in `centcom/`
 - **Database**: SQLite with GORM ORM
 - **Cache**: SQLite-based key-value cache
 - **File Storage**: AWS S3/CloudFront

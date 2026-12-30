@@ -18,18 +18,16 @@ import (
 	"github.com/nbio/st"
 )
 
-// newStaticTestRouter builds a router that serves a small web app and admin app from temp folders,
-// with one API route in front, the way the real router is laid out.
+// newStaticTestRouter builds a router that serves a small web app from a temp folder, with one API
+// route in front, the way the real router is laid out.
 func newStaticTestRouter(t *testing.T) *gin.Engine {
 	frontend := t.TempDir()
-	centcom := t.TempDir()
 
-	// Write the files a build of each app would hold.
+	// Write the files a build of the web app would hold.
 	files := map[string]string{
 		filepath.Join(frontend, "index.html"):            "<html>web app</html>",
 		filepath.Join(frontend, "favicon.ico"):           "icon",
 		filepath.Join(frontend, "assets", "app-abc1.js"): "console.log('app')",
-		filepath.Join(centcom, "index.html"):             "<html>admin app</html>",
 	}
 	for name, body := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
@@ -43,7 +41,7 @@ func newStaticTestRouter(t *testing.T) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/api/v3/ping", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
-	registerStatic(r, frontend, centcom)
+	registerStatic(r, frontend)
 	return r
 }
 
@@ -113,13 +111,14 @@ func TestRegisterStaticOtherFile01(t *testing.T) {
 	st.Expect(t, w.Header().Get("Cache-Control"), "no-cache")
 }
 
-// TestRegisterStaticCentcom01 - the admin app is served under its own address with default caching.
-func TestRegisterStaticCentcom01(t *testing.T) {
+// TestRegisterStaticUnknownFolder01 - an address under a folder the server does not hold answers with
+// the web app's page, as any other address of the web app does.
+func TestRegisterStaticUnknownFolder01(t *testing.T) {
 	w := staticTestGet(newStaticTestRouter(t), "/centcom/")
 
 	st.Expect(t, w.Code, http.StatusOK)
-	st.Expect(t, strings.Contains(w.Body.String(), "admin app"), true)
-	st.Expect(t, w.Header().Get("Cache-Control"), "")
+	st.Expect(t, w.Body.String(), "<html>web app</html>")
+	st.Expect(t, w.Header().Get("Cache-Control"), "no-cache")
 }
 
 // TestRegisterStaticLeavesApiAlone01 - a route registered before the static files keeps its own headers.

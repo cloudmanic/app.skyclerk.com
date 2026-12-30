@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for Skyclerk
-# Builds the React web app, the Angular admin app and the Go backend into a single image
+# Builds the React web app and the Go backend into a single image
 
 # Stage 1: Build the web app (React + Vite)
 FROM node:24-alpine AS frontend-builder
@@ -14,19 +14,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Build the centcom admin app (Angular 8, which only builds on Node 16)
-FROM node:16-alpine AS centcom-builder
-
-WORKDIR /app
-
-COPY centcom/package*.json ./centcom/
-RUN cd centcom && npm ci --legacy-peer-deps
-
-COPY centcom/ ./centcom/
-RUN cd centcom/src && export NODE_ENV=production && npx tailwindcss build tailwind.css -o styles.css
-RUN cd centcom && npm run build -- --configuration=production --base-href="/centcom/"
-
-# Stage 3: Build Go Backend
+# Stage 2: Build Go Backend
 FROM golang:1.21-bookworm AS backend-builder
 
 # Install build dependencies
@@ -81,7 +69,6 @@ COPY --from=backend-builder /app/skyclerk .
 
 # Copy frontend build files
 COPY --from=frontend-builder /app/frontend/dist ./frontend
-COPY --from=centcom-builder /app/centcom/dist ./centcom
 
 # Copy fonts directory
 COPY fonts/ ./fonts/
