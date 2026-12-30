@@ -87,5 +87,10 @@ npm run lint       # oxlint
 ## Development Best Practices
 - After any major work always run all tests and make sure there are no issues
 
+### Pull Request Previews
+- Every pull request gets a sprite (sprites.dev sandbox) named `skyclerk-pr-<number>`; `.github/workflows/preview.yml` builds and deploys it with `tools/preview/`, and `preview-teardown.yml` deletes it when the pull request closes
+- Sign-ins: `seeded@skyclerk.com` (sample books) and `empty@skyclerk.com` (nothing), password `foobar123`; the seed is `tools/preview/seed.py`
+- A change to the API that the seed uses must also change `tools/preview/seed.py`
+
 ## Testing Memories
 - When you test builds, make sure you clean up the build after

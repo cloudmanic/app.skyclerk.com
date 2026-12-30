@@ -41,6 +41,18 @@ describe('config', () => {
   })
 })
 
+describe('config for a sandbox build', () => {
+  it('lets a link fill in the sign-in form only when the build says so', async () => {
+    vi.stubEnv('VITE_PREVIEW_LOGIN', 'true')
+    vi.resetModules()
+    expect((await import('./config')).config.previewLogin).toBe(true)
+
+    vi.stubEnv('VITE_PREVIEW_LOGIN', undefined)
+    vi.resetModules()
+    expect((await import('./config')).config.previewLogin).toBe(false)
+  })
+})
+
 describe('config without a settings file', () => {
   it('has the values a production build needs, and calls the server the app was loaded from', async () => {
     for (const key of ['VITE_API_BASE', 'VITE_CLIENT_ID', 'VITE_MIXPANEL_KEY', 'VITE_STRIPE_PUB_KEY']) vi.stubEnv(key, undefined)

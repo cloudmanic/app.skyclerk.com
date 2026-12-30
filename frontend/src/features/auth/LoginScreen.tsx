@@ -11,6 +11,7 @@ import { TextField } from '../../design/fields'
 import { RuledStack } from '../../design/groups'
 import { FormError, FormNote } from '../../design/states'
 import { errorMessage } from '../../lib/api'
+import { config } from '../../lib/config'
 import { getSession } from '../../lib/session'
 import { login } from './api'
 import { AuthLayout } from './AuthLayout'
@@ -21,9 +22,11 @@ import { AuthLayout } from './AuthLayout'
  */
 export function LoginScreen() {
   const [params] = useSearchParams()
+  // A sandbox build lets a link fill in the form, so a reviewer signs in to a sample account with one press.
+  const linked = config.previewLogin
   // The email of the last sign-in on this browser is offered again, so most people only type a password.
-  const [email, setEmail] = useState(() => getSession().email ?? '')
-  const [password, setPassword] = useState('')
+  const [email, setEmail] = useState(() => (linked && params.get('email')) || (getSession().email ?? ''))
+  const [password, setPassword] = useState(() => (linked && params.get('password')) || '')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 

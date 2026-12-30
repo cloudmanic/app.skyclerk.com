@@ -20,6 +20,8 @@ export const config = {
   mixpanelKey: String(env.VITE_MIXPANEL_KEY ?? '5974bde1c90a5606add2695a17b2db10'),
   /** Stripe's publishable key, for the card form. */
   stripeKey: String(env.VITE_STRIPE_PUB_KEY ?? 'pk_live_IvztqK6bGl8SsECAHj059DAT007X5O2IAT'),
+  /** True in a build for a pull request's sandbox, where a link may fill in the sign-in form. */
+  previewLogin: env.VITE_PREVIEW_LOGIN === 'true',
   /** What the browser tab reads before the name of the screen. */
   titlePrefix: 'Skyclerk | ',
   /** Where people write for help. */

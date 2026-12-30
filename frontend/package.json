@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:localtest": "vite build --mode localtest",
+    "build:preview": "tsc -b && vite build --mode preview",
     "typecheck": "tsc -b",
     "lint": "oxlint",
     "test": "vitest run",

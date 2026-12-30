@@ -86,6 +86,27 @@ The command provides a detailed summary showing:
 - Total accounts deleted
 - Accounts skipped due to email protection rule
 
+## Pull request previews
+
+Every pull request gets its own copy of Skyclerk on a sprite (a small cloud sandbox from sprites.dev), named `skyclerk-pr-<number>`. A comment on the pull request holds its address.
+
+- `seeded@skyclerk.com` has sample books and `empty@skyclerk.com` has nothing. The password for both is `foobar123`.
+- The links in the comment open the sign-in screen with the account filled in. Only a preview build does that (`VITE_PREVIEW_LOGIN` in `frontend/.env.preview`).
+- Every email the sandbox sends lands in its own inbox at `<address>/mailhog/`. Receipts live in a file store on the sprite. There is no Stripe key, so card payments do not work.
+- Each push updates the sandbox and keeps its data. The sandbox is deleted when the pull request closes.
+- Put `[skip preview]` in the pull request's description to go without one.
+
+The files are `.github/workflows/preview.yml`, `.github/workflows/preview-teardown.yml` and `tools/preview/`. The workflows need the `SPRITES_TOKEN` secret. The server has two settings that only a sandbox uses: `OBJECT_INSECURE=true` reaches a file store over plain HTTP, and `TURNSTILE_TEST_TOKEN` makes the sign-up check accept that one token and nothing else.
+
+To run it by hand:
+
+```bash
+tools/preview/build.sh pr-123-test /tmp/skyclerk-preview.tgz
+PREVIEW_VERSION=pr-123-test SPRITES_TOKEN=... tools/preview/deploy.sh skyclerk-pr-123 /tmp/skyclerk-preview.tgz
+```
+
+`build.sh` needs a C compiler that makes Linux programs. On a Mac, put `CC="zig cc -target x86_64-linux-musl" CGO_CFLAGS="-D_LARGEFILE64_SOURCE -fno-sanitize=undefined -O2"` in front of it.
+
 ## Production deployment and registration security
 
 GitHub Actions (`.github/workflows/fly-deploy.yml`) runs the Go tests and the web app checks

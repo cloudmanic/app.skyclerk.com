@@ -1,0 +1,36 @@
+#
+# Date: 2026-12-29
+# Author: Spicer Matthews (spicer@skyclerk.com)
+# Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+#
+# The one public door of a pull request's sandbox. A sprite shows a single port to the world, so
+# the app, the receipt files and the mail inbox all sit behind this proxy.
+
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	# Receipt files. Only reads pass, because the file store's key is the same in every sandbox.
+	@files {
+		path /minio/*
+		method GET HEAD
+	}
+	handle @files {
+		uri strip_prefix /minio
+		reverse_proxy localhost:9000
+	}
+	handle /minio/* {
+		respond 403
+	}
+
+	# Every email the app sends lands here and goes no further.
+	handle /mailhog/* {
+		reverse_proxy localhost:8025
+	}
+
+	handle {
+		reverse_proxy localhost:8081
+	}
+}

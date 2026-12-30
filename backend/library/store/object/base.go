@@ -33,6 +33,17 @@ func init() {
 	}
 }
 
+// useTLS says whether the object store is reached over HTTPS. It is, unless OBJECT_INSECURE is
+// "true", which a store that runs on the same machine as the server needs.
+func useTLS() bool {
+	return os.Getenv("OBJECT_INSECURE") != "true"
+}
+
+// newClient returns a client for the object store named by the OBJECT_* settings.
+func newClient() (*minio.Client, error) {
+	return minio.New(os.Getenv("OBJECT_ENDPOINT"), os.Getenv("OBJECT_ACCESS_KEY_ID"), os.Getenv("OBJECT_SECRET_ACCESS_KEY"), useTLS())
+}
+
 //
 // ListObjects - List files at object store.
 //
@@ -41,7 +52,7 @@ func ListObjects(prefix string) ([]minio.ObjectInfo, error) {
 
 	// New returns an Amazon S3 compatible client object. API compatibility (v2 or v4)
 	// is automatically determined based on the Endpoint value.
-	s3Client, err := minio.New(os.Getenv("OBJECT_ENDPOINT"), os.Getenv("OBJECT_ACCESS_KEY_ID"), os.Getenv("OBJECT_SECRET_ACCESS_KEY"), true)
+	s3Client, err := newClient()
 
 	if err != nil {
 		return objects, err
@@ -73,7 +84,7 @@ func ListObjects(prefix string) ([]minio.ObjectInfo, error) {
 //
 func UploadObject(filePath string, storePath string) error {
 	// New returns an Amazon S3 compatible client object.
-	minioClient, err := minio.New(os.Getenv("OBJECT_ENDPOINT"), os.Getenv("OBJECT_ACCESS_KEY_ID"), os.Getenv("OBJECT_SECRET_ACCESS_KEY"), true)
+	minioClient, err := newClient()
 
 	if err != nil {
 		return err
@@ -113,7 +124,7 @@ func DownloadObject(objectPath string) (string, error) {
 
 	// New returns an Amazon S3 compatible client object. API compatibility (v2 or v4)
 	// is automatically determined based on the Endpoint value.
-	s3Client, err := minio.New(os.Getenv("OBJECT_ENDPOINT"), os.Getenv("OBJECT_ACCESS_KEY_ID"), os.Getenv("OBJECT_SECRET_ACCESS_KEY"), true)
+	s3Client, err := newClient()
 
 	if err != nil {
 		return "", err

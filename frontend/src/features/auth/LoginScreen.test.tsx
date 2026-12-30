@@ -5,7 +5,8 @@
 //
 
 import { screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { config } from '../../lib/config'
 import { getSession, signIn, signOut } from '../../lib/session'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer } from '../../test/server'
@@ -75,8 +76,50 @@ describe('LoginScreen', () => {
     expect(screen.getByLabelText('Email')).toHaveValue('last@example.com')
   })
 
+  it('ignores an email and a password in the address in a normal build', () => {
+    renderLogin('/login?email=seeded%40skyclerk.com&password=foobar123')
+    expect(screen.getByLabelText('Email')).toHaveValue('')
+    expect(screen.getByLabelText('Password')).toHaveValue('')
+  })
+
   it('shows the note a password reset leaves in the address', () => {
     renderLogin('/login?success=Your%20password%20was%20successfully%20reset.')
     expect(screen.getByRole('status')).toHaveTextContent('Your password was successfully reset.')
+  })
+})
+
+describe('LoginScreen in a sandbox build', () => {
+  afterEach(() => {
+    config.previewLogin = false
+  })
+
+  it('fills in the form from the address and waits for the person to press the button', async () => {
+    config.previewLogin = true
+    const server = mockServer({ 'POST /oauth/token': json({ access_token: 'tok-3', user_id: 7 }) })
+    const { user } = renderLogin('/login?email=seeded%40skyclerk.com&password=foobar123')
+    expect(screen.getByLabelText('Email')).toHaveValue('seeded@skyclerk.com')
+    expect(screen.getByLabelText('Password')).toHaveValue('foobar123')
+    expect(server.requests).toHaveLength(0)
+
+    await user.click(screen.getByTestId('login-submit'))
+    await waitFor(() => expect(getSession().userId).toBe(7))
+    expect(server.calls('POST /oauth/token')[0].body).toMatchObject({ username: 'seeded@skyclerk.com', password: 'foobar123' })
+  })
+
+  it('prefers the email in the address to the one of the last sign-in', () => {
+    config.previewLogin = true
+    signIn({ token: 'old', userId: 1, email: 'last@example.com' })
+    signOut()
+    renderLogin('/login?email=empty%40skyclerk.com&password=foobar123')
+    expect(screen.getByLabelText('Email')).toHaveValue('empty@skyclerk.com')
+  })
+
+  it('still offers the email of the last sign-in when the address has none', () => {
+    config.previewLogin = true
+    signIn({ token: 'old', userId: 1, email: 'last@example.com' })
+    signOut()
+    renderLogin()
+    expect(screen.getByLabelText('Email')).toHaveValue('last@example.com')
+    expect(screen.getByLabelText('Password')).toHaveValue('')
   })
 })

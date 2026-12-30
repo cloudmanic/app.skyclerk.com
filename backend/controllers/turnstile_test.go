@@ -54,4 +54,29 @@ func mockTurnstileResponse(t *testing.T, status int, body string) *int {
 	return &calls
 }
 
+// TestVerifyTurnstileTestToken01 - with a test token set, only that exact token passes and Cloudflare is not asked.
+func TestVerifyTurnstileTestToken01(t *testing.T) {
+	t.Setenv("TURNSTILE_SECRET_KEY", "")
+	t.Setenv("TURNSTILE_TEST_TOKEN", "preview-token")
+	calls := mockTurnstileResponse(t, 0, "")
+	request, _ := http.NewRequest(http.MethodPost, "/register", nil)
+
+	st.Expect(t, verifyTurnstile(request, "preview-token", "register", "example.com"), true)
+	st.Expect(t, verifyTurnstile(request, "preview-token-and-more", "register", "example.com"), false)
+	st.Expect(t, verifyTurnstile(request, "other", "register", "example.com"), false)
+	st.Expect(t, verifyTurnstile(request, "", "register", "example.com"), false)
+	st.Expect(t, *calls, 0)
+}
+
+// TestVerifyTurnstileTestToken02 - without a test token the real check runs, so the test token value means nothing.
+func TestVerifyTurnstileTestToken02(t *testing.T) {
+	t.Setenv("TURNSTILE_SECRET_KEY", "test-secret")
+	t.Setenv("TURNSTILE_TEST_TOKEN", "")
+	calls := mockTurnstileResponse(t, http.StatusOK, `{"success":false}`)
+	request, _ := http.NewRequest(http.MethodPost, "/register", nil)
+
+	st.Expect(t, verifyTurnstile(request, "test-token", "register", "example.com"), false)
+	st.Expect(t, *calls, 1)
+}
+
 /* End File */
