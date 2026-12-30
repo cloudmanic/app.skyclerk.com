@@ -9,7 +9,7 @@ import { TEST_ACCOUNT, TEST_ME } from '../../test/render'
 import { json, type Handler } from '../../test/server'
 
 /** A second business of the test person, which someone else owns. */
-export const OTHER_ACCOUNT: Account = { id: 2, name: 'Second Shop', owner_id: 8, locale: 'en-GB', currency: 'GBP' }
+export const OTHER_ACCOUNT: Account = { id: 2, name: 'Second Shop', owner_id: 8, locale: 'en-GB', currency: 'GBP', starred: false }
 
 /** The test person with two businesses: they own the open one and are a member of the other. */
 export const ME_TWO: Me = { ...TEST_ME, accounts: [TEST_ACCOUNT, OTHER_ACCOUNT] }

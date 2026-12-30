@@ -16,7 +16,7 @@ import { MoneyFormatContext, type MoneyFormat } from '../lib/money'
 import { signIn } from '../lib/session'
 
 /** A business to use in tests. */
-export const TEST_ACCOUNT: Account = { id: 1, name: 'Hilltop Bakery', owner_id: 7, locale: 'en-US', currency: 'USD' }
+export const TEST_ACCOUNT: Account = { id: 1, name: 'Hilltop Bakery', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false }
 
 /** A signed-in person to use in tests. They own the test business. */
 export const TEST_ME: Me = { id: 7, first_name: 'Jane', last_name: 'Baker', email: 'jane@example.com', accounts: [TEST_ACCOUNT] }

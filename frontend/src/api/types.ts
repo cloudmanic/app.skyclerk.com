@@ -15,6 +15,8 @@ export interface Account {
   locale: string
   /** The currency of the books, such as "USD". */
   currency: string
+  /** A starred business shows first in lists. Every member of the business sees the same star. */
+  starred: boolean
 }
 
 /** The signed-in person and the businesses they can open. */

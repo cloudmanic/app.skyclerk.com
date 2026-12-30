@@ -23,7 +23,7 @@ export function usePickAccount(): () => Promise<void> {
   return async () => {
     const picked = await overlay.pickOne({
       title: 'Switch account',
-      options: accounts.map((item) => ({ value: item.id, label: item.name })),
+      options: accounts.map((item) => ({ value: item.id, label: item.name, detail: item.starred ? 'Starred' : undefined })),
       selected: account?.id,
     })
     if (picked !== undefined && picked !== account?.id) switchAccount(picked)

@@ -5,7 +5,7 @@
 //
 
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { identify, resetAnalytics } from '../lib/analytics'
 import { api } from '../lib/api'
 import { getSession, setAccountId, signOut, useSession } from '../lib/session'
@@ -39,12 +39,36 @@ export function useMe() {
   return useQuery({ queryKey: ['me', userId], queryFn: fetchMe, enabled: Boolean(token && userId), staleTime: 60_000 })
 }
 
+/**
+ * Says which of two businesses comes first by name. Case and accents do not count, and a number in a name
+ * counts as a number, so "Shop 2" is before "Shop 10".
+ */
+function byName(a: Account, b: Account): number {
+  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) || a.id - b.id
+}
+
+/**
+ * Splits businesses into the starred ones and the others, each in alphabetical order.
+ */
+export function splitByStar(accounts: Account[]): { starred: Account[]; others: Account[] } {
+  return { starred: accounts.filter((item) => item.starred).sort(byName), others: accounts.filter((item) => !item.starred).sort(byName) }
+}
+
+/**
+ * Puts businesses in the order every list shows them: the starred ones first, then the others, each in
+ * alphabetical order.
+ */
+export function sortAccounts(accounts: Account[]): Account[] {
+  const { starred, others } = splitByStar(accounts)
+  return [...starred, ...others]
+}
+
 /** The open business and what the signed-in person may do in it. */
 export interface CurrentAccount {
   me: Me | undefined
   /** The open business. Undefined until the person has loaded. */
   account: Account | undefined
-  /** Every business the person can open. */
+  /** Every business the person can open: the starred ones first, then the others, each in alphabetical order. */
   accounts: Account[]
   /** True when the person owns the open business. Only the owner may change its settings or pay for it. */
   isOwner: boolean
@@ -56,7 +80,7 @@ export interface CurrentAccount {
 export function useAccount(): CurrentAccount {
   const { accountId } = useSession()
   const { data: me } = useMe()
-  const accounts = me?.accounts ?? []
+  const accounts = useMemo(() => sortAccounts(me?.accounts ?? []), [me])
   const account = accounts.find((item) => item.id === accountId)
   return { me, account, accounts, isOwner: Boolean(me && account && account.owner_id === me.id) }
 }

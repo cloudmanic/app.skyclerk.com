@@ -9,10 +9,10 @@ import { describe, expect, it } from 'vitest'
 import { version } from '../../../package.json'
 import type { Me } from '../../api/types'
 import { getSession } from '../../lib/session'
-import { renderScreen, TEST_ME } from '../../test/render'
+import { renderScreen, TEST_ACCOUNT, TEST_ME } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
 import { LINKS, MoreScreen } from './MoreScreen'
-import { at, makeBilling, ME_MEMBER, ME_TWO, meRoute } from './testData'
+import { at, makeBilling, ME_MEMBER, ME_TWO, meRoute, OTHER_ACCOUNT } from './testData'
 
 /** Draws the More screen for a person, with a trial as their subscription. */
 function renderMore(me: Me = TEST_ME, routes: Record<string, Handler> = {}) {
@@ -107,8 +107,105 @@ describe('MoreScreen', () => {
     expect(screen.queryByTestId('toast')).not.toBeInTheDocument()
   })
 
+  describe('starred accounts', () => {
+    const STAR_OTHER = 'PUT /api/v3/2/account/star'
+    const THIRD = { ...OTHER_ACCOUNT, id: 3, name: 'Able Bikes', owner_id: 7 }
+
+    /** The names of the accounts under a heading, in the order they are drawn. */
+    function namesUnder(title: string): string[] {
+      const section = screen.getByRole('heading', { name: title }).closest('section') as HTMLElement
+      return within(section)
+        .getAllByTestId(/^account-\d+$/)
+        .map((row) => row.getAttribute('data-testid') as string)
+    }
+
+    it('shows one list and an empty star on every account when none is starred', async () => {
+      renderMore({ ...TEST_ME, accounts: [TEST_ACCOUNT, OTHER_ACCOUNT, THIRD] })
+      await screen.findByTestId('account-1')
+      expect(namesUnder('Your accounts')).toEqual(['account-3', 'account-1', 'account-2'])
+      expect(screen.queryByRole('heading', { name: 'Starred accounts' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Other accounts' })).not.toBeInTheDocument()
+      const star = screen.getByRole('button', { name: 'Star Second Shop' })
+      expect(star).toHaveAttribute('data-testid', 'star-2')
+      expect(star).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getAllByTestId(/^star-\d+$/)).toHaveLength(3)
+    })
+
+    it('shows the starred accounts first and the others below, each in alphabetical order', async () => {
+      const fourth = { ...OTHER_ACCOUNT, id: 4, name: 'Zed Farm', starred: true }
+      renderMore({ ...TEST_ME, accounts: [fourth, { ...TEST_ACCOUNT, starred: true }, OTHER_ACCOUNT, THIRD] })
+      await screen.findByTestId('account-1')
+      expect(namesUnder('Starred accounts')).toEqual(['account-1', 'account-4'])
+      expect(namesUnder('Other accounts')).toEqual(['account-3', 'account-2'])
+      expect(screen.queryByRole('heading', { name: 'Your accounts' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Remove the star from Zed Farm' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: 'Star Able Bikes' })).toHaveAttribute('aria-pressed', 'false')
+      // The starred list comes before the other one on the page.
+      const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+      expect(headings.indexOf('Starred accounts')).toBeLessThan(headings.indexOf('Other accounts'))
+      // The way to add an account is at the end of the last list of accounts.
+      const other = screen.getByRole('heading', { name: 'Other accounts' }).closest('section') as HTMLElement
+      expect(within(other).getByTestId('add-account')).toBeInTheDocument()
+    })
+
+    it('stars an account on a click, moves it up and does not open it', async () => {
+      const { server, user } = renderMore(ME_TWO, { [STAR_OTHER]: json({ ...OTHER_ACCOUNT, starred: true }) })
+      await user.click(await screen.findByTestId('star-2'))
+      await waitFor(() => expect(namesUnder('Starred accounts')).toEqual(['account-2']))
+      expect(namesUnder('Other accounts')).toEqual(['account-1'])
+      expect(screen.getByTestId('star-2')).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByTestId('star-2')).toHaveAccessibleName('Remove the star from Second Shop')
+      await waitFor(() => expect(server.calls(STAR_OTHER)).toHaveLength(1))
+      expect(server.calls(STAR_OTHER)[0].body).toEqual({ starred: true })
+      expect(getSession().accountId).toBe(1)
+      expect(screen.getByTestId('account-1')).toHaveAttribute('aria-current', 'true')
+      expect(screen.queryByTestId('toast')).not.toBeInTheDocument()
+    })
+
+    it('takes a star off on a click and goes back to one list', async () => {
+      const me = { ...TEST_ME, accounts: [TEST_ACCOUNT, { ...OTHER_ACCOUNT, starred: true }] }
+      const { server, user } = renderMore(me, { [STAR_OTHER]: json(OTHER_ACCOUNT) })
+      await user.click(await screen.findByTestId('star-2'))
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Starred accounts' })).not.toBeInTheDocument())
+      expect(namesUnder('Your accounts')).toEqual(['account-1', 'account-2'])
+      await waitFor(() => expect(server.calls(STAR_OTHER)[0].body).toEqual({ starred: false }))
+    })
+
+    it('keeps one list with the way to add in it when every account is starred', async () => {
+      renderMore({ ...TEST_ME, accounts: [{ ...TEST_ACCOUNT, starred: true }, { ...OTHER_ACCOUNT, starred: true }] })
+      await screen.findByTestId('account-1')
+      expect(namesUnder('Starred accounts')).toEqual(['account-1', 'account-2'])
+      expect(screen.queryByRole('heading', { name: 'Other accounts' })).not.toBeInTheDocument()
+      const starred = screen.getByRole('heading', { name: 'Starred accounts' }).closest('section') as HTMLElement
+      expect(within(starred).getByTestId('add-account')).toBeInTheDocument()
+      expect(screen.getAllByTestId('add-account')).toHaveLength(1)
+    })
+
+    it('lets a member star, and offers them no way to add', async () => {
+      const me = { ...TEST_ME, accounts: [{ ...TEST_ACCOUNT, owner_id: 8 }, OTHER_ACCOUNT] }
+      const { user } = renderMore(me, { [STAR_OTHER]: json({ ...OTHER_ACCOUNT, starred: true }) })
+      await user.click(await screen.findByTestId('star-2'))
+      await waitFor(() => expect(namesUnder('Starred accounts')).toEqual(['account-2']))
+      expect(screen.queryByTestId('add-account')).not.toBeInTheDocument()
+    })
+
+    it('puts the account back and says why when the server refuses', async () => {
+      const { user } = renderMore(ME_TWO, { [STAR_OTHER]: fail('Account not found.') })
+      await user.click(await screen.findByTestId('star-2'))
+      expect(await screen.findByTestId('dialog-message')).toHaveTextContent('Account not found.')
+      expect(namesUnder('Your accounts')).toEqual(['account-1', 'account-2'])
+      expect(screen.getByTestId('star-2')).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('shows no star to someone with one account', async () => {
+      renderMore()
+      await waitFor(() => expect(screen.getByTestId('person')).toHaveTextContent('Jane Baker'))
+      expect(screen.queryByTestId(/^star-/)).not.toBeInTheDocument()
+    })
+  })
+
   it('adds an account and opens it', async () => {
-    const added = { id: 3, name: 'Side Gig', owner_id: 7, locale: 'en-US', currency: 'USD' }
+    const added = { id: 3, name: 'Side Gig', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false }
     const { server, user } = renderMore(TEST_ME, {
       [`POST ${at('/account/new')}`]: json(added),
       'GET /api/v3/3/account/billing': json(makeBilling()),

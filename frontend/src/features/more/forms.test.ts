@@ -9,8 +9,8 @@ import type { Account } from '../../api/types'
 import { accountNameProblem, hasProblems, isEmail, newAccountNameProblem, passwordFieldOf, passwordProblems, personFieldOf, personProblems } from './forms'
 
 const ACCOUNTS: Account[] = [
-  { id: 1, name: 'Hilltop Bakery', owner_id: 7, locale: 'en-US', currency: 'USD' },
-  { id: 2, name: ' Second Shop ', owner_id: 7, locale: 'en-US', currency: 'USD' },
+  { id: 1, name: 'Hilltop Bakery', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false },
+  { id: 2, name: ' Second Shop ', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false },
 ]
 
 describe('isEmail', () => {

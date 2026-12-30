@@ -44,7 +44,7 @@ vi.mock('../features/snapclerk/SnapReceiptSheet', () => ({
 }))
 
 /** A second business the test person can open, kept in euros the German way. */
-const SECOND = { id: 2, name: 'Second Account GmbH', owner_id: 99, locale: 'de-DE', currency: 'EUR' }
+const SECOND = { id: 2, name: 'Second Account GmbH', owner_id: 99, locale: 'de-DE', currency: 'EUR', starred: false }
 
 /** The test person with two businesses. */
 const ME_WITH_TWO: Me = { ...TEST_ME, accounts: [TEST_ACCOUNT, SECOND] }
@@ -274,9 +274,9 @@ describe('AppShell', () => {
       expect((await screen.findByTestId('money')).textContent).toBe('$1,234.50')
     })
 
-    it('opens the first business when the stored one is not theirs any more', async () => {
+    it('opens the first business when the stored one is not theirs any more, and a starred one is first', async () => {
       signIn({ token: 'test-token', userId: 7, accountId: 404 })
-      mockServer({ 'GET /oauth/me': json({ ...TEST_ME, accounts: [SECOND, TEST_ACCOUNT] }) })
+      mockServer({ 'GET /oauth/me': json({ ...TEST_ME, accounts: [TEST_ACCOUNT, { ...SECOND, starred: true }] }) })
       renderScreen(null, { path: '/__unused', routes: APP, signedIn: false })
       expect(await screen.findByTestId('where')).toBeInTheDocument()
       expect(getSession().accountId).toBe(2)

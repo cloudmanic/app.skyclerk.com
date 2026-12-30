@@ -34,6 +34,7 @@ type Account struct {
 	Locale       string    `sql:"not null;default:'en-US'" json:"locale"` // BCP 47 language tag
 	Currency     string    `sql:"not null;default:'USD'" json:"currency"` // The ISO 4217 currency code, such as USD for the US dollar and EUR for the euro.
 	LastActivity time.Time `sql:"not null" json:"-"`
+	Starred      bool      `sql:"not null;default:0" json:"starred"` // Starred accounts show first in lists. Every member of the account sees the same star.
 }
 
 //
@@ -94,6 +95,22 @@ func (t *DB) GetAccountById(id uint) (Account, error) {
 
 	// Return the user.
 	return u, nil
+}
+
+//
+// SetAccountStarred turns the star of an account on or off and returns the account as it is stored.
+// It writes only the starred column, so it cannot undo a change another request makes to the same account.
+//
+func (t *DB) SetAccountStarred(id uint, starred bool) (Account, error) {
+	if _, err := t.GetAccountById(id); err != nil {
+		return Account{}, err
+	}
+
+	if err := t.New().Model(&Account{}).Where("id = ?", id).Update("starred", starred).Error; err != nil {
+		return Account{}, err
+	}
+
+	return t.GetAccountById(id)
 }
 
 //

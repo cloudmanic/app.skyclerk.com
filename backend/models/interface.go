@@ -25,6 +25,7 @@ type Datastore interface {
 	ClearAccount(accountId uint)
 	DeleteAccount(accountId uint)
 	GetAccountById(id uint) (Account, error)
+	SetAccountStarred(id uint, starred bool) (Account, error)
 	ValidateOwnerId(acct Account, accountId uint, objId uint, action string) error
 
 	// Application

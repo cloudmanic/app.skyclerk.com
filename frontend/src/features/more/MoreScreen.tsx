@@ -5,22 +5,22 @@
 //
 
 import { useQueryClient } from '@tanstack/react-query'
-import { Building2, ChartColumn, Contact, CreditCard, FileText, Hand, History, Lock, LogOut, MessageCircle, ScrollText, Tag, User, Users } from 'lucide-react'
+import { Building2, ChartColumn, Contact, CreditCard, FileText, Hand, History, Lock, LogOut, MessageCircle, ScrollText, Star, Tag, User, Users } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { version } from '../../../package.json'
 import { useBilling } from '../../api/billing'
-import { logout, switchAccount, useAccount } from '../../api/core'
+import { logout, splitByStar, switchAccount, useAccount } from '../../api/core'
 import { serverLogout } from '../../api/me'
 import type { Account } from '../../api/types'
 import { Pill, pillClass } from '../../design/buttons'
 import { Columns, RowGroup } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
 import { HandNote, Marked, PenArrow, PenSign } from '../../design/pen'
-import { NavRow, ROW_PRESS } from '../../design/rows'
+import { NavRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { cx } from '../../lib/cx'
 import { getSession } from '../../lib/session'
-import { useAddAccount } from './accountActions'
+import { useAddAccount, useStarAccount } from './accountActions'
 import { summarizeBilling } from './billingSummary'
 import { AddRow, LaterChip, LinkRow, listName } from './parts'
 
@@ -46,15 +46,25 @@ export function MoreScreen() {
   const client = useQueryClient()
   const navigate = useNavigate()
   const addAccount = useAddAccount()
+  const starAccount = useStarAccount()
   // Only the owner sees the subscription, so nobody else asks for it.
   const billing = useBilling({ enabled: isOwner })
   const several = accounts.length > 1
+  const { starred, others } = splitByStar(accounts)
+  const addRow = isOwner && <AddRow title="Add account" onClick={() => void addAccount()} testId="add-account" />
 
   /** Opens another account and says which one it is. */
   function open(other: Account) {
     if (other.id === account?.id) return
     overlay.toast(`${other.name} is open.`)
     switchAccount(other.id)
+  }
+
+  /** Draws the rows of some of the person's accounts. */
+  function rows(list: Account[]) {
+    return list.map((item) => (
+      <AccountRow key={item.id} account={item} isOpen={item.id === account?.id} role={item.owner_id === me?.id ? 'Owner' : 'Member'} onOpen={() => open(item)} onStar={() => void starAccount(item)} />
+    ))
   }
 
   /** Signs out after asking, here and on the server. */
@@ -69,12 +79,16 @@ export function MoreScreen() {
 
   return (
     <Screen title="More" headline="Everything else." width="wide" hero={<MorePerson name={listName(me)} email={me?.email ?? ''} marksOwner={!several && isOwner} />}>
-      {several && (
-        <RowGroup title="Your accounts">
-          {accounts.map((item) => (
-            <AccountRow key={item.id} account={item} isOpen={item.id === account?.id} role={item.owner_id === me?.id ? 'Owner' : 'Member'} onOpen={() => open(item)} />
-          ))}
-          {isOwner && <AddRow title="Add account" onClick={() => void addAccount()} testId="add-account" />}
+      {several && starred.length > 0 && (
+        <RowGroup title="Starred accounts">
+          {rows(starred)}
+          {others.length === 0 && addRow}
+        </RowGroup>
+      )}
+      {several && others.length > 0 && (
+        <RowGroup title={starred.length > 0 ? 'Other accounts' : 'Your accounts'}>
+          {rows(others)}
+          {addRow}
         </RowGroup>
       )}
       <Columns>
@@ -141,35 +155,47 @@ interface AccountRowProps {
   /** The signed-in person's part in the account. */
   role: 'Owner' | 'Member'
   onOpen: () => void
+  /** Turns the star of the account on or off. */
+  onStar: () => void
 }
 
+/** The classes that make one part of an account's row answer to the pointer and the keyboard. */
+const PART_PRESS = 'transition-colors hover:bg-rule/60 active:bg-rule'
+
 /**
- * One of the person's accounts. The open one is highlighted and ticked; a click anywhere on another one opens it.
+ * One of the person's accounts. The open one is highlighted and ticked; a click on another one opens it.
+ * The star at the end is a button of its own, so starring never switches the account.
  */
-function AccountRow({ account, isOpen, role, onOpen }: AccountRowProps) {
+function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) {
+  const starred = Boolean(account.starred)
   return (
-    <button type="button" className={ROW_PRESS} onClick={onOpen} aria-current={isOpen ? 'true' : undefined} aria-label={isOpen ? `${account.name}, ${role}, open now` : `Switch to ${account.name}, ${role}`} data-testid={`account-${account.id}`}>
-      <span className="flex min-h-[54px] items-center gap-3 py-[5px]">
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3.5 gap-y-1">
-          <span className={cx('t-name min-w-0 break-words', isOpen ? 'text-on-sun' : 'text-ink')}>
-            <Marked on={isOpen} outset={6}>
-              {account.name}
-            </Marked>
+    <div className="-mx-2 flex w-[calc(100%+1rem)] items-stretch">
+      <button type="button" className={cx('min-w-0 flex-1 px-2 text-left', PART_PRESS)} onClick={onOpen} aria-current={isOpen ? 'true' : undefined} aria-label={isOpen ? `${account.name}, ${role}, open now` : `Switch to ${account.name}, ${role}`} data-testid={`account-${account.id}`}>
+        <span className="flex min-h-[54px] items-center gap-3 py-[5px]">
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3.5 gap-y-1">
+            <span className={cx('t-name min-w-0 break-words', isOpen ? 'text-on-sun' : 'text-ink')}>
+              <Marked on={isOpen} outset={6}>
+                {account.name}
+              </Marked>
+            </span>
+            <span className="t-label text-ink2">{role}</span>
           </span>
-          <span className="t-label text-ink2">{role}</span>
+          {isOpen ? (
+            <>
+              <HandNote small className="shrink-0 whitespace-nowrap">
+                you’re here
+              </HandNote>
+              <PenSign kind="tick" color="var(--money-in)" />
+            </>
+          ) : (
+            <span className={pillClass({ size: 'small' })}>Switch</span>
+          )}
         </span>
-        {isOpen ? (
-          <>
-            <HandNote small className="shrink-0 whitespace-nowrap">
-              you’re here
-            </HandNote>
-            <PenSign kind="tick" color="var(--money-in)" />
-          </>
-        ) : (
-          <span className={pillClass({ size: 'small' })}>Switch</span>
-        )}
-      </span>
-    </button>
+      </button>
+      <button type="button" className={cx('flex w-12 shrink-0 items-center justify-center', PART_PRESS)} onClick={onStar} aria-pressed={starred} aria-label={starred ? `Remove the star from ${account.name}` : `Star ${account.name}`} data-testid={`star-${account.id}`}>
+        <Star size={21} strokeWidth={2.2} aria-hidden="true" className={starred ? 'fill-sun text-ink' : 'text-ink2'} />
+      </button>
+    </div>
   )
 }
 

@@ -10,12 +10,12 @@ import { identify, resetAnalytics } from '../lib/analytics'
 import { getSession, setAccountId, signOut } from '../lib/session'
 import { signInForTest, TEST_ACCOUNT, TEST_ME } from '../test/render'
 import { fail, json, mockServer } from '../test/server'
-import { accountKey, fetchMe, logout, switchAccount, useAccount, useMe, useRefresh, useRefreshMe } from './core'
+import { accountKey, fetchMe, logout, sortAccounts, splitByStar, switchAccount, useAccount, useMe, useRefresh, useRefreshMe } from './core'
 import { renderApiHook } from './testing'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
-const SECOND_ACCOUNT = { id: 2, name: 'Second Account LLC', owner_id: 12, locale: 'en-GB', currency: 'GBP' }
+const SECOND_ACCOUNT = { id: 2, name: 'Second Account LLC', owner_id: 12, locale: 'en-GB', currency: 'GBP', starred: false }
 
 beforeEach(() => {
   vi.mocked(identify).mockClear()
@@ -90,7 +90,69 @@ describe('useMe', () => {
   })
 })
 
+describe('splitByStar', () => {
+  /** Builds a business with a name and maybe a star. */
+  const named = (id: number, name: string, starred = false) => ({ ...TEST_ACCOUNT, id, name, starred })
+
+  it('puts the starred businesses in one list and the rest in another, each in alphabetical order', () => {
+    const all = [named(1, 'Zebra Farm'), named(2, 'mango Cart', true), named(3, 'Apple Stand'), named(4, 'Banana Hut', true), named(5, 'cherry Co')]
+    const { starred, others } = splitByStar(all)
+    expect(starred.map((item) => item.name)).toEqual(['Banana Hut', 'mango Cart'])
+    expect(others.map((item) => item.name)).toEqual(['Apple Stand', 'cherry Co', 'Zebra Farm'])
+  })
+
+  it('does not let case or accents decide the order, and reads a number as a number', () => {
+    const { others } = splitByStar([named(1, 'Shop 10'), named(2, 'shop 2'), named(3, 'Éclair'), named(4, 'eclipse'), named(5, 'Eclair')])
+    expect(others.map((item) => item.id)).toEqual([3, 5, 4, 2, 1])
+  })
+
+  it('keeps businesses with the same name in the order of their ids', () => {
+    const { others } = splitByStar([named(9, 'Twin'), named(3, 'Twin'), named(5, 'twin')])
+    expect(others.map((item) => item.id)).toEqual([3, 5, 9])
+  })
+
+  it('reads a business without the star value as not starred, and leaves the list it was given alone', () => {
+    const { starred: _starred, ...bare } = named(1, 'Zebra Farm')
+    const all = [bare as typeof TEST_ACCOUNT, named(2, 'Apple Stand')]
+    const { starred, others } = splitByStar(all)
+    expect(starred).toEqual([])
+    expect(others.map((item) => item.id)).toEqual([2, 1])
+    expect(all.map((item) => item.id)).toEqual([1, 2])
+  })
+
+  it('gives two empty lists for no businesses', () => {
+    expect(splitByStar([])).toEqual({ starred: [], others: [] })
+  })
+})
+
+describe('sortAccounts', () => {
+  it('puts the starred businesses first, then the others, each in alphabetical order', () => {
+    const named = (id: number, name: string, starred = false) => ({ ...TEST_ACCOUNT, id, name, starred })
+    const sorted = sortAccounts([named(1, 'Zebra Farm'), named(2, 'Mango Cart', true), named(3, 'Apple Stand'), named(4, 'Banana Hut', true)])
+    expect(sorted.map((item) => item.name)).toEqual(['Banana Hut', 'Mango Cart', 'Apple Stand', 'Zebra Farm'])
+    expect(sortAccounts([])).toEqual([])
+  })
+})
+
 describe('useAccount', () => {
+  it('lists the businesses with the starred ones first, whatever order the server sent', async () => {
+    const third = { ...SECOND_ACCOUNT, id: 3, name: 'Able Bikes' }
+    mockServer({ 'GET /oauth/me': json({ ...TEST_ME, accounts: [TEST_ACCOUNT, { ...SECOND_ACCOUNT, starred: true }, third] }) })
+    const { result } = renderApiHook(() => useAccount())
+    await waitFor(() => expect(result.current.accounts).toHaveLength(3))
+    expect(result.current.accounts.map((item) => item.name)).toEqual(['Second Account LLC', 'Able Bikes', 'Hilltop Bakery'])
+    expect(result.current.account).toEqual(TEST_ACCOUNT)
+  })
+
+  it('gives the same list again while the person has not changed', async () => {
+    mockServer({ 'GET /oauth/me': json({ ...TEST_ME, accounts: [TEST_ACCOUNT, SECOND_ACCOUNT] }) })
+    const { result, rerender } = renderApiHook(() => useAccount())
+    await waitFor(() => expect(result.current.accounts).toHaveLength(2))
+    const first = result.current.accounts
+    rerender()
+    expect(result.current.accounts).toBe(first)
+  })
+
   it('gives the open business and says the person owns it', async () => {
     mockServer({ 'GET /oauth/me': json({ ...TEST_ME, accounts: [TEST_ACCOUNT, SECOND_ACCOUNT] }) })
     const { result } = renderApiHook(() => useAccount())

@@ -6,7 +6,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
-import { clearAccount, createAccount, deleteAccount, updateAccount, type AccountChanges } from '../../api/account'
+import { clearAccount, createAccount, deleteAccount, starAccount, updateAccount, type AccountChanges } from '../../api/account'
 import { logout, switchAccount, useAccount, useRefresh, useRefreshMe } from '../../api/core'
 import type { Account, Me, User } from '../../api/types'
 import { useOverlay, type Overlay } from '../../design/overlays'
@@ -75,6 +75,26 @@ export function useAddAccount(): () => Promise<void> {
     overlay.toast(`${account.name} is open.`)
     void navigate('/more')
     void refreshMe()
+  }
+}
+
+/**
+ * Returns the function that turns the star of a business on or off. The lists change at once and are put
+ * back if the server refuses, so a tap never waits for the network.
+ */
+export function useStarAccount(): (account: Account) => Promise<void> {
+  const overlay = useOverlay()
+  const setAccounts = useSetAccounts()
+  return async (account) => {
+    const show = (starred: boolean) => setAccounts((all) => all.map((item) => (item.id === account.id ? { ...item, starred } : item)))
+    show(!account.starred)
+    try {
+      const saved = await starAccount(account.id, !account.starred)
+      show(Boolean(saved.starred))
+    } catch (error) {
+      show(Boolean(account.starred))
+      await explain(overlay, error)
+    }
   }
 }
 

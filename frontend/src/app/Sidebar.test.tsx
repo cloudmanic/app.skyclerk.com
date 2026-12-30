@@ -13,7 +13,7 @@ import { json, mockServer } from '../test/server'
 import { Sidebar } from './Sidebar'
 
 /** A second business the test person can open. */
-const SECOND = { id: 2, name: 'Second Account LLC', owner_id: 99, locale: 'en-US', currency: 'USD' }
+const SECOND = { id: 2, name: 'Second Account LLC', owner_id: 99, locale: 'en-US', currency: 'USD', starred: false }
 
 /** The test person with two businesses. */
 const ME_WITH_TWO: Me = { ...TEST_ME, accounts: [TEST_ACCOUNT, SECOND] }
@@ -111,6 +111,15 @@ describe('Sidebar', () => {
       const rows = within(dialog).getAllByRole('radio')
       expect(rows.map((row) => row.textContent)).toEqual(['Hilltop Bakery', 'Second Account LLC'])
       expect(rows.map((row) => row.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    })
+
+    it('lists a starred business first and says that it is starred', async () => {
+      const third = { ...SECOND, id: 3, name: 'Zed Farm', starred: true }
+      const { user } = renderSidebar({ me: { ...TEST_ME, accounts: [TEST_ACCOUNT, SECOND, third] } })
+      await user.click(await screen.findByTestId('account-switcher'))
+      const rows = within(screen.getByRole('dialog', { name: 'Switch account' })).getAllByRole('radio')
+      expect(rows.map((row) => row.textContent)).toEqual(['Zed FarmStarred', 'Hilltop Bakery', 'Second Account LLC'])
+      expect(rows.map((row) => row.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
     })
 
     it('opens the business that is picked', async () => {

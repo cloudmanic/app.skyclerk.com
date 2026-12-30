@@ -62,6 +62,16 @@ export async function createAccount(name: string): Promise<Account> {
 }
 
 /**
+ * Turns the star of a business on or off and returns the business as the server now holds it. Any member
+ * may. The business need not be the open one, so its id goes in the address.
+ */
+export async function starAccount(accountId: number, starred: boolean): Promise<Account> {
+  const saved = await api.put<Account>(`/api/v3/${accountId}/account/star`, { starred }, { scope: 'root' })
+  track('account-star', { starredAccountId: accountId, starred })
+  return saved
+}
+
+/**
  * The open business, read from the server. The copy that came with the signed-in person (`useAccount`
  * in `core.ts`) is enough for most screens.
  */

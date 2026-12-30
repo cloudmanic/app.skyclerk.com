@@ -79,7 +79,7 @@ export function billingFixture(values: Partial<Billing> = {}): Billing {
 }
 
 /** A second business of the test person, which someone else owns. */
-export const OTHER_ACCOUNT: Account = { id: 2, name: 'Wells Rentals', owner_id: 99, locale: 'en-US', currency: 'USD' }
+export const OTHER_ACCOUNT: Account = { id: 2, name: 'Wells Rentals', owner_id: 99, locale: 'en-US', currency: 'USD', starred: false }
 
 /** The test person with the businesses a test needs. They own the first one unless told otherwise. */
 export function meWith(accounts: Account[] = [TEST_ACCOUNT]): Me {

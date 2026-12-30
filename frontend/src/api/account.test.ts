@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { track } from '../lib/analytics'
 import { signInForTest, TEST_ACCOUNT } from '../test/render'
 import { fail, failFields, json, mockServer, NO_CONTENT } from '../test/server'
-import { clearAccount, createAccount, deleteAccount, getAccount, updateAccount, useAccountDetails } from './account'
+import { clearAccount, createAccount, deleteAccount, getAccount, starAccount, updateAccount, useAccountDetails } from './account'
 import { renderApiHook } from './testing'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
@@ -89,7 +89,7 @@ describe('clearAccount', () => {
 
 describe('deleteAccount', () => {
   it('returns the businesses the person still has', async () => {
-    const other = { id: 2, name: 'Second Account LLC', owner_id: 7, locale: 'en-US', currency: 'USD' }
+    const other = { id: 2, name: 'Second Account LLC', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false }
     const server = mockServer({ 'POST /api/v3/1/account/delete': json([other]) })
     expect(await deleteAccount()).toEqual([other])
     expect(server.requests[0].body).toEqual({})
@@ -109,16 +109,48 @@ describe('deleteAccount', () => {
   })
 })
 
+describe('starAccount', () => {
+  it('turns the star on and returns the business as the server holds it', async () => {
+    const starred = { ...TEST_ACCOUNT, starred: true }
+    const server = mockServer({ 'PUT /api/v3/1/account/star': json(starred) })
+    expect(await starAccount(1, true)).toEqual(starred)
+    expect(server.requests).toHaveLength(1)
+    expect(server.requests[0].body).toEqual({ starred: true })
+    expect(track).toHaveBeenCalledTimes(1)
+    expect(track).toHaveBeenCalledWith('account-star', { starredAccountId: 1, starred: true })
+  })
+
+  it('turns the star off', async () => {
+    const server = mockServer({ 'PUT /api/v3/1/account/star': json(TEST_ACCOUNT) })
+    expect(await starAccount(1, false)).toEqual(TEST_ACCOUNT)
+    expect(server.requests[0].body).toEqual({ starred: false })
+  })
+
+  it('stars a business that is not the open one, at that business’s address', async () => {
+    const other = { id: 2, name: 'Second Account LLC', owner_id: 7, locale: 'en-US', currency: 'USD', starred: true }
+    const server = mockServer({ 'PUT /api/v3/2/account/star': json(other) })
+    expect(await starAccount(2, true)).toEqual(other)
+    expect(server.calls('PUT /api/v3/2/account/star')).toHaveLength(1)
+    expect(track).toHaveBeenCalledWith('account-star', { starredAccountId: 2, starred: true })
+  })
+
+  it('throws what the server said and records nothing', async () => {
+    mockServer({ 'PUT /api/v3/1/account/star': fail('Account not found.') })
+    await expect(starAccount(1, true)).rejects.toMatchObject({ status: 400, message: 'Account not found.' })
+    expect(track).not.toHaveBeenCalled()
+  })
+})
+
 describe('createAccount', () => {
   it('posts the name and returns the new business', async () => {
-    const created = { id: 9, name: 'Side Project', owner_id: 7, locale: 'en-US', currency: 'USD' }
+    const created = { id: 9, name: 'Side Project', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false }
     const server = mockServer({ 'POST /api/v3/1/account/new': { status: 201, body: created } })
     expect(await createAccount(' Side Project ')).toEqual(created)
     expect(server.requests[0].body).toEqual({ name: 'Side Project' })
   })
 
   it('records it under the new business, not the open one', async () => {
-    mockServer({ 'POST /api/v3/1/account/new': { status: 201, body: { id: 9, name: 'Side Project', owner_id: 7, locale: 'en-US', currency: 'USD' } } })
+    mockServer({ 'POST /api/v3/1/account/new': { status: 201, body: { id: 9, name: 'Side Project', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false } } })
     await createAccount('Side Project')
     expect(track).toHaveBeenCalledTimes(1)
     expect(track).toHaveBeenCalledWith('account-new', { accountId: 9 })

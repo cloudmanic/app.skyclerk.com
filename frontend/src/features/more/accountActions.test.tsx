@@ -14,20 +14,27 @@ import { ApiError } from '../../lib/api'
 import { getSession } from '../../lib/session'
 import { renderScreen, signInForTest, TEST_ACCOUNT, TEST_ME } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
-import { explain, isSameName, saveAccount, useAddAccount, useClearAccount, useCloseAccount, useHandOver } from './accountActions'
+import { explain, isSameName, saveAccount, useAddAccount, useClearAccount, useCloseAccount, useHandOver, useStarAccount } from './accountActions'
 import { accountRoutes, at, JANE, ME_TWO, meRoute, OTHER_ACCOUNT, SAM } from './testData'
 
 /** A screen with one button for each action, so the actions can be used as a person would. */
 function Harness({ people = [JANE, SAM], note = null }: { people?: User[]; note?: string | null }) {
-  const { account } = useAccount()
+  const { account, accounts } = useAccount()
   const overlay = useOverlay()
   const add = useAddAccount()
+  const star = useStarAccount()
   const handOver = useHandOver()
   const clear = useClearAccount()
   const close = useCloseAccount()
   return (
     <>
       <p data-testid="open">{account?.name}</p>
+      <p data-testid="order">{accounts.map((item) => `${item.name}${item.starred ? '*' : ''}`).join(', ')}</p>
+      {accounts.map((item) => (
+        <button key={item.id} onClick={() => void star(item)}>
+          star {item.id}
+        </button>
+      ))}
       <button onClick={() => void add()}>add</button>
       <button onClick={() => void handOver(people)}>hand over</button>
       <button onClick={() => void clear()}>clear</button>
@@ -92,9 +99,61 @@ describe('explain', () => {
   })
 })
 
+describe('useStarAccount', () => {
+  const STAR_OTHER = 'PUT /api/v3/2/account/star'
+  const STAR_OPEN = 'PUT /api/v3/1/account/star'
+
+  it('stars a business that is not the open one, and the list shows it first', async () => {
+    const { server, user } = await renderActions(ME_TWO, { [STAR_OTHER]: json({ ...OTHER_ACCOUNT, starred: true }) })
+    expect(screen.getByTestId('order')).toHaveTextContent('Hilltop Bakery, Second Shop')
+    await user.click(screen.getByText('star 2'))
+    await waitFor(() => expect(screen.getByTestId('order')).toHaveTextContent('Second Shop*, Hilltop Bakery'))
+    await waitFor(() => expect(server.calls(STAR_OTHER)).toHaveLength(1))
+    expect(server.calls(STAR_OTHER)[0].body).toEqual({ starred: true })
+    expect(getSession().accountId).toBe(1)
+    expect(screen.getByTestId('open')).toHaveTextContent('Hilltop Bakery')
+    expect(screen.queryByTestId('dialog')).not.toBeInTheDocument()
+  })
+
+  it('takes the star off a starred business', async () => {
+    const me = { ...TEST_ME, accounts: [{ ...TEST_ACCOUNT, starred: true }, OTHER_ACCOUNT] }
+    const { server, user } = await renderActions(me, { [STAR_OPEN]: json(TEST_ACCOUNT) })
+    expect(screen.getByTestId('order')).toHaveTextContent('Hilltop Bakery*, Second Shop')
+    await user.click(screen.getByText('star 1'))
+    await waitFor(() => expect(screen.getByTestId('order').textContent).toBe('Hilltop Bakery, Second Shop'))
+    await waitFor(() => expect(server.calls(STAR_OPEN)).toHaveLength(1))
+    expect(server.calls(STAR_OPEN)[0].body).toEqual({ starred: false })
+  })
+
+  it('shows the star before the server has answered', async () => {
+    let answerNow: (value: unknown) => void = () => {}
+    const held = new Promise((resolve) => (answerNow = resolve))
+    const { user } = await renderActions(ME_TWO, { [STAR_OTHER]: async () => (await held, { status: 200, body: { ...OTHER_ACCOUNT, starred: true } }) })
+    await user.click(screen.getByText('star 2'))
+    await waitFor(() => expect(screen.getByTestId('order')).toHaveTextContent('Second Shop*, Hilltop Bakery'))
+    answerNow(null)
+    await waitFor(() => expect(screen.getByTestId('order')).toHaveTextContent('Second Shop*, Hilltop Bakery'))
+  })
+
+  it('keeps what the server stored when that is not what was asked for', async () => {
+    const { server, user } = await renderActions(ME_TWO, { [STAR_OTHER]: json(OTHER_ACCOUNT) })
+    await user.click(screen.getByText('star 2'))
+    await waitFor(() => expect(server.calls(STAR_OTHER)).toHaveLength(1))
+    await waitFor(() => expect(screen.getByTestId('order').textContent).toBe('Hilltop Bakery, Second Shop'))
+  })
+
+  it('puts the list back and says why when the server refuses', async () => {
+    const { user } = await renderActions(ME_TWO, { [STAR_OTHER]: fail('Account not found.') })
+    await user.click(screen.getByText('star 2'))
+    expect(await screen.findByTestId('dialog-message')).toHaveTextContent('Account not found.')
+    expect(screen.getByTestId('dialog-title')).toHaveTextContent('Oops!')
+    expect(screen.getByTestId('order').textContent).toBe('Hilltop Bakery, Second Shop')
+  })
+})
+
 describe('useAddAccount', () => {
   const NEW = `POST ${at('/account/new')}`
-  const added = { id: 3, name: 'Side Gig', owner_id: 7, locale: 'en-US', currency: 'USD' }
+  const added = { id: 3, name: 'Side Gig', owner_id: 7, locale: 'en-US', currency: 'USD', starred: false }
 
   it('creates the account, opens it and goes to More', async () => {
     const { server, user, location } = await renderActions(TEST_ME, { [NEW]: json(added) })
