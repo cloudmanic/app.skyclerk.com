@@ -5,8 +5,8 @@
 #
 # Gives every pull request its own copy of Skyclerk to click through: a sprite (a small cloud
 # sandbox from sprites.dev) named skyclerk-pr-<number>, with one sign-in that has sample books and
-# one that is empty. A comment on the pull request holds the address. Put [skip preview] in the
-# pull request's description to go without one. preview-teardown.yml deletes the sprite.
+# one that is empty. A comment on the pull request holds the address. Put [skip preview] on a line
+# by itself in the pull request's description to go without one. preview-teardown.yml deletes the sprite.
 
 name: PR Preview
 on:
@@ -33,8 +33,9 @@ jobs:
         id: gate
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
+        # The tag counts only on a line by itself, so a description that talks about the tag does not skip.
         run: |
-          if printf '%s' "$PR_BODY" | grep -qiE '\[skip[ -](preview|sprite)\]'; then
+          if printf '%s' "$PR_BODY" | tr -d '\r' | grep -qiE '^[[:space:]]*\[skip[ -](preview|sprite)\][[:space:]]*$'; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -130,7 +131,7 @@ jobs:
               marker,
               title,
               "",
-              "Skipped: the description of this pull request holds `[skip preview]`. Remove it and push to get a sandbox.",
+              "Skipped: the description of this pull request has `[skip preview]` on a line by itself. Remove it and push to get a sandbox.",
             ].join("\n");
 
             const failed = () => [

@@ -94,7 +94,7 @@ Every pull request gets its own copy of Skyclerk on a sprite (a small cloud sand
 - The links in the comment open the sign-in screen with the account filled in. Only a preview build does that (`VITE_PREVIEW_LOGIN` in `frontend/.env.preview`).
 - Every email the sandbox sends lands in its own inbox at `<address>/mailhog/`. Receipts live in a file store on the sprite. There is no Stripe key, so card payments do not work.
 - Each push updates the sandbox and keeps its data. The sandbox is deleted when the pull request closes.
-- Put `[skip preview]` in the pull request's description to go without one.
+- Put `[skip preview]` on a line by itself in the pull request's description to go without one.
 
 The files are `.github/workflows/preview.yml`, `.github/workflows/preview-teardown.yml` and `tools/preview/`. The workflows need the `SPRITES_TOKEN` secret. The server has two settings that only a sandbox uses: `OBJECT_INSECURE=true` reaches a file store over plain HTTP, and `TURNSTILE_TEST_TOKEN` makes the sign-up check accept that one token and nothing else.
 
