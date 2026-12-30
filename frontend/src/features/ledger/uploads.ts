@@ -15,6 +15,8 @@ export interface UploadItem {
   pdf: boolean
   /** A picture made in the browser, shown until the server has made its own. */
   preview?: string
+  /** The file as it was chosen. Only a file chosen in this editor has one, and it can be looked at without the server. */
+  source?: File
   /** `waiting` for its turn, `sending`, `saved` on the server, or `failed` with a reason. */
   status: 'waiting' | 'sending' | 'saved' | 'failed'
   /** The stored file, once it is saved. */
@@ -39,6 +41,13 @@ export type UploadAction =
  */
 export function isPdf(file: { name: string; type: string }): boolean {
   return file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+}
+
+/**
+ * Says whether a file is a picture the browser can show by itself.
+ */
+export function isPicture(file: { name: string; type: string }): boolean {
+  return file.type.startsWith('image/') || /\.(jpe?g|png|gif)$/i.test(file.name)
 }
 
 /**

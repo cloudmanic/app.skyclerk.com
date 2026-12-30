@@ -54,6 +54,24 @@ describe('FilePreview', () => {
   })
 })
 
+describe('FilePreview as a button', () => {
+  it('is not a button when nothing opens it', () => {
+    render(<FilePreview file={testFile('lunch.png', 'image/png')} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('says which kind of file to open', async () => {
+    const onOpen = vi.fn()
+    const { unmount } = render(<FilePreview file={testFile('lunch.png', 'image/png')} onOpen={onOpen} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open lunch.png' }))
+    expect(onOpen).toHaveBeenLastCalledWith('picture')
+    unmount()
+    render(<FilePreview file={testFile('invoice.pdf', 'application/pdf')} onOpen={onOpen} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open invoice.pdf' }))
+    expect(onOpen).toHaveBeenLastCalledWith('pdf')
+  })
+})
+
 describe('UploadRow', () => {
   it('shows a waiting file with its name and size, and lets it be taken off', async () => {
     const onRemove = vi.fn()
@@ -80,7 +98,8 @@ describe('UploadRow', () => {
     expect(screen.getByTestId('upload-4')).toHaveAttribute('data-status', status)
     expect(screen.getByText(words)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: `${words} lunch.png` })).toBeInTheDocument()
-    expect(screen.queryByRole('button')).toBeNull()
+    // The file can still be looked at, and nothing else can be pressed.
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Open lunch.png'])
   })
 
   it('ticks a file that went through', () => {
@@ -88,7 +107,39 @@ describe('UploadRow', () => {
     const row = screen.getByTestId('upload-4')
     expect(within(row).getByText('Sent')).toHaveClass('text-in')
     expect(row.querySelector('svg[viewBox="0 0 22 18"]')).not.toBeNull()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Open lunch.png'])
+  })
+
+  it('shows a chosen picture full size on a click, and keeps it in the viewer', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    render(<UploadRow item={item('ready')} onRemove={vi.fn()} onRetry={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open lunch.png' }))
+    const viewer = screen.getByTestId('file-viewer')
+    expect(within(viewer).getByRole('img', { name: 'lunch.png' })).toHaveAttribute('src', 'blob:preview')
+    expect(screen.queryByTestId('file-viewer-link')).toBeNull()
+    expect(open).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByTestId('file-viewer-close'))
+    expect(screen.queryByTestId('file-viewer')).toBeNull()
+  })
+
+  it('opens a chosen PDF in a new tab, as a PDF', async () => {
+    const tab = { opener: {} as unknown }
+    const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    render(<UploadRow item={item('ready', { file: testFile('invoice.pdf', 'application/pdf') })} onRemove={vi.fn()} onRetry={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open invoice.pdf' }))
+    expect(open).toHaveBeenCalledWith('blob:preview', '_blank')
+    expect(tab.opener).toBeNull()
+    const sent = vi.mocked(URL.createObjectURL).mock.calls.at(-1)?.[0] as Blob
+    expect(sent.type).toBe('application/pdf')
+    expect(screen.queryByTestId('file-viewer')).toBeNull()
+  })
+
+  it('offers no look at a picture the browser cannot draw', () => {
+    render(<UploadRow item={item('ready', { file: testFile('scan.heic', 'image/heic') })} onRemove={vi.fn()} onRetry={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Open scan.heic' })).toBeInTheDocument()
+    fireEvent.error(screen.getByTestId('upload-preview'))
+    expect(screen.queryByRole('button', { name: 'Open scan.heic' })).toBeNull()
+    expect(screen.getByTestId('upload-page')).toBeInTheDocument()
   })
 
   it('says why a file failed and offers another try', async () => {

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileFixture, rawEntryFixture } from '../../api/testing'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer } from '../../test/server'
-import { EntryFiles, isPicture } from './EntryFiles'
+import { EntryFiles } from './EntryFiles'
 import { API } from './testing'
 
 const PHOTO = fileFixture({ id: 121, name: 'lunch.jpg', type: 'image/jpeg', url: 'https://cdn.test/121_lunch.jpg?sig=old', thumb_600_by_600_url: 'https://cdn.test/121_thumb.jpg?sig=old' })
@@ -31,14 +31,6 @@ function stubTab(opens = true) {
 }
 
 afterEach(() => vi.restoreAllMocks())
-
-describe('isPicture', () => {
-  it('knows a picture by its kind or its name', () => {
-    expect(isPicture({ name: 'a', type: 'image/png' })).toBe(true)
-    expect(isPicture({ name: 'scan.JPEG', type: '' })).toBe(true)
-    expect(isPicture({ name: 'receipt.pdf', type: 'application/pdf' })).toBe(false)
-  })
-})
 
 describe('EntryFiles', () => {
   it('draws nothing for an entry without files', () => {

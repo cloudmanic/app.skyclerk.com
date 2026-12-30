@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileFixture } from '../../api/testing'
-import { acceptedFile, failedItems, isPdf, isSending, pickedFiles, savedItems, storedFiles, uploadsReducer, type UploadItem } from './uploads'
+import { acceptedFile, failedItems, isPdf, isPicture, isSending, pickedFiles, savedItems, storedFiles, uploadsReducer, type UploadItem } from './uploads'
 
 /** A file on its way, for the reducer. */
 function waiting(key: string, name = `${key}.png`): UploadItem {
@@ -14,6 +14,15 @@ function waiting(key: string, name = `${key}.png`): UploadItem {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('isPicture', () => {
+  it('knows a picture by its kind or its name', () => {
+    expect(isPicture({ name: 'a', type: 'image/png' })).toBe(true)
+    expect(isPicture({ name: 'scan.JPEG', type: '' })).toBe(true)
+    expect(isPicture({ name: 'receipt.pdf', type: 'application/pdf' })).toBe(false)
+    expect(isPicture({ name: 'notes.txt', type: 'text/plain' })).toBe(false)
+  })
+})
 
 describe('uploadsReducer', () => {
   const saved = savedItems([fileFixture({ id: 120, name: 'receipt.pdf' }), fileFixture({ id: 121, name: 'photo.JPG', type: 'image/jpeg' })])

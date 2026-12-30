@@ -269,7 +269,7 @@ export function EntryForm({ type, entry, onClose }: EntryFormProps) {
               />
               <NoteField value={draft.note} onChange={(note) => change({ note })} placeholder="Anything worth remembering" maxLength={5000} />
             </RuledStack>
-            <FilesField uploads={uploads} />
+            <FilesField uploads={uploads} ledgerId={entry?.id} />
             <FormError>{formError}</FormError>
           </div>
         </Screen>

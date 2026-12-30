@@ -77,7 +77,7 @@ export function useUploads(stored: StoredFile[]): Uploads {
       const key = `new-${nextKey.current++}`
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined
       sources.current.set(key, { file, preview })
-      return { key, name: file.name, pdf: isPdf(file), preview, status: 'waiting' }
+      return { key, name: file.name, pdf: isPdf(file), preview, source: file, status: 'waiting' }
     })
     if (added.length > 0) dispatch({ type: 'add', items: added })
   }, [])

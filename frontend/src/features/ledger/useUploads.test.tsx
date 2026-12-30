@@ -46,10 +46,14 @@ describe('useUploads', () => {
   it('uploads a chosen file and keeps what the server stored', async () => {
     const server = mockServer({ [FILES]: json(fileFixture({ id: 300, name: '300_scan.png', type: 'image/png' })) })
     const { result } = renderHook(() => useUploads([]))
-    act(() => result.current.add([picture('scan.png')]))
+    const chosen = picture('scan.png')
+    act(() => result.current.add([chosen]))
     expect(result.current.items[0]).toMatchObject({ name: 'scan.png', pdf: false })
+    // The chosen file stays with the item, so it can be looked at before and after the server has it.
+    expect(result.current.items[0].source).toBe(chosen)
     await waitFor(() => expect(result.current.items[0].status).toBe('saved'))
     expect(result.current.items[0]).toMatchObject({ name: '300_scan.png', file: { id: 300 } })
+    expect(result.current.items[0].source).toBe(chosen)
     const body = server.calls(FILES)[0].body as FormData
     expect((body.get('file') as File).name).toBe('scan.png')
     expect(body.get('ledger_id')).toBeNull()
