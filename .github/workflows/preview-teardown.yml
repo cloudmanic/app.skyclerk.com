@@ -1,0 +1,49 @@
+#
+# Date: 2026-12-29
+# Author: Spicer Matthews (spicer@skyclerk.com)
+# Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+#
+# Deletes a pull request's sprite when the pull request closes, merged or not, so that no sandbox
+# is left running.
+
+name: PR Preview Teardown
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  teardown:
+    name: Delete preview
+    runs-on: ubuntu-latest
+    # A pull request from a fork never had a sprite.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      # 404 means there was no sprite, which is the wanted end state too.
+      - name: Delete the sprite
+        env:
+          SPRITES_TOKEN: ${{ secrets.SPRITES_TOKEN }}
+        run: |
+          code=$(curl -sS -X DELETE \
+            -H "Authorization: Bearer $SPRITES_TOKEN" \
+            -o /dev/null -w '%{http_code}' \
+            "https://api.sprites.dev/v1/sprites/skyclerk-pr-${{ github.event.number }}")
+          echo "delete skyclerk-pr-${{ github.event.number }} -> HTTP $code"
+          case "$code" in 204|404) exit 0 ;; *) exit 1 ;; esac
+
+      - name: Say so on the pull request
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const marker = "<!-- skyclerk-preview -->";
+            const body = `${marker}\n### Skyclerk preview\n\n_Deleted: the sandbox for this pull request was removed when it closed._`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            }

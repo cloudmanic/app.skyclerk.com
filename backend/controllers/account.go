@@ -108,6 +108,35 @@ func (t *Controller) UpdateAccount(c *gin.Context) {
 }
 
 //
+// StarAccount turns the star of the account on or off. The body is {"starred": true} or {"starred": false}.
+// A star only changes where the account shows in lists, so any member of the account may set it.
+//
+func (t *Controller) StarAccount(c *gin.Context) {
+	// Get account id
+	accountID := uint(c.MustGet("accountId").(int))
+
+	// A missing or mistyped value must not quietly clear the star.
+	body, _ := ioutil.ReadAll(c.Request.Body)
+	starred := gjson.Get(string(body), "starred")
+
+	if starred.Type != gjson.True && starred.Type != gjson.False {
+		c.JSON(http.StatusBadRequest, gin.H{"errors": gin.H{"starred": "The starred field must be true or false."}})
+		return
+	}
+
+	// Store the star.
+	account, err := t.db.SetAccountStarred(accountID, starred.Bool())
+
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Account not found."})
+		return
+	}
+
+	// Return happy.
+	response.RespondUpdated(c, account, nil)
+}
+
+//
 // ClearAccount - Clear account.
 //
 func (t *Controller) ClearAccount(c *gin.Context) {

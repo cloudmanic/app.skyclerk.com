@@ -1,0 +1,372 @@
+//
+// Date: 2026-12-29
+// Author: Spicer Matthews (spicer@skyclerk.com)
+// Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+//
+
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { ChevronRight, CircleX, Eye, EyeOff, Search } from 'lucide-react'
+import { cx } from '../lib/cx'
+import { formatDayLong, parseDay, toDayString } from '../lib/dates'
+import { PenSign } from './pen'
+import type { MoneyFlow } from './marks'
+
+interface FieldRowProps {
+  label: string
+  /** The id of the control the label belongs to. */
+  htmlFor?: string
+  /** What is wrong with the value, shown in red under the field. */
+  problem?: string | null
+  /** A quiet line of help under the field. */
+  hint?: string
+  children: ReactNode
+  className?: string
+}
+
+/**
+ * One line of a form: its italic label in front, the value after it. Put fields in a `RuledStack` or a `RowGroup`.
+ */
+export function FieldRow({ label, htmlFor, problem, hint, children, className }: FieldRowProps) {
+  return (
+    <div className={cx('flex flex-col', className)}>
+      <div className="flex min-h-14 items-center gap-2.5">
+        <label htmlFor={htmlFor} className={cx('t-label w-[86px] shrink-0 cursor-default', problem ? 'text-out' : 'text-ink2')}>
+          {label}
+        </label>
+        <div className="flex min-w-0 flex-1 items-center">{children}</div>
+      </div>
+      {problem && (
+        <p role="alert" className="t-meta pb-[9px] pl-24 text-out">
+          {problem}
+        </p>
+      )}
+      {hint && !problem && <p className="t-meta pb-[9px] pl-24 text-ink2">{hint}</p>}
+    </div>
+  )
+}
+
+/** The kinds of text a field takes, which set the keyboard and the browser's autofill. */
+export type TextKind = 'text' | 'name' | 'email' | 'password' | 'new-password' | 'number' | 'tel' | 'url'
+
+interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value' | 'type'> {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  kind?: TextKind
+  problem?: string | null
+  hint?: string
+}
+
+const INPUT_CLASS = 't-field min-h-[52px] w-full min-w-0 bg-transparent text-ink caret-pen outline-none placeholder:font-sans placeholder:text-[15px] placeholder:font-medium'
+
+/**
+ * A line of a form that takes typed text. Passwords get an eye to show what was typed.
+ */
+export function TextField({ label, value, onChange, kind = 'text', problem, hint, id, className, ...rest }: TextFieldProps) {
+  const ownId = useId()
+  const inputId = id ?? ownId
+  const [shows, setShows] = useState(false)
+  const isSecret = kind === 'password' || kind === 'new-password'
+  const type = isSecret ? (shows ? 'text' : 'password') : kind === 'email' ? 'email' : kind === 'tel' ? 'tel' : kind === 'url' ? 'url' : 'text'
+  const autoComplete =
+    kind === 'email' ? 'email' : kind === 'password' ? 'current-password' : kind === 'new-password' ? 'new-password' : kind === 'tel' ? 'tel' : undefined
+  return (
+    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} className={className}>
+      <input
+        id={inputId}
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        inputMode={kind === 'number' ? 'numeric' : undefined}
+        autoComplete={autoComplete}
+        autoCapitalize={kind === 'name' ? 'words' : kind === 'text' ? undefined : 'none'}
+        autoCorrect={kind === 'text' ? undefined : 'off'}
+        spellCheck={kind === 'text' ? undefined : false}
+        aria-invalid={problem ? true : undefined}
+        className={INPUT_CLASS}
+        {...rest}
+      />
+      {isSecret && (
+        <button
+          type="button"
+          onClick={() => setShows((was) => !was)}
+          aria-label={shows ? 'Hide password' : 'Show password'}
+          aria-pressed={shows}
+          className="flex size-11 shrink-0 items-center justify-center text-ink2 hover:text-ink"
+        >
+          {shows ? <EyeOff size={18} strokeWidth={2.2} /> : <Eye size={18} strokeWidth={2.2} />}
+        </button>
+      )}
+    </FieldRow>
+  )
+}
+
+interface NoteFieldProps {
+  label?: string
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  problem?: string | null
+  maxLength?: number
+}
+
+/**
+ * A line of a form that takes a note of several lines and grows with what is typed.
+ */
+export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength }: NoteFieldProps) {
+  const id = useId()
+  const area = useRef<HTMLTextAreaElement>(null)
+  // A textarea does not grow by itself, so its height follows its content after every change.
+  useEffect(() => {
+    const element = area.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, 220)}px`
+  }, [value])
+  return (
+    <FieldRow label={label} htmlFor={id} problem={problem}>
+      <textarea
+        id={id}
+        ref={area}
+        rows={1}
+        value={value}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(INPUT_CLASS, 'min-h-0 resize-none py-4 leading-snug')}
+      />
+    </FieldRow>
+  )
+}
+
+interface SearchFieldProps {
+  value: string
+  onChange: (value: string) => void
+  /** Runs when Enter is pressed and when the field is cleared. */
+  onSubmit?: () => void
+  placeholder?: string
+  label?: string
+  autoFocus?: boolean
+  className?: string
+}
+
+/**
+ * The search box: a white field with a magnifying glass and a way to clear it.
+ */
+export function SearchField({ value, onChange, onSubmit, placeholder = 'Search', label, autoFocus, className }: SearchFieldProps) {
+  return (
+    <form
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSubmit?.()
+      }}
+      className={cx(
+        'flex min-h-[46px] items-center gap-2.5 border border-(--field-edge) bg-field pl-3.5 text-field-ink focus-within:outline-2 focus-within:outline-pen',
+        value ? 'pr-0.5' : 'pr-3.5',
+        className,
+      )}
+    >
+      <Search size={18} strokeWidth={2.6} className="shrink-0" aria-hidden="true" />
+      <input
+        type="search"
+        value={value}
+        autoFocus={autoFocus}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        aria-label={label ?? placeholder}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="search"
+        className="t-body h-[46px] min-w-0 flex-1 bg-transparent caret-pen outline-none [&::-webkit-search-cancel-button]:hidden"
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            onChange('')
+            onSubmit?.()
+          }}
+          className="flex h-11 w-9 shrink-0 items-center justify-center opacity-70 hover:opacity-100"
+        >
+          <CircleX size={18} strokeWidth={2.2} />
+        </button>
+      )}
+    </form>
+  )
+}
+
+interface FigureFieldProps {
+  label?: string
+  value: string
+  onChange: (value: string) => void
+  /** The currency symbol drawn in front of the digits. */
+  symbol: string
+  problem?: string | null
+  flow?: MoneyFlow
+  autoFocus?: boolean
+}
+
+/**
+ * The amount of an entry while it is typed, as big as the figure it becomes. It sits in a hero.
+ * The digits shrink as more are typed, because an input cannot shrink its own text.
+ */
+export function FigureField({ label = 'Amount', value, onChange, symbol, problem, flow, autoFocus }: FigureFieldProps) {
+  const id = useId()
+  const count = symbol.length + Math.max(value.length, 4)
+  const size = `clamp(28px, min(60px, calc((100cqw - 8px) / ${(count * 0.62).toFixed(2)})), 60px)`
+  return (
+    <div className="group @container flex flex-col gap-1.5">
+      <label htmlFor={id} className={cx('t-money-huge flex min-h-[78px] items-baseline gap-0.5', flow === 'in' ? 'text-in' : flow === 'out' ? 'text-out' : 'text-ink')} style={{ fontSize: size }}>
+        <span aria-hidden="true">{symbol}</span>
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          autoFocus={autoFocus}
+          value={value}
+          placeholder="0.00"
+          aria-label={label}
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => onChange(event.target.value)}
+          className="min-w-0 flex-1 bg-transparent caret-pen outline-none placeholder:text-ink2/55 [font:inherit]"
+        />
+      </label>
+      <span aria-hidden="true" className={cx('block h-0.5', problem ? 'bg-out' : 'bg-rule group-focus-within:bg-pen')} />
+      {problem && (
+        <p role="alert" className="t-meta text-out">
+          {problem}
+        </p>
+      )}
+    </div>
+  )
+}
+
+interface PickerRowProps {
+  label: string
+  /** The chosen value. Leave it empty to show the placeholder in pen colour. */
+  value?: ReactNode
+  placeholder?: string
+  problem?: string | null
+  onClick: () => void
+  /** Something drawn in front of the value, such as a contact's avatar. */
+  leading?: ReactNode
+  disabled?: boolean
+}
+
+/**
+ * A line of a form whose value is picked from a list. Clicking it opens the picker.
+ */
+export function PickerRow({ label, value, placeholder = 'Choose', problem, onClick, leading, disabled }: PickerRowProps) {
+  const hasValue = value !== undefined && value !== null && value !== ''
+  // A value that is drawn, such as a name with a picture, cannot be put into words here, so the row then reads out what it shows.
+  const spoken = !hasValue ? placeholder : typeof value === 'string' || typeof value === 'number' ? String(value) : null
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className="block w-full text-left hover:opacity-80 active:opacity-55 disabled:opacity-60" aria-label={spoken === null ? undefined : `${label}: ${spoken}`}>
+      <FieldRow label={label} problem={problem}>
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
+          {hasValue && leading}
+          <span className={cx('min-w-0 flex-1 truncate', hasValue ? 't-field text-ink' : 't-body-strong text-pen')}>{hasValue ? value : placeholder}</span>
+          {!disabled && <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-ink2" aria-hidden="true" />}
+        </span>
+      </FieldRow>
+    </button>
+  )
+}
+
+interface DateFieldProps {
+  label?: string
+  /** The day as "2026-12-23". */
+  value: string
+  onChange: (value: string) => void
+  problem?: string | null
+  min?: string
+  max?: string
+}
+
+/**
+ * A line of a form that holds a day. It reads "Thu, Dec 10, 2026" and opens the browser's own calendar,
+ * which every phone and computer already knows how to use.
+ */
+export function DateField({ label = 'Date', value, onChange, problem, min, max }: DateFieldProps) {
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const day = parseDay(value)
+  /** Opens the browser's calendar, or puts the keyboard in the field where there is none. */
+  function open() {
+    const element = input.current
+    if (!element) return
+    try {
+      element.showPicker()
+    } catch {
+      element.focus()
+    }
+  }
+  return (
+    <FieldRow label={label} htmlFor={id} problem={problem}>
+      <div className="relative flex min-h-[52px] min-w-0 flex-1 items-center gap-2 hover:opacity-80" onClick={open}>
+        <span aria-hidden="true" className={cx('min-w-0 flex-1 truncate', day ? 't-field text-ink' : 't-body-strong text-pen')}>
+          {day ? formatDayLong(day) : 'Choose a date'}
+        </span>
+        <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-ink2" aria-hidden="true" />
+        <input
+          id={id}
+          ref={input}
+          type="date"
+          value={value}
+          min={min}
+          max={max}
+          onChange={(event) => onChange(event.target.value || toDayString(new Date()))}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </div>
+    </FieldRow>
+  )
+}
+
+interface CheckMarkProps {
+  on: boolean
+  round?: boolean
+}
+
+/**
+ * The box of a checkbox, ticked in pen when on.
+ */
+export function CheckMark({ on, round }: CheckMarkProps) {
+  return (
+    <span aria-hidden="true" className={cx('relative inline-block size-6 shrink-0 border-[1.5px]', round ? 'rounded-full' : 'rounded-[3px]', on ? 'border-rule2' : 'border-rule2/55')}>
+      {on && <PenSign kind="tick" size={26} className="absolute -top-[7px] left-[2px] animate-fade" />}
+    </span>
+  )
+}
+
+interface CheckboxRowProps {
+  label: ReactNode
+  /** A quiet second line under the label. */
+  detail?: ReactNode
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  className?: string
+}
+
+/**
+ * A checkbox with its label. The whole row can be clicked.
+ */
+export function CheckboxRow({ label, detail, checked, onChange, disabled, className }: CheckboxRowProps) {
+  return (
+    <label className={cx('flex min-h-11 cursor-pointer items-start gap-3 py-2.5', disabled && 'opacity-50', className)}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="peer sr-only" />
+      <span className="rounded-[3px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pen">
+        <CheckMark on={checked} />
+      </span>
+      <span className="min-w-0 flex-1 pt-0.5">
+        <span className="t-body-strong block text-ink">{label}</span>
+        {detail && <span className="t-meta mt-0.5 block text-ink2">{detail}</span>}
+      </span>
+    </label>
+  )
+}

@@ -9,7 +9,6 @@
 package controllers
 
 import (
-	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,6 +27,7 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		// Accounts
 		apiV1.GET("/:account/account", t.GetAccount)
 		apiV1.PUT("/:account/account", t.UpdateAccount)
+		apiV1.PUT("/:account/account/star", t.StarAccount)
 		apiV1.POST("/:account/account/new", t.NewAccount)
 		apiV1.POST("/:account/account/clear", t.ClearAccount)
 		apiV1.POST("/:account/account/delete", t.DeleteAccount)
@@ -129,11 +129,7 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 
 	// -------- Static Files ------------ //
 
-	r.Use(static.Serve("/", static.LocalFile("/app/frontend", true)))
-	r.Use(static.Serve("/centcom", static.LocalFile("/app/centcom", true)))
-	r.Use(static.Serve("/centcom/accounts", static.LocalFile("/app/centcom", true)))
-	r.Use(static.Serve("/centcom/snapclerk", static.LocalFile("/app/centcom", true)))
-	r.NoRoute(func(c *gin.Context) { c.File("/app/frontend/index.html") })
+	registerStatic(r, staticDir("FRONTEND_DIR", frontendDir))
 }
 
 /* End File */

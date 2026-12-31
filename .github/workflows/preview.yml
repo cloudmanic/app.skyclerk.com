@@ -1,0 +1,155 @@
+#
+# Date: 2026-12-29
+# Author: Spicer Matthews (spicer@skyclerk.com)
+# Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+#
+# Gives every pull request its own copy of Skyclerk to click through: a sprite (a small cloud
+# sandbox from sprites.dev) named skyclerk-pr-<number>, with one sign-in that has sample books and
+# one that is empty. A comment on the pull request holds the address. Put [skip preview] on a line
+# by itself in the pull request's description to go without one. preview-teardown.yml deletes the sprite.
+
+name: PR Preview
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# A new push stops the deploy of the push before it, so the sandbox always ends on the newest commit.
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Deploy preview
+    runs-on: ubuntu-latest
+    # A pull request from a fork gets no secrets, so it cannot make a sprite.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Decide whether to skip the preview
+        id: gate
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        # The tag counts only on a line by itself, so a description that talks about the tag does not skip.
+        run: |
+          if printf '%s' "$PR_BODY" | tr -d '\r' | grep -qiE '^[[:space:]]*\[skip[ -](preview|sprite)\][[:space:]]*$'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
+
+      - uses: actions/setup-go@v5
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          go-version: "1.26"
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the server and the web app
+        id: build
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          VERSION="pr-${{ github.event.number }}-${HEAD_SHA:0:7}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          tools/preview/build.sh "$VERSION" "$RUNNER_TEMP/skyclerk-preview.tgz"
+
+      - name: Install the sprite tool
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          SPRITES_TOKEN: ${{ secrets.SPRITES_TOKEN }}
+        run: |
+          curl -fsSL https://sprites.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/sprite" auth setup --token "$SPRITES_TOKEN"
+
+      - name: Deploy to the sprite
+        id: deploy
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          SPRITES_TOKEN: ${{ secrets.SPRITES_TOKEN }}
+          PREVIEW_VERSION: ${{ steps.build.outputs.version }}
+        run: tools/preview/deploy.sh "skyclerk-pr-${{ github.event.number }}" "$RUNNER_TEMP/skyclerk-preview.tgz"
+
+      # One comment per pull request, found by its first line and rewritten on every run.
+      - name: Write the comment on the pull request
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@v8
+        env:
+          SKIP: ${{ steps.gate.outputs.skip }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const marker = "<!-- skyclerk-preview -->";
+            const title = "### Skyclerk preview";
+            const url = (process.env.DEPLOY_URL || "").trim();
+            const sha = (process.env.HEAD_SHA || "").replace(/[^0-9a-f]/gi, "").slice(0, 7);
+            const runUrl = (process.env.RUN_URL || "").trim();
+            const password = "foobar123";
+            const signIn = (email) =>
+              `${url}/login?email=${encodeURIComponent(email)}&password=${encodeURIComponent(password)}`;
+            const accounts = [
+              { email: "seeded@skyclerk.com", contents: "Sample books: 32 ledger entries, receipts, labels, 3 Snap!Clerk uploads and a second account" },
+              { email: "empty@skyclerk.com", contents: "Nothing. A brand-new account" },
+            ];
+
+            const deployed = () => [
+              marker,
+              title,
+              "",
+              `Built from commit \`${sha}\`. [Build log](${runUrl})`,
+              "",
+              `**${url}**`,
+              "",
+              "Each link opens the sign-in screen with the account filled in. Press **Sign in**. The password for both is `" + password + "`.",
+              "",
+              "| Account | What is in it | One-click sign-in |",
+              "|---|---|---|",
+              ...accounts.map((a) => `| \`${a.email}\` | ${a.contents} | **[Sign in](${signIn(a.email)})** |`),
+              "",
+              `[Mail inbox](${url}/mailhog/): every email the sandbox sends lands here and goes no further.`,
+              "",
+              "_Sign-up works too. Card payments do not, because the sandbox has no Stripe key. Each push updates the sandbox and keeps its data. The sandbox is deleted when this pull request closes._",
+            ].join("\n");
+
+            const skipped = () => [
+              marker,
+              title,
+              "",
+              "Skipped: the description of this pull request has `[skip preview]` on a line by itself. Remove it and push to get a sandbox.",
+            ].join("\n");
+
+            const failed = () => [
+              marker,
+              title,
+              "",
+              `The deploy for commit \`${sha}\` failed, so there is no working link for it. [See the failed run](${runUrl})`,
+              "",
+              "_Push a fix to deploy again._",
+            ].join("\n");
+
+            const body = process.env.SKIP === "true" ? skipped() : process.env.DEPLOY_OUTCOME === "success" ? deployed() : failed();
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }

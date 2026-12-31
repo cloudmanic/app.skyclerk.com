@@ -111,6 +111,15 @@ func (db *DB) GetOrCreateLabel(accountID uint, name string) Label {
 }
 
 //
+// GetLabelsByAccount returns every label of the account in name order, used or not.
+//
+func (db *DB) GetLabelsByAccount(accountId uint) []Label {
+	results := []Label{}
+	db.New().Where("LabelsAccountId = ?", accountId).Order("LabelsName ASC").Find(&results)
+	return results
+}
+
+//
 // GetLabelByAccountAndId - Return a label by account and id.
 //
 func (db *DB) GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error) {

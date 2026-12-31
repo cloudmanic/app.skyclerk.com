@@ -186,6 +186,37 @@ func (db *DB) GetCategoryUsageByAccount(accountId uint) []CategoryUsage {
 }
 
 //
+// GetExpenseCategoriesByAccount returns the account's expense categories in name order. Count on
+// each one is the number of ledger entries filed under it, so a caller can tell the categories
+// the account really uses from the ones it never touched.
+//
+func (db *DB) GetExpenseCategoriesByAccount(accountId uint) []Category {
+	results := []Category{}
+	db.New().Where("CategoriesAccountId = ? AND CategoriesType = ?", accountId, "1").Order("CategoriesName ASC").Find(&results)
+
+	// One grouped query gives the count of every category.
+	type usage struct {
+		Id    uint
+		Count int
+	}
+
+	counts := []usage{}
+	db.New().Raw("SELECT LedgerCategoryId AS id, COUNT(LedgerId) AS count FROM Ledger WHERE LedgerAccountId = ? GROUP BY LedgerCategoryId", accountId).Scan(&counts)
+
+	byId := map[uint]int{}
+
+	for _, row := range counts {
+		byId[row.Id] = row.Count
+	}
+
+	for key, row := range results {
+		results[key].Count = byId[row.Id]
+	}
+
+	return results
+}
+
+//
 // LoadDefaultCategories - install the default categories we get on a new account.
 //
 func (db *DB) LoadDefaultCategories(accountId uint) {

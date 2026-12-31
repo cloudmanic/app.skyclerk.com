@@ -1,0 +1,396 @@
+/*
+ * Date: 2026-12-29
+ * Author: Spicer Matthews (spicer@skyclerk.com)
+ * Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
+ *
+ * The "Marked Up" look: a printed paper form marked with a highlighter and a blue pen.
+ * Every colour, face and size of the app is named here, so screens never write their own.
+ */
+
+@import "tailwindcss";
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/fraunces/full-italic.css";
+@import "@fontsource-variable/caveat/wght.css";
+
+/* Colours that stay the same on every surface and in both modes. */
+:root {
+  --slate: #272f32;
+  --slate2: #333e41;
+  --slate3: #1b2125;
+  --sun: #fed24f;
+  --on-sun: #272f32;
+  --sky: #b9d6db;
+  --sky2: #91c2db;
+  --nav: #272f32;
+  --nav-ink: #ffffff;
+  --nav-dim: #c3cbcd;
+  --bar-up: #6d934d;
+  --scrim: rgb(13 17 19 / 0.55);
+  color-scheme: light dark;
+}
+
+/* The page: paper in the light, deep slate in the dark. */
+:root,
+.surface-paper {
+  --paper: light-dark(#f4f3ef, #1b2125);
+  --sheet: light-dark(#ffffff, #272f32);
+  --panel: light-dark(#e8e7e3, #333e41);
+  --ink: light-dark(#272f32, #f4f3ef);
+  --ink2: light-dark(#4b4b4b, #c3cbcd);
+  --rule: light-dark(rgb(39 47 50 / 0.16), rgb(244 243 239 / 0.16));
+  --rule2: light-dark(#272f32, #f4f3ef);
+  --dashed: light-dark(#4b4b4b, #c3cbcd);
+  --pen: light-dark(#2e6ea5, #91c2db);
+  --money-in: light-dark(#527830, #9bbc7f);
+  --money-out: light-dark(#cb0d0d, #e59a90);
+  --field: var(--sheet);
+  --field-ink: var(--ink);
+  --field-edge: var(--rule);
+  --btn: light-dark(#272f32, #f4f3ef);
+  --on-btn: light-dark(#ffffff, #1b2125);
+  --btn-icon: light-dark(#fed24f, #1b2125);
+  --btn-plain: var(--paper);
+  --bar-best: light-dark(#517c35, #9bbc7f);
+  --bar-down: light-dark(#a94438, #d4756a);
+  --blush: light-dark(rgb(212 117 106 / 0.5), rgb(169 68 56 / 0.5));
+  --leaf: light-dark(rgb(143 182 115 / 0.6), rgb(76 112 48 / 0.6));
+  --tag: light-dark(#b9d6db, #2f6176);
+  --on-tag: light-dark(#1b2125, #ffffff);
+  --nav-edge: light-dark(#272f32, #3d494d);
+  --note: light-dark(#f9f7e5, #333e41);
+  --note-edge: light-dark(#e4dfa9, #4a585c);
+  --avatar-ring: light-dark(#ffffff, #f4f3ef);
+  --avatar-edge: light-dark(rgb(39 47 50 / 0.25), rgb(0 0 0 / 0.25));
+  --surface: var(--paper);
+}
+
+/* The dark field at the top of a screen. It is slate in both modes. */
+.surface-hero {
+  --ink: #ffffff;
+  --ink2: #dfe4e5;
+  --rule: rgb(255 255 255 / 0.2);
+  --rule2: #ffffff;
+  --pen: #91c2db;
+  --money-in: #9bbc7f;
+  --money-out: #e59a90;
+  --field: light-dark(#ffffff, #1b2125);
+  --field-ink: light-dark(#272f32, #f4f3ef);
+  --field-edge: transparent;
+  --btn: var(--sun);
+  --on-btn: var(--on-sun);
+  --btn-icon: var(--on-sun);
+  --btn-plain: transparent;
+  --surface: var(--slate);
+  background-color: var(--slate);
+  color: var(--ink);
+}
+
+/* A field of highlighter yellow, as on Snap!Clerk. */
+.surface-sun {
+  --ink: #272f32;
+  --ink2: #272f32;
+  --rule: rgb(39 47 50 / 0.25);
+  --rule2: #272f32;
+  --pen: #272f32;
+  --money-in: #2f5f12;
+  --money-out: #a80f0f;
+  --field: #ffffff;
+  --field-ink: #272f32;
+  --field-edge: transparent;
+  --btn: #272f32;
+  --on-btn: #ffffff;
+  --btn-icon: var(--sun);
+  --btn-plain: transparent;
+  --surface: var(--sun);
+  background-color: var(--sun);
+  color: var(--ink);
+}
+
+.surface-paper {
+  background-color: var(--paper);
+  color: var(--ink);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-rule: var(--rule);
+  --color-rule2: var(--rule2);
+  --color-dashed: var(--dashed);
+  --color-pen: var(--pen);
+  --color-in: var(--money-in);
+  --color-out: var(--money-out);
+  --color-sun: var(--sun);
+  --color-on-sun: var(--on-sun);
+  --color-sky: var(--sky);
+  --color-slate: var(--slate);
+  --color-slate2: var(--slate2);
+  --color-slate3: var(--slate3);
+  --color-nav: var(--nav);
+  --color-nav-ink: var(--nav-ink);
+  --color-nav-dim: var(--nav-dim);
+  --color-nav-edge: var(--nav-edge);
+  --color-field: var(--field);
+  --color-field-ink: var(--field-ink);
+  --color-btn: var(--btn);
+  --color-on-btn: var(--on-btn);
+  --color-note: var(--note);
+  --color-note-edge: var(--note-edge);
+  --color-tag: var(--tag);
+  --color-on-tag: var(--on-tag);
+  --color-blush: var(--blush);
+  --color-leaf: var(--leaf);
+  --color-scrim: var(--scrim);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Fraunces Variable", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --font-hand: "Caveat Variable", "Bradley Hand", "Segoe Print", cursive;
+
+  /* The three widths the layout knows: a phone, a tablet standing up, and anything with room for the sidebar. */
+  --breakpoint-md: 600px;
+  --breakpoint-lg: 900px;
+  --breakpoint-xl: 1200px;
+
+  --animate-land: land 0.32s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+  --animate-rise: rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  --animate-fade: fade 0.18s ease-out both;
+  --animate-swipe: swipe 0.2s ease-out both;
+}
+
+@keyframes land {
+  from { opacity: 0; transform: scale(1.9) rotate(-3deg); }
+  to { opacity: 1; transform: scale(1) rotate(-3deg); }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes swipe {
+  from { opacity: 0; transform: scaleX(0.4); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+@keyframes beat {
+  0%, 66%, 100% { background-color: color-mix(in srgb, var(--ink2) 45%, transparent); transform: scale(1); }
+  33% { background-color: var(--sun); transform: scale(1.25); }
+}
+
+@layer base {
+  html {
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    font-optical-sizing: auto;
+  }
+  body {
+    min-height: 100%;
+    margin: 0;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums lining-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
+  }
+  #root {
+    min-height: 100dvh;
+  }
+  button, [role="button"], a, summary, label[for] {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  /* The pen draws the focus ring, so every control shows where the keyboard is. */
+  :focus-visible {
+    outline: 2px solid var(--pen);
+    outline-offset: 2px;
+  }
+  input, textarea, select {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border-radius: 0;
+  }
+  input::placeholder, textarea::placeholder {
+    color: color-mix(in srgb, var(--field-ink, var(--ink2)) 65%, transparent);
+    opacity: 1;
+  }
+  ::selection {
+    background-color: color-mix(in srgb, var(--sun) 70%, transparent);
+    color: var(--on-sun);
+  }
+}
+
+/*
+ * Text styles. One class sets the face, size, weight and spacing, as one named style does in the phone app.
+ * Fraunces is always drawn with its softest corners; display sizes also get its "wonky" letter shapes.
+ */
+@layer components {
+  .t-display, .t-title, .t-title-sm, .t-figure, .t-headline, .t-card-title, .t-mini, .t-choice, .t-button-big, .t-button-main, .t-money-huge {
+    font-family: var(--font-serif);
+    font-variation-settings: "SOFT" 100, "WONK" 1;
+  }
+  .t-name, .t-field, .t-day, .t-slip, .t-money-big {
+    font-family: var(--font-serif);
+    font-variation-settings: "SOFT" 100, "WONK" 0;
+  }
+  .t-business, .t-label, .t-label-sm, .t-verb {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-variation-settings: "SOFT" 100, "WONK" 1;
+  }
+  .t-hand, .t-hand-sm {
+    font-family: var(--font-hand);
+    font-weight: 700;
+    line-height: 0.95;
+  }
+
+  .t-display { font-size: clamp(40px, 5.2vw + 22px, 58px); font-weight: 900; line-height: 1.02; letter-spacing: -0.02em; }
+  .t-title { font-size: clamp(34px, 2.4vw + 26px, 46px); font-weight: 900; line-height: 1.04; letter-spacing: -0.02em; }
+  .t-title-sm { font-size: 34px; font-weight: 900; line-height: 1.04; letter-spacing: -0.02em; }
+  .t-figure { font-weight: 900; line-height: 1.06; letter-spacing: -0.02em; }
+  .t-headline { font-size: 24px; font-weight: 800; line-height: 1.12; letter-spacing: -0.01em; }
+  .t-card-title { font-size: 21px; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
+  .t-mini { font-size: 17px; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
+  .t-choice { font-size: 20px; font-weight: 800; line-height: 1.1; }
+  .t-name { font-size: 18px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+  .t-field { font-size: 17px; font-weight: 700; line-height: 1.2; }
+  .t-day { font-size: 26px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+  .t-slip { font-size: 16px; font-weight: 500; line-height: 1.3; }
+
+  .t-business { font-size: 18px; font-weight: 600; line-height: 1.1; letter-spacing: -0.005em; }
+  .t-label { font-size: 15px; font-weight: 500; line-height: 1.15; }
+  .t-label-sm { font-size: 13px; font-weight: 500; line-height: 1.15; }
+  .t-verb { font-size: 19px; font-weight: 500; line-height: 1.15; }
+
+  .t-body { font-size: 15px; font-weight: 500; line-height: 1.4; }
+  .t-body-strong { font-size: 15px; font-weight: 600; line-height: 1.35; }
+  .t-small { font-size: 13.5px; font-weight: 500; line-height: 1.35; }
+  .t-small-strong { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
+  .t-meta { font-size: 13px; font-weight: 500; line-height: 1.3; }
+  .t-weekday { font-size: 11px; font-weight: 600; line-height: 1; letter-spacing: 0.06em; text-transform: uppercase; }
+  .t-chip { font-size: 12px; font-weight: 600; line-height: 1.5; }
+  .t-tab { font-size: 10.5px; font-weight: 600; line-height: 1; }
+
+  .t-button-big { font-size: 22px; font-weight: 800; line-height: 1; letter-spacing: -0.005em; }
+  .t-button-main { font-size: 19px; font-weight: 800; line-height: 1; letter-spacing: -0.005em; }
+  .t-button { font-size: 15.5px; font-weight: 650; line-height: 1; }
+  .t-button-sm { font-size: 14.5px; font-weight: 650; line-height: 1; }
+
+  .t-money { font-size: 16.5px; font-weight: 650; line-height: 1.1; }
+  .t-money-sm { font-size: 14px; font-weight: 650; line-height: 1.1; }
+  .t-money-big { font-size: 21px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; }
+  .t-money-huge { font-size: 74px; font-weight: 900; line-height: 1.06; letter-spacing: -0.02em; }
+
+  .t-hand { font-size: 21px; }
+  .t-hand-sm { font-size: 18px; }
+
+  /* A short pass of a wide marker behind a word: label chips and tags. */
+  .slant {
+    position: relative;
+    z-index: 0;
+    display: inline-block;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+  .slant::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 1px 0 0 0;
+    background: var(--slant, var(--tag));
+    transform: skewX(-9deg) rotate(-0.8deg);
+  }
+
+  /* Three dots that take turns lighting up: the look's way to say "working". */
+  .beat > i {
+    display: block;
+    border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%;
+    background-color: color-mix(in srgb, var(--ink2) 45%, transparent);
+    animation: beat 0.66s linear infinite;
+  }
+  .beat > i:nth-child(2) { animation-delay: 0.22s; }
+  .beat > i:nth-child(3) { animation-delay: 0.44s; }
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* People who ask for less movement get none. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}
+
+/*
+ * The app frame's sizes. A screen reads --bar-h to stay clear of the bottom bar and --page-h to fill what is
+ * left. The bar shows only on the first screen of a place, and never beside the sidebar of a wide screen.
+ */
+:root {
+  --bar-h: 0px;
+  --page-h: 100dvh;
+}
+.shell[data-bar] {
+  --bar-h: calc(56px + env(safe-area-inset-bottom, 0px));
+  --page-h: calc(100dvh - var(--bar-h));
+}
+@media (min-width: 900px) {
+  .shell[data-bar] {
+    --bar-h: 0px;
+    --page-h: 100dvh;
+  }
+}
+
+/*
+ * A screen that stands beside its list on a wide window lies on the paper, so the window has one hero and
+ * not two. The pane's own hero gives back every colour it would set.
+ */
+@media (min-width: 900px) {
+  .pane .surface-hero {
+    --ink: inherit;
+    --ink2: inherit;
+    --rule: inherit;
+    --rule2: inherit;
+    --pen: inherit;
+    --money-in: inherit;
+    --money-out: inherit;
+    --field: inherit;
+    --field-ink: inherit;
+    --field-edge: inherit;
+    --btn: inherit;
+    --on-btn: inherit;
+    --btn-icon: inherit;
+    --btn-plain: inherit;
+    --surface: inherit;
+    background-color: transparent;
+    color: inherit;
+  }
+}

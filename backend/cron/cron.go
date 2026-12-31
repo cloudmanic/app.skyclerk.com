@@ -13,6 +13,7 @@ import (
 
 	"app.skyclerk.com/backend/cron/account"
 	"app.skyclerk.com/backend/cron/sync"
+	"app.skyclerk.com/backend/library/snapclerk"
 	"app.skyclerk.com/backend/models"
 	"app.skyclerk.com/backend/services"
 )
@@ -36,6 +37,9 @@ func Start(db models.Datastore) {
 
 	// Connected accounts sync.
 	c.AddFunc("@every 30m", func() { sync.StripeSync(db) })
+
+	// Read the Snap!Clerk receipts whose first reading did not finish.
+	c.AddFunc("@every 5m", func() { snapclerk.ReadPending(db) })
 
 	// System stuff.
 	c.AddFunc("@every 10s", func() { DatabasePing(db) })

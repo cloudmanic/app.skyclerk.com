@@ -6,8 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Skyclerk is a SaaS bookkeeping application with:
 - **Backend**: Go (Gin framework) serving RESTful API at `/api/v3`
-- **Frontend**: Angular 7.2 app in `frontend/` 
-- **Admin**: Angular 8.1 app in `centcom/`
+- **Frontend**: React 19 + TypeScript app in `frontend/` (Vite, Tailwind CSS 4, react-router, TanStack Query)
 - **Database**: SQLite with GORM ORM
 - **Cache**: SQLite-based key-value cache
 - **File Storage**: AWS S3/CloudFront
@@ -47,10 +46,10 @@ go test ./... -timeout 10m -p 1
 ```bash
 cd frontend
 npm install
-npm start          # Dev server at http://localhost:4200
-npm run build      # Production build
-npm test           # Unit tests
-npm run e2e        # E2E tests
+npm run dev        # Dev server at http://localhost:4200
+npm run build      # Type-check and production build to frontend/dist
+npm test           # Unit tests (Vitest)
+npm run lint       # oxlint
 ```
 
 ## Key Patterns
@@ -61,8 +60,12 @@ npm run e2e        # E2E tests
 - One test file per source file (`file.go` → `file_test.go`)
 - Environment config via `.env` file (copy from `.env.sample`)
 
+### Snap!Clerk
+- `backend/library/snapclerk/` has Claude read each uploaded receipt and file it in the ledger; the prompt and the tools the model gets are in `reader.go`
+- It runs only when `ANTHROPIC_API_KEY` is set, and never in tests; tests use a stand-in API server (`newFakeAPI` in `reader_test.go`)
+
 ### API Conventions
-- Multi-tenant: URLs include account ID: `/api/v3/accounts/{accountId}/...`
+- Multi-tenant: URLs include account ID: `/api/v3/{accountId}/...`
 - Authentication: Bearer token in Authorization header
 - JSON responses with `response` wrapper for data
 
@@ -72,10 +75,12 @@ npm run e2e        # E2E tests
 - Mock external services with `gock`
 - Tests should never rely on a .env file Nor should it read a .env file
 
-### Frontend Routing
-- Main app routes: `/ledger`, `/settings`, `/contacts`, `/snapclerk`
-- Auth required except for `/login`, `/register`, `/forgot-password`
-- Angular services in `frontend/src/app/services/`
+### Frontend Structure
+- `frontend/src/design/` is the design system (same look as the iOS app); screens are built only from it
+- `frontend/src/api/` holds typed calls and data hooks; `frontend/src/lib/api.ts` is the server client
+- `frontend/src/features/<area>/` holds the screens; `frontend/src/app/router.tsx` lists every route
+- One test file per source file, beside it (`Thing.tsx` → `Thing.test.tsx`); tests use `src/test/server.ts` and never the network
+- Main routes: `/`, `/ledger`, `/snapclerk`, `/more`, `/reports`, `/settings/*`; signed-out: `/login`, `/register`, `/forgot-password`, `/reset-password`
 
 ## Commit Message Guidelines
 - Create commit messages that are detailed and explain the purpose of the change
@@ -84,6 +89,11 @@ npm run e2e        # E2E tests
 
 ## Development Best Practices
 - After any major work always run all tests and make sure there are no issues
+
+### Pull Request Previews
+- Every pull request gets a sprite (sprites.dev sandbox) named `skyclerk-pr-<number>`; `.github/workflows/preview.yml` builds and deploys it with `tools/preview/`, and `preview-teardown.yml` deletes it when the pull request closes
+- Sign-ins: `seeded@skyclerk.com` (sample books) and `empty@skyclerk.com` (nothing), password `foobar123`; the seed is `tools/preview/seed.py`
+- A change to the API that the seed uses must also change `tools/preview/seed.py`
 
 ## Testing Memories
 - When you test builds, make sure you clean up the build after

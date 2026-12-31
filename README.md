@@ -3,9 +3,47 @@
 ## Development Requirements
 
 ### Frontend
-- Node.js version 12.22.2 (required for Angular 7.2 compatibility)
-  - Use `nvm use 12.22.2` if you have nvm installed
-  - Or download directly from [nodejs.org](https://nodejs.org/)
+- Node.js 22.12 or newer (production builds with Node 24)
+
+## Web app (`frontend/`)
+
+The web app is React 19 + TypeScript, built with Vite, styled with Tailwind CSS 4, and tested with Vitest.
+It shares its look with the iOS app.
+
+```bash
+cd frontend
+npm install
+npm run dev              # dev server at http://localhost:4200, calls the Go server at http://127.0.0.1:9090
+npm test                 # unit tests
+npm run lint             # oxlint
+npm run build            # type-check and build to frontend/dist
+npm run build:localtest  # production-style build with tracking off, for a local Go server
+```
+
+Layout of `frontend/src`:
+
+| Folder | What is in it |
+|---|---|
+| `design/` | The design system: screens, pills, rows, fields, pen marks, charts, dialogs |
+| `lib/` | Server client, sign-in storage, money, dates, CSV, tracking |
+| `api/` | Typed calls and data hooks, one file per resource |
+| `app/` | The frame: sidebar, bottom bar, routes, sign-in guard, the 10 second ping |
+| `features/` | The screens, one folder per area |
+| `test/` | Test helpers: a pretend server and a screen renderer |
+
+Settings live in `frontend/src/lib/config.ts`. Production values are the defaults, so a production build
+needs no `.env` file. `.env.development`, `.env.localtest` and `.env.test` replace them for other modes.
+None of these values is a secret.
+
+To serve a build from a Go server on your own computer, point the server at it:
+
+```bash
+cd frontend && npm run build:localtest
+cd ../backend && FRONTEND_DIR=../frontend/dist go run main.go
+```
+
+In production the Go server serves `/app/frontend`. Files under `/assets/` have a hash in their name and are
+cached for a year. `index.html` is checked on every visit, so a deploy reaches people at once.
 
 ## Backend Commands
 
@@ -48,16 +86,53 @@ The command provides a detailed summary showing:
 - Total accounts deleted
 - Accounts skipped due to email protection rule
 
+## Pull request previews
+
+Every pull request gets its own copy of Skyclerk on a sprite (a small cloud sandbox from sprites.dev), named `skyclerk-pr-<number>`. A comment on the pull request holds its address.
+
+- `seeded@skyclerk.com` has sample books and `empty@skyclerk.com` has nothing. The password for both is `foobar123`.
+- The links in the comment open the sign-in screen with the account filled in. Only a preview build does that (`VITE_PREVIEW_LOGIN` in `frontend/.env.preview`).
+- Every email the sandbox sends lands in its own inbox at `<address>/mailhog/`. Receipts live in a file store on the sprite. There is no Stripe key, so card payments do not work.
+- Each push updates the sandbox and keeps its data. The sandbox is deleted when the pull request closes.
+- Put `[skip preview]` on a line by itself in the pull request's description to go without one.
+
+The files are `.github/workflows/preview.yml`, `.github/workflows/preview-teardown.yml` and `tools/preview/`. The workflows need the `SPRITES_TOKEN` secret. The server has two settings that only a sandbox uses: `OBJECT_INSECURE=true` reaches a file store over plain HTTP, and `TURNSTILE_TEST_TOKEN` makes the sign-up check accept that one token and nothing else.
+
+To run it by hand:
+
+```bash
+tools/preview/build.sh pr-123-test /tmp/skyclerk-preview.tgz
+PREVIEW_VERSION=pr-123-test SPRITES_TOKEN=... tools/preview/deploy.sh skyclerk-pr-123 /tmp/skyclerk-preview.tgz
+```
+
+`build.sh` needs a C compiler that makes Linux programs. On a Mac, put `CC="zig cc -target x86_64-linux-musl" CGO_CFLAGS="-D_LARGEFILE64_SOURCE -fno-sanitize=undefined -O2"` in front of it.
+
 ## Production deployment and registration security
 
-GitHub Actions (`.github/workflows/fly-deploy.yml`) tests and deploys `master` to
-Fly.io app `app-skyclerk-com`. The Digital Ocean instructions below are historical.
+GitHub Actions (`.github/workflows/fly-deploy.yml`) runs the Go tests and the web app checks
+(lint, unit tests, build) on every pull request, and deploys `master` to Fly.io app `app-skyclerk-com`
+when both pass. The Digital Ocean instructions below are historical.
 
 Set GitHub repository secrets `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from
 1Password item **Cloudflare Turnstile - Skyclerk.com**. The existing `FLY_API_TOKEN`
 authorizes deployment. The workflow requires both Turnstile keys and stages them
 as Fly.io runtime secrets before deploying. No credentials are committed or
 embedded in the frontend build. `/registration-config` exposes only the public key.
+
+Set the repository secret `ANTHROPIC_API_KEY` from 1Password item **Skyclerk Claude API Key**.
+The workflow stages it the same way. Locally it goes in `backend/.env`.
+
+## Snap!Clerk receipts
+
+Claude (`claude-opus-5-6`) reads each receipt as soon as it is uploaded and files it in the
+ledger. It can search the account's contacts and see how earlier entries were filed. It picks
+an existing contact and category where one fits and makes a new one where none does. On the
+receipt, handwritten text after `#` becomes a label, text after `@` names the category, and
+any other handwritten words become the note. The code is in `backend/library/snapclerk/`.
+
+A receipt whose reading fails stays pending. A sweep every 5 minutes tries it again, up to
+3 times in all, and only for receipts from the last 48 hours. Without `ANTHROPIC_API_KEY`
+nothing is read and receipts stay pending, which is what a pull request preview does.
 
 Turnstile protects both new accounts and invited registrations. Cloudflare must
 return a successful verification with action `register` and hostname matching

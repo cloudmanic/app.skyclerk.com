@@ -7,6 +7,7 @@
 package controllers
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -22,6 +23,12 @@ var turnstileClient = &http.Client{Timeout: 10 * time.Second}
 // verifyTurnstile validates single-use challenges before protected actions run.
 // Reject missing configuration, outages, and tokens issued for other actions or sites.
 func verifyTurnstile(request *http.Request, token, action string, hostnames ...string) bool {
+	// A preview sandbox cannot pass a real challenge, because its address is not on the widget's
+	// list. It sets TURNSTILE_TEST_TOKEN, and then that exact token is the only one that passes.
+	if testToken := os.Getenv("TURNSTILE_TEST_TOKEN"); testToken != "" {
+		return subtle.ConstantTimeCompare([]byte(token), []byte(testToken)) == 1
+	}
+
 	// Read the secret only on the server; local development also requires verification.
 	secret := os.Getenv("TURNSTILE_SECRET_KEY")
 	if secret == "" || strings.TrimSpace(token) == "" || len(token) > 2048 {

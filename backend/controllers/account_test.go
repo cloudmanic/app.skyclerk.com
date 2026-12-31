@@ -1250,4 +1250,191 @@ func TestUpdateAccountAppleInApp01(t *testing.T) {
 	st.Expect(t, a.Status, "Active")
 }
 
+//
+// starAccountRequest sends a star request for account 33 as the given user and returns the response.
+//
+func starAccountRequest(c *Controller, userId uint, body string) *httptest.ResponseRecorder {
+	req, _ := http.NewRequest("PUT", "/api/v3/33/account/star", bytes.NewBuffer([]byte(body)))
+
+	w := httptest.NewRecorder()
+	gin.SetMode("release")
+	gin.DisableConsoleColor()
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("accountId", 33)
+		c.Set("userId", int(userId))
+	})
+	r.PUT("/api/v3/33/account/star", c.StarAccount)
+	r.ServeHTTP(w, req)
+
+	return w
+}
+
+//
+// TestStarAccount01 - a member who is not the owner turns the star on, and only that account changes.
+//
+func TestStarAccount01(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	// Create controller
+	c := &Controller{}
+	c.SetDB(db)
+
+	// Setup test data
+	owner := test.GetRandomUser(33)
+	db.Save(&owner)
+
+	member := test.GetRandomUser(33)
+	db.Save(&member)
+
+	account1 := test.GetRandomAccount(33)
+	account1.OwnerId = owner.Id
+	db.Save(&account1)
+	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: owner.Id})
+	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: member.Id})
+
+	account2 := test.GetRandomAccount(34)
+	account2.OwnerId = owner.Id
+	db.Save(&account2)
+	db.Save(&models.AcctToUsers{AccountId: account2.Id, UserId: owner.Id})
+
+	// Run the request.
+	w := starAccountRequest(c, member.Id, `{ "starred": true }`)
+
+	// Grab result and convert to strut
+	result := models.Account{}
+	err := json.Unmarshal([]byte(w.Body.String()), &result)
+
+	// Test results
+	st.Expect(t, err, nil)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, result.Id, uint(33))
+	st.Expect(t, result.Starred, true)
+	st.Expect(t, result.Name, account1.Name)
+	st.Expect(t, result.OwnerId, owner.Id)
+
+	// Check database
+	a := models.Account{}
+	db.New().Find(&a, 33)
+	st.Expect(t, a.Starred, true)
+	st.Expect(t, a.Name, account1.Name)
+	st.Expect(t, a.Currency, account1.Currency)
+
+	b := models.Account{}
+	db.New().Find(&b, 34)
+	st.Expect(t, b.Starred, false)
+}
+
+//
+// TestStarAccount02 - turn the star off, and the answer of the account says so.
+//
+func TestStarAccount02(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	// Create controller
+	c := &Controller{}
+	c.SetDB(db)
+
+	// Setup test data
+	user := test.GetRandomUser(33)
+	db.Save(&user)
+
+	account1 := test.GetRandomAccount(33)
+	account1.OwnerId = user.Id
+	account1.Starred = true
+	db.Save(&account1)
+	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: user.Id})
+
+	// The star is stored before the request.
+	before := models.Account{}
+	db.New().Find(&before, 33)
+	st.Expect(t, before.Starred, true)
+
+	// Run the request.
+	w := starAccountRequest(c, user.Id, `{ "starred": false }`)
+
+	// Grab result and convert to strut
+	result := models.Account{}
+	err := json.Unmarshal([]byte(w.Body.String()), &result)
+
+	// Test results
+	st.Expect(t, err, nil)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, result.Id, uint(33))
+	st.Expect(t, result.Starred, false)
+
+	// Check database
+	a := models.Account{}
+	db.New().Find(&a, 33)
+	st.Expect(t, a.Starred, false)
+	st.Expect(t, a.Name, account1.Name)
+
+	// The account lists of the user carry the star too.
+	starAccountRequest(c, user.Id, `{ "starred": true }`)
+	u, err := db.GetUserById(user.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, len(u.Accounts), 1)
+	st.Expect(t, u.Accounts[0].Starred, true)
+}
+
+//
+// TestStarAccount03 - a body without a true or false value is refused and the star stays as it was.
+//
+func TestStarAccount03(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	// Create controller
+	c := &Controller{}
+	c.SetDB(db)
+
+	// Setup test data
+	user := test.GetRandomUser(33)
+	db.Save(&user)
+
+	account1 := test.GetRandomAccount(33)
+	account1.OwnerId = user.Id
+	account1.Starred = true
+	db.Save(&account1)
+	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: user.Id})
+
+	// Run the requests.
+	for _, body := range []string{``, `{}`, `{ "starred": "yes" }`, `{ "starred": 1 }`, `{ "starred": null }`, `not json`} {
+		w := starAccountRequest(c, user.Id, body)
+
+		st.Expect(t, w.Code, 400)
+		st.Expect(t, w.Body.String(), `{"errors":{"starred":"The starred field must be true or false."}}`)
+
+		a := models.Account{}
+		db.New().Find(&a, 33)
+		st.Expect(t, a.Starred, true)
+	}
+}
+
+//
+// TestStarAccount04 - an account that is not in the database gives an error.
+//
+func TestStarAccount04(t *testing.T) {
+	// Start the db connection.
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	// Create controller
+	c := &Controller{}
+	c.SetDB(db)
+
+	// Run the request.
+	w := starAccountRequest(c, 1, `{ "starred": true }`)
+
+	// Test results
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Account not found."}`)
+}
+
 /* End File */
