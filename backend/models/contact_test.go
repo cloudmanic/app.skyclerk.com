@@ -7,6 +7,7 @@
 package models
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -136,6 +137,211 @@ func TestGetContactRecentLedgers01(t *testing.T) {
 	st.Expect(t, len(db.GetContactRecentLedgers(33, depot.Id, 2)), 2)
 	st.Expect(t, len(db.GetContactRecentLedgers(34, depot.Id, 10)), 0)
 	st.Expect(t, len(db.GetContactRecentLedgers(33, 9999, 10)), 0)
+}
+
+//
+// TestDisplayName01 - the company, or else the person. The SQL gives the same name.
+//
+func TestDisplayName01(t *testing.T) {
+	db := newClientTestDB(t)
+
+	for want, contact := range map[string]Contact{
+		"Acme Studio": {Name: "Acme Studio", FirstName: "Ana", LastName: "Ruiz"},
+		"Jane Baker":  {FirstName: "Jane", LastName: "Baker"},
+		"Priya":       {FirstName: "Priya"},
+		"Nair":        {LastName: "Nair"},
+		"":            {},
+	} {
+		st.Expect(t, contact.DisplayName(), want)
+
+		names := []string{}
+		id := addContact(t, db, contact).Id
+		st.Expect(t, db.New().Model(&Contact{}).Where("ContactsId = ?", id).Pluck(ContactDisplayNameSql, &names).Error, nil)
+		st.Expect(t, names, []string{want})
+	}
+}
+
+//
+// TestFindContact01 - a contact of this business, and a refusal for any other id.
+//
+func TestFindContact01(t *testing.T) {
+	db := newClientTestDB(t)
+	acme := addContact(t, db, Contact{Name: "Acme Studio"})
+
+	found, err := db.FindContact(33, acme.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, found, acme)
+
+	_, err = db.FindContact(34, acme.Id)
+	expectRefusal(t, err, 404, "not_found")
+	st.Expect(t, err.Error(), "Client not found.")
+
+	// A fault of the database is not a missing contact.
+	st.Assert(t, db.New().DropTable(&Contact{}).Error, nil)
+	_, err = db.FindContact(33, acme.Id)
+	st.Reject(t, err, nil)
+	st.Reject(t, err.Error(), "Client not found.")
+}
+
+//
+// TestCreateContact01 - a contact that is not saved is an error, and the picture of a saved one is stored without
+// moving updated_at.
+//
+func TestCreateContact01(t *testing.T) {
+	db := newClientTestDB(t)
+	acme := Contact{AccountId: 33, Name: "Acme Studio", Address2: "Floor 2", IsClient: true}
+	st.Expect(t, db.CreateContact(&acme), nil)
+
+	stored := loadContact(t, db, acme.Id)
+	st.Expect(t, stored.Avatar, "accounts/33/avatars/1.png")
+	st.Expect(t, stored.Address2, "Floor 2")
+	st.Expect(t, stored.IsClient, true)
+	st.Expect(t, stored.UpdatedAt.Equal(acme.UpdatedAt), true)
+
+	failWrites(t, db, "INSERT ON Contacts")
+	st.Reject(t, db.CreateContact(&Contact{AccountId: 33, Name: "Northwind"}), nil)
+}
+
+//
+// TestConfirmContactAvatar01 - a picture that is made for an old copy of the row does not undo what changed since.
+//
+func TestConfirmContactAvatar01(t *testing.T) {
+	db := newClientTestDB(t)
+	acme := Contact{AccountId: 33, Name: "Acme Studio"}
+	st.Assert(t, db.New().Create(&acme).Error, nil)
+	old := loadContact(t, db, acme.Id)
+
+	st.Assert(t, db.MarkContactAsClient(33, acme.Id), nil)
+	st.Expect(t, db.ConfirmContactAvatar(&old), nil)
+	st.Expect(t, old.Avatar, "accounts/33/avatars/1.png")
+
+	stored := loadContact(t, db, acme.Id)
+	st.Expect(t, stored.Avatar, "accounts/33/avatars/1.png")
+	st.Expect(t, stored.IsClient, true)
+
+	// An entry whose contact is gone asks for a picture too. That makes no contact.
+	st.Expect(t, db.ConfirmContactAvatar(&Contact{}), nil)
+	count := 0
+	st.Expect(t, db.New().Model(&Contact{}).Count(&count).Error, nil)
+	st.Expect(t, count, 1)
+}
+
+//
+// TestDeleteContactByAccountAndId01 - the people of the contact go with it, and nobody else. When the contact
+// cannot be deleted, the people stay.
+//
+func TestDeleteContactByAccountAndId01(t *testing.T) {
+	db := newClientTestDB(t)
+	acme := addContact(t, db, Contact{Name: "Acme Studio", IsClient: true})
+	other := addContact(t, db, Contact{Name: "Northwind", IsClient: true})
+	addClientPerson(t, db, 33, acme.Id, "Nora", "nora@acme.example", true)
+	addClientPerson(t, db, 33, acme.Id, "Leo", "leo@acme.example", true)
+	addClientPerson(t, db, 33, other.Id, "Ana", "ana@northwind.example", true)
+
+	entry := newTestEntry(db, 33, acme.Id, 1, 1)
+	st.Expect(t, db.DeleteContactByAccountAndId(33, acme.Id), ErrContactInLedger)
+	st.Expect(t, countPeople(t, db), 3)
+	st.Assert(t, db.DeleteLedgerByAccountAndId(33, entry.Id), nil)
+
+	// The id of a contact in another business.
+	st.Expect(t, db.DeleteContactByAccountAndId(34, acme.Id), nil)
+	st.Expect(t, countPeople(t, db), 3)
+	st.Expect(t, loadContact(t, db, acme.Id), acme)
+
+	failWrites(t, db, "DELETE ON Contacts")
+	st.Reject(t, db.DeleteContactByAccountAndId(33, acme.Id), nil)
+	st.Expect(t, countPeople(t, db), 3)
+	st.Assert(t, db.New().Exec("DROP TRIGGER stop").Error, nil)
+
+	st.Expect(t, db.DeleteContactByAccountAndId(33, acme.Id), nil)
+	st.Expect(t, db.New().Where("ContactsId = ?", acme.Id).First(&Contact{}).RecordNotFound(), true)
+	st.Expect(t, countPeople(t, db), 1)
+	st.Expect(t, loadContact(t, db, other.Id), other)
+}
+
+// contactBeforeClients is the table of contacts as it is in a database without the columns of a client.
+type contactBeforeClients struct {
+	Id            uint      `gorm:"primary_key;column:ContactsId"`
+	AccountId     uint      `gorm:"column:ContactsAccountId" sql:"not null"`
+	UpdatedAt     time.Time `gorm:"column:ContactsUpdatedAt" sql:"not null"`
+	CreatedAt     time.Time `gorm:"column:ContactsCreatedAt" sql:"not null"`
+	Name          string    `gorm:"column:ContactsName" sql:"not null"`
+	FirstName     string    `gorm:"column:ContactsFirstName" sql:"not null"`
+	LastName      string    `gorm:"column:ContactsLastName" sql:"not null"`
+	Address       string    `gorm:"column:ContactsAddress" sql:"not null"`
+	City          string    `gorm:"column:ContactsCity" sql:"not null"`
+	State         string    `gorm:"column:ContactsState" sql:"not null"`
+	Zip           string    `gorm:"column:ContactsZip" sql:"not null"`
+	Phone         string    `gorm:"column:ContactsPhone" sql:"not null"`
+	Fax           string    `gorm:"column:ContactsFax" sql:"not null"`
+	Website       string    `gorm:"column:ContactsWebsite" sql:"not null"`
+	AccountNumber string    `gorm:"column:ContactsAccountNumber" sql:"not null"`
+	Avatar        string    `gorm:"column:ContactsAvatar" sql:"not null"`
+	AvatarChecked string    `gorm:"column:ContactsAvatarChecked" sql:"not null;default:'No'"`
+	Email         string    `gorm:"column:ContactsEmail" sql:"not null"`
+	Twitter       string    `gorm:"column:ContactsTwitter" sql:"not null"`
+	Facebook      string    `gorm:"column:ContactsFacebook" sql:"not null"`
+	Linkedin      string    `gorm:"column:ContactsLinkedin" sql:"not null"`
+	HrId          uint64    `gorm:"column:ContactsHrId" sql:"not null"`
+	PricingPlanId uint      `gorm:"column:ContactsPricingPlanId" sql:"not null"`
+	GatewayId     uint      `gorm:"column:ContactsGatewayId" sql:"not null"`
+	CardMask      string    `gorm:"column:ContactsCardMask" sql:"not null"`
+	CardType      string    `gorm:"column:ContactsCardType" sql:"not null"`
+	CardExpire    string    `gorm:"column:ContactsCardExpire" sql:"not null"`
+	Country       string    `gorm:"column:ContactsCountry" sql:"not null"`
+	StripeCustID  string    `sql:"not null"`
+}
+
+//
+// TableName gives the old struct the name of the real table.
+//
+func (contactBeforeClients) TableName() string {
+	return "Contacts"
+}
+
+//
+// TestContactColumns01 - a server that starts on a database with contacts adds the three columns. The rows keep
+// everything and read as plain contacts, and the next start changes nothing.
+//
+func TestContactColumns01(t *testing.T) {
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "books.db"))
+
+	db, err := NewDB()
+	st.Assert(t, err, nil)
+	st.Assert(t, db.New().DropTable(&Contact{}).Error, nil)
+	st.Assert(t, db.New().AutoMigrate(&contactBeforeClients{}).Error, nil)
+
+	old := contactBeforeClients{AccountId: 33, Name: "Acme Studio", Address: "22 Mill Road", Avatar: "a.png", StripeCustID: "cus_1"}
+	st.Assert(t, db.New().Create(&old).Error, nil)
+	st.Expect(t, db.New().Where("is_client = ?", false).First(&Contact{}).Error == nil, false)
+	db.Close()
+
+	for i := 0; i < 2; i++ {
+		db, err = NewDB()
+		st.Assert(t, err, nil)
+
+		contact := loadContact(t, db, old.Id)
+		st.Expect(t, contact.IsClient, false)
+		st.Expect(t, contact.ArchivedAt == nil, true)
+		st.Expect(t, contact.Address2, "")
+		st.Expect(t, contact.Name, "Acme Studio")
+		st.Expect(t, contact.Address, "22 Mill Road")
+		st.Expect(t, contact.StripeCustID, "cus_1")
+
+		// A filter on the new columns finds the old rows, so they hold a value and not NULL.
+		count := 0
+		st.Expect(t, db.New().Model(&Contact{}).Where("is_client = ? AND address2 = ''", false).Count(&count).Error, nil)
+		st.Expect(t, count, 1)
+		db.Close()
+	}
+
+	db, err = NewDB()
+	st.Assert(t, err, nil)
+	defer db.Close()
+
+	st.Expect(t, db.MarkContactAsClient(33, old.Id), nil)
+	st.Expect(t, db.ArchiveClient(33, old.Id), nil)
+	st.Expect(t, loadContact(t, db, old.Id).ArchivedAt != nil, true)
 }
 
 /* End File */

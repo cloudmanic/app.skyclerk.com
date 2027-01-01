@@ -151,4 +151,21 @@ func TestClearAccount01(t *testing.T) {
 	st.Expect(t, hasAccess(t, db, 33, admin.Id), true)
 }
 
+//
+// TestClearAccount02 - the people of the clients go too, and those of another business stay.
+//
+func TestClearAccount02(t *testing.T) {
+	db, _, _ := newMemberTestDB(t)
+	acme := addContact(t, db, Contact{Name: "Acme Studio", IsClient: true})
+	strange := addContact(t, db, Contact{AccountId: 34, Name: "Acme Studio", IsClient: true})
+	addClientPerson(t, db, 33, acme.Id, "Nora", "nora@acme.example", true)
+	sue := addClientPerson(t, db, 34, strange.Id, "Sue", "sue@acme.example", true)
+
+	db.ClearAccount(33)
+
+	st.Expect(t, countPeople(t, db), 1)
+	_, err := db.GetClientPersonByAccountAndId(34, sue.Id)
+	st.Expect(t, err, nil)
+}
+
 /* End File */
