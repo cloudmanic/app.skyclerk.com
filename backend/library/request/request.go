@@ -121,17 +121,33 @@ func GetListParams(c *gin.Context, options ListOptions) (ListParams, error) {
 		Search: strings.TrimSpace(c.Query("search")),
 	}
 
-	if value := c.Query("updated_since"); len(value) > 0 {
-		since, err := time.Parse(time.RFC3339, value)
+	params.UpdatedSince, err = GetUpdatedSince(c)
 
-		if err != nil {
-			return ListParams{}, invalidParameter("The updated_since parameter must be a moment with a time zone, such as 2027-03-02T17:04:05Z.")
-		}
-
-		params.UpdatedSince = &since
+	if err != nil {
+		return ListParams{}, err
 	}
 
 	return params, nil
+}
+
+//
+// GetUpdatedSince reads only updated_since, for an older list that has its own rules for the other parameters.
+// It is nil when the parameter was not sent.
+//
+func GetUpdatedSince(c *gin.Context) (*time.Time, error) {
+	value := c.Query("updated_since")
+
+	if len(value) == 0 {
+		return nil, nil
+	}
+
+	since, err := time.Parse(time.RFC3339, value)
+
+	if err != nil {
+		return nil, invalidParameter("The updated_since parameter must be a moment with a time zone, such as 2027-03-02T17:04:05Z.")
+	}
+
+	return &since, nil
 }
 
 //

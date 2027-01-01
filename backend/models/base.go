@@ -195,6 +195,7 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&Label{})
 	db.AutoMigrate(&Ledger{})
 	db.AutoMigrate(&Contact{})
+	db.AutoMigrate(&ClientPerson{})
 	db.AutoMigrate(&Category{})
 	db.AutoMigrate(&Task{})
 	db.Exec(taskNameIndex)

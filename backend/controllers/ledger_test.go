@@ -19,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+	"github.com/tidwall/gjson"
 
 	"app.skyclerk.com/backend/library/helpers"
 	"app.skyclerk.com/backend/library/test"
@@ -1503,6 +1504,161 @@ func TestGetLedgerPlSummary01(t *testing.T) {
 	st.Expect(t, result.Profit, helpers.Round((income-expense), 2))
 
 	// TODO(spicer): better testing. Like add in more filters.
+}
+
+//
+// TestLedgerClients01 - an entry for an archived client leaves it an archived client. The entry has its contact with
+// the new fields and without the figures of a client.
+//
+func TestLedgerClients01(t *testing.T) {
+	s := newRoleTest(t)
+	archivedAt := time.Now().Add(-24 * time.Hour)
+	acme := s.contact(models.Contact{Name: "Acme Studio", Address2: "Floor 2", IsClient: true, ArchivedAt: &archivedAt})
+
+	body := fmt.Sprintf(`"date": "2027-01-04T00:00:00Z", "amount": 120, "contact": {"id": %d, "name": "Acme Studio", "first_name": "", "last_name": "", "email": "pay@acme.example"}, "category": {"name": "Sales", "type": "2"}, "labels": [], "files": []`, acme.Id)
+
+	check := func(w *httptest.ResponseRecorder, status int) {
+		st.Expect(t, w.Code, status)
+
+		stored := s.stored(acme.Id)
+		st.Expect(t, stored.IsClient, true)
+		st.Expect(t, stored.ArchivedAt != nil && stored.ArchivedAt.Equal(archivedAt), true)
+		st.Expect(t, stored.Address2, "Floor 2")
+		st.Expect(t, stored.Email, "pay@acme.example")
+	}
+
+	w := s.call(s.owner, "POST", "/33/ledger", "{"+body+"}")
+	check(w, 201)
+
+	entry := gjson.Parse(w.Body.String())
+	st.Expect(t, entry.Get("contact.is_client").Raw, "true")
+	st.Expect(t, entry.Get("contact.display_name").Exists(), false)
+	st.Expect(t, entry.Get("contact.unbilled_cents").Exists(), false)
+
+	path := fmt.Sprintf("/33/ledger/%d", entry.Get("id").Int())
+	changed := s.call(s.owner, "PUT", path, fmt.Sprintf(`{"id": %d, `, entry.Get("id").Int())+body+"}")
+	check(changed, 200)
+
+	// Every reply writes the moments of the contact as the contact endpoints do.
+	moment := archivedAt.UTC().Format("2006-01-02T15:04:05Z")
+	st.Expect(t, entry.Get("contact.archived_at").String(), moment)
+	st.Expect(t, gjson.Get(changed.Body.String(), "contact.archived_at").String(), moment)
+	st.Expect(t, gjson.Get(s.call(s.owner, "GET", path, "").Body.String(), "contact.archived_at").String(), moment)
+	st.Expect(t, gjson.Get(s.call(s.owner, "GET", "/33/ledger", "").Body.String(), "0.contact.archived_at").String(), moment)
+}
+
+//
+// TestLedgerClients02 - a contact that an entry makes is never a client, and is made now, whatever the body says. One
+// that is found by its name stays what it is.
+//
+func TestLedgerClients02(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", IsClient: true})
+
+	for _, contact := range []string{`"name": "Hilltop Air"`, `"first_name": "Jane", "last_name": "Baker"`, `"name": "Acme Studio"`} {
+		w := s.call(s.owner, "POST", "/33/ledger", `{"date": "2027-01-04T00:00:00Z", "amount": -12, "category": {"name": "Travel", "type": "1"},
+			"contact": {`+contact+`, "is_client": true, "archived_at": "2020-01-01T00:00:00Z", "created_at": "2020-01-01T00:00:00Z", "updated_at": "2020-01-01T00:00:00Z"}}`)
+		st.Expect(t, w.Code, 201)
+
+		stored := s.stored(uint(gjson.Get(w.Body.String(), "contact.id").Uint()))
+		st.Expect(t, stored.IsClient, stored.Id == acme.Id)
+		st.Expect(t, stored.ArchivedAt == nil, true)
+		st.Expect(t, time.Since(stored.CreatedAt) < time.Minute, true)
+		st.Expect(t, time.Since(stored.UpdatedAt) < time.Minute, stored.Id != acme.Id)
+	}
+
+	st.Expect(t, s.contactNames("order=display_name"), "Acme Studio, Hilltop Air, Jane Baker")
+}
+
+//
+// TestLedgerOwnRows01 - an entry uses only the rows of its own business. An id from elsewhere in the body changes
+// nothing there, and the names decide.
+//
+func TestLedgerOwnRows01(t *testing.T) {
+	s := newRoleTest(t)
+
+	// The rows of another business.
+	contact := s.contact(models.Contact{AccountId: 34, Name: "Hilltop Air", Phone: "555-0188"})
+	category := models.Category{AccountId: 34, Name: "Flights", Type: "1"}
+	label := models.Label{AccountId: 34, Name: "trip"}
+	file := models.File{AccountId: 34, Name: "receipt.jpg", Path: "accounts/34/receipt.jpg"}
+
+	for _, row := range []interface{}{&category, &label, &file} {
+		st.Assert(t, s.db.New().Create(row).Error, nil)
+	}
+
+	entry := models.Ledger{AccountId: 34, ContactId: contact.Id, CategoryId: category.Id, Amount: 99, Date: time.Now(), Note: "theirs"}
+	st.Assert(t, s.db.New().Create(&entry).Error, nil)
+	st.Assert(t, s.db.AddFileToLedgerEntry(34, entry.Id, file.Id), nil)
+
+	body := fmt.Sprintf(`{"id": %d, "date": "2027-01-04T00:00:00Z", "amount": -12, "contact": {"id": %d, "name": "Acme Studio"},
+		"category": {"id": %d, "name": "Travel", "type": "1"}, "labels": [{"id": %d, "name": "mine"}], "files": [{"id": %d}]}`,
+		entry.Id, contact.Id, category.Id, label.Id, file.Id)
+
+	w := s.call(s.owner, "POST", "/33/ledger", body)
+	st.Assert(t, w.Code, 201)
+	made := gjson.Get(w.Body.String(), "id").Uint()
+
+	for _, w := range []*httptest.ResponseRecorder{w, s.call(s.owner, "PUT", fmt.Sprintf("/33/ledger/%d", made), body)} {
+		reply := gjson.Parse(w.Body.String())
+		st.Expect(t, reply.Get("id").Uint(), made)
+		st.Expect(t, reply.Get("account_id").Int(), int64(33))
+		st.Expect(t, reply.Get("contact.name").String(), "Acme Studio")
+		st.Expect(t, reply.Get("contact.phone").String(), "")
+		st.Expect(t, reply.Get("category.name").String(), "Travel")
+		st.Expect(t, reply.Get("labels.#").Int(), int64(1))
+		st.Expect(t, reply.Get("labels.0.name").String(), "mine")
+		st.Expect(t, reply.Get("files").Raw, "[]")
+
+		for _, row := range []string{"contact", "category", "labels.0"} {
+			st.Expect(t, reply.Get(row+".account_id").Int(), int64(33))
+		}
+	}
+
+	// The other business still has everything as it was.
+	theirs, err := s.db.GetLedgerByAccountAndId(34, entry.Id)
+	st.Assert(t, err, nil)
+	st.Expect(t, theirs.Note, "theirs")
+	st.Expect(t, theirs.Amount, 99.0)
+	st.Expect(t, theirs.Contact.Name, "Hilltop Air")
+	st.Expect(t, theirs.Category.Name, "Flights")
+	st.Expect(t, len(theirs.Files), 1)
+
+	kept, err := s.db.GetLabelByAccountAndId(34, label.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, kept.Name, "trip")
+}
+
+//
+// TestLedgerOwnRows02 - the ids of the own business work as the apps use them.
+//
+func TestLedgerOwnRows02(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", Phone: "555-0188"})
+	category := models.Category{AccountId: 33, Name: "Travel", Type: "1"}
+	label := models.Label{AccountId: 33, Name: "trip"}
+	file := models.File{AccountId: 33, Name: "receipt.jpg", Path: "accounts/33/receipt.jpg"}
+
+	for _, row := range []interface{}{&category, &label, &file} {
+		st.Assert(t, s.db.New().Create(row).Error, nil)
+	}
+
+	body := fmt.Sprintf(`{"date": "2027-01-04T00:00:00Z", "amount": -12, "contact": {"id": %d, "name": "Acme Studio"},
+		"category": {"id": %d, "name": "Travel", "type": "1"}, "labels": [{"id": %d, "name": "trip"}], "files": [{"id": %d}]}`,
+		acme.Id, category.Id, label.Id, file.Id)
+
+	w := s.call(s.owner, "POST", "/33/ledger", body)
+	st.Assert(t, w.Code, 201)
+
+	for _, w := range []*httptest.ResponseRecorder{w, s.call(s.owner, "PUT", "/33/ledger/"+gjson.Get(w.Body.String(), "id").String(), body)} {
+		reply := gjson.Parse(w.Body.String())
+		st.Expect(t, reply.Get("contact.id").Uint(), uint64(acme.Id))
+		st.Expect(t, reply.Get("contact.phone").String(), "555-0188")
+		st.Expect(t, reply.Get("category.id").Uint(), uint64(category.Id))
+		st.Expect(t, reply.Get("labels.0.id").Uint(), uint64(label.Id))
+		st.Expect(t, reply.Get("files.0.id").Uint(), uint64(file.Id))
+		st.Expect(t, reply.Get("files.0.name").String(), "receipt.jpg")
+	}
 }
 
 /* End File */

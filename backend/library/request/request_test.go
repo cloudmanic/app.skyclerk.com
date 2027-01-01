@@ -152,6 +152,27 @@ func TestGetListParams05(t *testing.T) {
 }
 
 //
+// TestGetUpdatedSince01 - an older list reads this parameter alone: not sent, a moment, and not a moment.
+//
+func TestGetUpdatedSince01(t *testing.T) {
+	since, err := GetUpdatedSince(newContext("limit=abc"))
+	st.Expect(t, err, nil)
+	st.Expect(t, since == nil, true)
+
+	since, err = GetUpdatedSince(newContext("updated_since=2027-03-02T09:00:00-08:00"))
+	st.Expect(t, err, nil)
+	st.Assert(t, since != nil, true)
+	st.Expect(t, since.Equal(time.Date(2027, 3, 2, 17, 0, 0, 0, time.UTC)), true)
+
+	since, err = GetUpdatedSince(newContext("updated_since=yesterday"))
+	st.Expect(t, since == nil, true)
+
+	var refusal *apperr.Error
+	st.Assert(t, errors.As(err, &refusal), true)
+	st.Expect(t, refusal.Code, "invalid_parameter")
+}
+
+//
 // TestGetListParams06 - the endpoint chooses the first direction, a blank parameter counts as not
 // sent, and every list can be sorted by id and updated_at without naming them.
 //
