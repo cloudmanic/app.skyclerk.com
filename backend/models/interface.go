@@ -65,6 +65,7 @@ type Datastore interface {
 	// Contact
 	GenerateAvatarsForAllMissing() error
 	CreateContact(contact *Contact) error
+	FindContact(accountId uint, contactId uint) (Contact, error)
 	ConfirmContactAvatar(contact *Contact) error
 	DeleteContactByAccountAndId(accountId uint, contactId uint) error
 	GetContactByAccountAndId(accountId uint, conId uint) (Contact, error)
@@ -72,6 +73,20 @@ type Datastore interface {
 	GetContactRecentLedgers(accountId uint, contactId uint, limit int) []Ledger
 	ValidateContactNameOrFirstLast(contact Contact, accountId uint, objId uint, action string) error
 	GenerateAvatarsForAllMissingWoker(jobs <-chan generateAvatarsWorkerJob, results chan<- int)
+
+	// Client
+	MarkContactAsClient(accountId uint, contactId uint) error
+	GetContactUse(accountId uint, contactId uint) (ContactUse, error)
+	ArchiveClient(accountId uint, contactId uint) error
+	RestoreClient(accountId uint, contactId uint) error
+	GetInvoiceRecipients(accountId uint, contactId uint) ([]Recipient, error)
+	FillClientFigures(accountId uint, clients []Client) error
+
+	// ClientPerson
+	AddClientPerson(person *ClientPerson) (bool, error)
+	UpdateClientPerson(person *ClientPerson) error
+	DeleteClientPersonByAccountAndId(accountId uint, id uint) error
+	GetClientPersonByAccountAndId(accountId uint, id uint) (ClientPerson, error)
 
 	// Task
 	LoadDefaultTasks(accountId uint) error

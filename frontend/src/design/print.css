@@ -9,4 +9,9 @@
   body:has(> [data-print-sheet]) > :not([data-print-sheet]) {
     display: none !important;
   }
+
+  /* A sheet appears at the moment of printing, and a mark that still fades in would be missing on the paper. */
+  [data-print-sheet] * {
+    animation: none !important;
+  }
 }

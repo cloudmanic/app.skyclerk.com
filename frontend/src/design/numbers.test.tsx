@@ -200,6 +200,15 @@ describe('MoneyField', () => {
     expect(box()).toHaveValue('7')
   })
 
+  it('shows the value again after it is left, when the screen did not take the change', async () => {
+    render(<MoneyField label="Rate" value={9500} onChange={() => {}} />)
+    await userEvent.clear(box())
+    await userEvent.type(box(), '7')
+    expect(box()).toHaveValue('7')
+    await userEvent.tab()
+    expect(box()).toHaveValue('95.00')
+  })
+
   it('takes the problem away as soon as it is solved, and says so once', async () => {
     const onProblem = vi.fn()
     render(<Held onProblem={onProblem}>{money()}</Held>)

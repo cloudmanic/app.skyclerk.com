@@ -4,14 +4,20 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addDays,
+  addDaysToDay,
   addMonths,
+  daysBetween,
   endOfMonth,
+  endOfWeek,
   formatDate,
   formatDateBrief,
   formatDayLong,
   formatDayShort,
+  formatDaySpan,
+  formatDayTitle,
   formatMoment,
   formatTime,
   greeting,
@@ -23,9 +29,11 @@ import {
   parseMoment,
   relativeDay,
   startOfMonth,
+  startOfWeek,
   startOfYear,
   toDayString,
   toServerDate,
+  weekDays,
 } from './dates'
 
 /** Returns the year, month, day and time of day of a date on this computer's own clock. */
@@ -231,6 +239,99 @@ describe('the starts and ends of periods', () => {
     expect(parts(startOfYear())).toEqual([2026, 1, 1, 0, 0])
     expect(parts(startOfMonth())).toEqual([2026, 7, 1, 0, 0])
     expect(parts(endOfMonth())).toEqual([2026, 7, 31, 0, 0])
+  })
+})
+
+describe('formatDayTitle', () => {
+  const now = new Date(2026, 11, 31)
+
+  it('names the day, and its year when it is not this year', () => {
+    expect(formatDayTitle(new Date(2026, 11, 30), now)).toBe('Wednesday, Dec 30')
+    expect(formatDayTitle(new Date(2027, 0, 1), now)).toBe('Friday, Jan 1, 2027')
+  })
+
+  it('can shorten the weekday', () => {
+    expect(formatDayTitle(new Date(2026, 11, 30), now, 'short')).toBe('Wed, Dec 30')
+  })
+})
+
+describe('formatDaySpan', () => {
+  const now = new Date(2026, 11, 31)
+
+  it.each([
+    ['in one month', [2026, 11, 21], [2026, 11, 27], 'Dec 21 – 27'],
+    ['over two months', [2026, 10, 30], [2026, 11, 6], 'Nov 30 – Dec 6'],
+    ['out of this year', [2026, 11, 28], [2027, 0, 3], 'Dec 28 – Jan 3'],
+    ['into this year', [2025, 11, 29], [2026, 0, 4], 'Dec 29 – Jan 4'],
+    ['in another year', [2025, 5, 1], [2025, 5, 7], 'Jun 1 – 7, 2025'],
+    ['in another year, over two months', [2025, 5, 30], [2025, 6, 6], 'Jun 30 – Jul 6, 2025'],
+    ['between two other years', [2024, 11, 30], [2025, 0, 5], 'Dec 30, 2024 – Jan 5, 2025'],
+    ['in the same month of two years', [2024, 11, 1], [2025, 11, 1], 'Dec 1, 2024 – Dec 1, 2025'],
+  ])('writes days %s', (_, from, to, text) => {
+    const [start, end] = [from, to].map(([year, month, day]) => new Date(year, month, day))
+    expect(formatDaySpan(start, end, now)).toBe(text)
+  })
+})
+
+describe('counting days', () => {
+  // Clocks change at 2 in the morning here: on March 14, 2027 the day has 23 hours, and on November 7 it has 25.
+  beforeEach(() => vi.stubEnv('TZ', 'America/Los_Angeles'))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('runs in a zone where the clocks change', () => {
+    expect(new Date(2027, 2, 15).getTime() - new Date(2027, 2, 14).getTime()).toBe(23 * 3_600_000)
+    expect(new Date(2027, 10, 8).getTime() - new Date(2027, 10, 7).getTime()).toBe(25 * 3_600_000)
+  })
+
+  it('adds days over both changes of the clocks, and always gives the start of a day', () => {
+    expect(parts(addDays(new Date(2027, 2, 13), 1))).toEqual([2027, 3, 14, 0, 0])
+    expect(parts(addDays(new Date(2027, 2, 14), 1))).toEqual([2027, 3, 15, 0, 0])
+    expect(parts(addDays(new Date(2027, 10, 7), 1))).toEqual([2027, 11, 8, 0, 0])
+    expect(parts(addDays(new Date(2027, 10, 8), -1))).toEqual([2027, 11, 7, 0, 0])
+    expect(parts(addDays(new Date(2027, 10, 7, 23, 30), 1))).toEqual([2027, 11, 8, 0, 0])
+  })
+
+  it('adds days to a day that is written out', () => {
+    expect(addDaysToDay('2027-01-01', 1)).toBe('2027-01-02')
+    expect(addDaysToDay('2027-01-01', -1)).toBe('2026-12-31')
+    expect(addDaysToDay('2028-02-28', 1)).toBe('2028-02-29')
+    expect(addDaysToDay('2027-03-13', 2)).toBe('2027-03-15')
+    expect(addDaysToDay('2027-11-06', 2)).toBe('2027-11-08')
+    expect(addDaysToDay('no day', 1)).toBe('no day')
+  })
+
+  it('counts the days between two days, both ways', () => {
+    expect(daysBetween('2026-12-30', '2027-01-03')).toBe(4)
+    expect(daysBetween('2027-01-03', '2026-12-30')).toBe(-4)
+    expect(daysBetween('2027-01-01', '2027-01-01')).toBe(0)
+    expect(daysBetween('2027-03-13', '2027-03-15')).toBe(2)
+    expect(daysBetween('2027-11-08', '2027-11-06')).toBe(-2)
+    expect(daysBetween('2027-01-01', '2028-01-01')).toBe(365)
+    expect(daysBetween('no day', '2027-01-01')).toBeNaN()
+  })
+
+  it.each([
+    ['monday', [2026, 11, 30], '2026-12-28', '2027-01-03'],
+    ['sunday', [2026, 11, 30], '2026-12-27', '2027-01-02'],
+    ['monday', [2027, 0, 3], '2026-12-28', '2027-01-03'],
+    ['sunday', [2027, 0, 3], '2027-01-03', '2027-01-09'],
+    ['monday', [2027, 2, 14], '2027-03-08', '2027-03-14'],
+    ['sunday', [2027, 10, 7], '2027-11-07', '2027-11-13'],
+  ] as const)('finds the week that starts on %s around %j', (weekStart, [year, month, day], first, last) => {
+    const date = new Date(year, month, day, 15, 30)
+    expect(toDayString(startOfWeek(date, weekStart))).toBe(first)
+    expect(toDayString(endOfWeek(date, weekStart))).toBe(last)
+    expect(parts(startOfWeek(date, weekStart)).slice(3)).toEqual([0, 0])
+  })
+
+  it('lists the seven days of a week over New Year', () => {
+    const days = weekDays(new Date(2027, 0, 1), 'monday').map(toDayString)
+    expect(days).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'])
+  })
+
+  it('lists each day once in the weeks where the clocks change', () => {
+    expect(weekDays(new Date(2027, 2, 14), 'sunday').map(toDayString)).toEqual(['2027-03-14', '2027-03-15', '2027-03-16', '2027-03-17', '2027-03-18', '2027-03-19', '2027-03-20'])
+    expect(new Set(weekDays(new Date(2027, 10, 7), 'sunday').map(toDayString)).size).toBe(7)
   })
 })
 

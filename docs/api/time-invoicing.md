@@ -7,7 +7,8 @@ Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 # Time and invoicing API
 
 This file describes the endpoints for clients, projects, time and invoices. The older endpoints (ledger,
-contacts, categories, labels, reports) are not described here, and some of them behave differently.
+categories, labels, reports) are not described here, and some of them behave differently. The contact endpoints are
+older too, and are under [Clients](#clients).
 
 An issue or pull request that adds or changes an endpoint changes this file too.
 
@@ -301,11 +302,213 @@ The owner keeps the role `owner`, and cannot be archived. To hand the business o
 
 ### Clients
 
-- The existing `/contacts` endpoints
-- `GET POST /contacts/:id/people` — not built yet
-- `PUT DELETE /client-people/:id` — not built yet
-- `POST /contacts/:id/archive` — not built yet
-- `POST /contacts/:id/restore` — not built yet
+A client is a contact with `is_client` on. There is no second list: a payment from a customer in the ledger and an
+invoice to that customer belong to the same contact. Somebody marks a contact as a client, or the server does it when
+the contact gets its first person. A contact that the ledger, Snap!Clerk or an import makes is not a client.
+
+A company can have people who receive its invoices. The contact's own email is always the first recipient, so most
+clients need no people.
+
+- `GET POST /contacts`
+- `GET PUT DELETE /contacts/:id`
+- `POST /contacts/:id/archive`
+- `POST /contacts/:id/restore`
+- `GET POST /contacts/:id/people`
+- `PUT DELETE /client-people/:id`
+
+Who: owner and admin, for all of them.
+
+The endpoints that read and save a contact are older than the rules in this file: a contact that does not exist
+answers 400 `{"error": "Contact not found."}`, and a wrong field or wrong JSON answers 400 without a `code`.
+
+#### The client object
+
+```json
+{
+  "id": 14,
+  "account_id": 33,
+  "name": "Acme Studio",
+  "first_name": "",
+  "last_name": "",
+  "display_name": "Acme Studio",
+  "email": "hello@acmestudio.example",
+  "phone": "(503) 555-0188",
+  "fax": "",
+  "website": "acmestudio.example",
+  "address": "22 Mill Road",
+  "address2": "Floor 2",
+  "city": "Portland",
+  "state": "OR",
+  "zip": "97209",
+  "country": "United States",
+  "account_number": "",
+  "twitter": "",
+  "facebook": "",
+  "linkedin": "",
+  "avatar_url": "https://cdn.skyclerk.com/accounts/33/avatars/14.png?Expires=...",
+  "is_client": true,
+  "archived_at": null,
+  "active_project_count": 0,
+  "unbilled_cents": 0,
+  "outstanding_cents": 0,
+  "late_cents": 0,
+  "created_at": "2027-01-04T18:20:11Z",
+  "updated_at": "2027-01-04T18:20:11Z"
+}
+```
+
+- `display_name` is the company name, or else the first and last name. Every `client: {id, name}` uses it.
+- `archived_at` is set for an archived client. A contact that is not a client never has it.
+- `active_project_count` is the number of projects that are not archived. `unbilled_cents` is work that is on no
+  invoice yet, `outstanding_cents` is what is due on open invoices, and `late_cents` is the part of it that is past its
+  due date. They are 0 until projects, time and invoices are built.
+
+#### `GET /contacts`
+
+| Parameter | Default | Values |
+|---|---|---|
+| `kind` | none: every contact, archived clients too | `clients`: clients that are not archived. `archived`: archived clients. `all`: every contact that is not archived, client or not |
+| `order` | `ContactsName` | `ContactsName`, `ContactsId`, `ContactsUpdatedAt`, `display_name`, `clients_first` |
+| `sort` | `ASC` | `ASC`, `DESC` |
+| `search` | none | Text in the company, first or last name. With `kind`, also in the email, and in the names and emails of the people |
+| `updated_since` | none | Only contacts changed at or after this moment |
+| `limit` | 500 | Rows per page. 0 is all of them |
+| `page` | 1 | Page number |
+
+- With `kind`, a row is a client object. Without it, a row is the same object without `display_name` and the four
+  figures.
+- `display_name` and `clients_first` do not look at letter case. In `clients_first`, `sort` turns only the names
+  around; clients always come first.
+- To stay in step, use `order=ContactsUpdatedAt&sort=ASC` with `updated_since` and without `kind`. With a `kind` you do
+  not see that a client was archived.
+- An unknown `kind`, or an `updated_since` that is not a moment, answers 400 `invalid_parameter`. Any other `order` or
+  `sort` than those above answers 404 without a `code`.
+
+Example for a picker: `GET /contacts?kind=all&order=clients_first&search=ac&limit=20`.
+
+#### `GET /contacts/:id`
+
+The reply is the client object, also for a contact that is not a client.
+
+#### `POST /contacts`
+
+```json
+{
+  "name": "Northwind Traders",
+  "email": "ap@northwindtraders.example",
+  "address": "9 Harbor Street",
+  "address2": "",
+  "city": "Astoria",
+  "state": "OR",
+  "zip": "97103",
+  "country": "United States",
+  "is_client": true
+}
+```
+
+A company name, or a first and a last name, is required. `is_client` is `false` when it is left out. The reply is 201
+with the client object.
+
+There is no `client_uuid` here. A repeat after a lost reply answers 400, because the name is in use. Archived clients
+count for that too.
+
+#### `PUT /contacts/:id`
+
+The fields of `POST`. The reply is 200 with the client object.
+
+- `is_client` and `address2` keep their value when they are left out. Every other field is emptied.
+- `fax` and `account_number` are set when a contact is made, and do not change here.
+- `is_client: false` on an archived client also clears `archived_at`. The people of the client stay.
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `in_use` | `is_client` goes from true to false, and the client has projects or invoices. `details` has `projects` and `invoices` |
+
+#### `POST /contacts/:id/archive`
+
+No body. The reply is 200 with the client object. A client that is archived already keeps its date. Everything the
+client has stays, also unbilled time and open invoices.
+
+| Status | Code | When |
+|---|---|---|
+| 404 | `not_found` | No such contact in this business |
+| 409 | `active_projects` | The client has projects that are not archived. `details.projects` has the first 20 by name, as `{id, name}` |
+| 422 | `not_a_client` | `is_client` is false |
+
+#### `POST /contacts/:id/restore`
+
+No body. The reply is 200 with the client object, also when it was not archived. 404 as above. The projects of the
+client stay archived.
+
+#### `DELETE /contacts/:id`
+
+The reply is 204. The people of the client are deleted too.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | none | An entry in the ledger uses the contact. This check comes first |
+| 409 | `in_use` | The client has projects, time or invoices. `details` has `projects`, `time_entries` and `invoices` |
+
+#### `GET /contacts/:id/people`
+
+The parameters of [Lists](#lists). `order` is `name` (default), `id` or `updated_at`, and `sort` is `asc` by default. The
+email takes the place of a name that is blank. `search` looks in the names and the email. It works for any contact.
+
+```json
+[
+  {
+    "id": 61,
+    "contact_id": 14,
+    "first_name": "Nora",
+    "last_name": "Quist",
+    "email": "nora@acmestudio.example",
+    "title": "Accounts payable",
+    "phone": "(503) 555-0190",
+    "invoice_to": true,
+    "client_uuid": null,
+    "created_at": "2027-01-04T18:22:40Z",
+    "updated_at": "2027-01-04T18:22:40Z"
+  }
+]
+```
+
+#### `POST /contacts/:id/people`
+
+```json
+{
+  "first_name": "Nora",
+  "last_name": "Quist",
+  "email": "nora@acmestudio.example",
+  "title": "Accounts payable",
+  "phone": "(503) 555-0190",
+  "invoice_to": true,
+  "client_uuid": "0c0b8f5e-5b0e-4a43-9d0c-6f6f0f0a7c11"
+}
+```
+
+The reply is 201 with the person, or 200 for a repeated `client_uuid`. A name or an email is required.
+
+- `invoice_to` says whether the person receives the invoices. When it is left out, it is `true` for somebody with an
+  email and `false` for somebody without one.
+- The contact becomes a client. An archived client stays archived.
+- A deleted person is really gone, so the same `client_uuid` then makes a new one.
+
+#### `PUT /client-people/:id`
+
+The fields of `POST` without `client_uuid`. All of them are replaced, and here a missing `invoice_to` is `false`. A person
+cannot move to another client. The reply is 200 with the person.
+
+#### `DELETE /client-people/:id`
+
+The reply is 204. It is always allowed: an invoice keeps its own copy of who it was sent to.
+
+Errors for people:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | `first_name`: the names and the email are all blank. `email`: it is not an email address, it is blank while `invoice_to` is true, or somebody else at this client has it, in any letter case. Any field: names, title and phone over 100 characters, email over 255 |
+| 404 | `not_found` | No such client or person in this business |
+| 422 | `too_many_people` | The client has 50 people already |
 
 ### Tasks
 
