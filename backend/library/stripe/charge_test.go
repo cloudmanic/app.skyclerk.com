@@ -54,6 +54,16 @@ func TestGetChargesByCustomer02(t *testing.T) {
 	st.Expect(t, err != nil, true)
 }
 
+// TestGetChargesByCustomer03 - a customer that Stripe does not know any more has no charges.
+func TestGetChargesByCustomer03(t *testing.T) {
+	fake := useFake(t)
+	fake.FailNext(400, `{"error": {"type": "invalid_request_error", "code": "resource_missing", "message": "No such customer: 'cus_1'"}}`)
+
+	charges, err := GetChargesByCustomer("cus_1")
+	st.Expect(t, err, nil)
+	st.Expect(t, len(charges), 0)
+}
+
 // TestBrandName01 - a charge's brand gets the name that a card on file has.
 func TestBrandName01(t *testing.T) {
 	st.Expect(t, brandName("visa"), "Visa")

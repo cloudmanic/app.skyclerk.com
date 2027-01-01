@@ -125,3 +125,16 @@ func TestSubscription04(t *testing.T) {
 	st.Expect(t, err, nil)
 	st.Expect(t, subscription.Ended, true)
 }
+
+// TestSubscription05 - a subscription whose first payment never came has ended too. One that is late has not.
+func TestSubscription05(t *testing.T) {
+	fake := useFake(t)
+	_, subID := newPayer(t)
+
+	for status, ended := range map[string]bool{"incomplete_expired": true, "canceled": true, "past_due": false, "trialing": false} {
+		fake.ChangeSubscription("", subID, func(sub *fakestripe.Subscription) { sub.Status = status })
+		subscription, err := GetSubscription(subID)
+		st.Expect(t, err, nil)
+		st.Expect(t, subscription.Ended, ended)
+	}
+}

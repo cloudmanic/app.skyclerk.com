@@ -50,61 +50,64 @@ func Sync(db models.Datastore, connectedAccount models.ConnectedAccounts) {
 		params.SetStripeAccount(connectedAccount.StripeUserID)
 	}
 
-	// A charge we could not read. The next sync must start before it.
-	skipped := int64(0)
+	charges := []*stripeapi.Charge{}
 
-	// This will bering in all charges, page by page. Each page gets its own time limit, because the work
-	// between two pages can take longer than one call may.
+	// This will bering in all charges, page by page, so that each page gets its own time limit.
 	for {
 		ctx, cancel := stripe.Context()
 		page := client.V1Charges.List(ctx, params)
 		cancel()
 
-		// Charges come newest first, so after a missing page the older ones are not in yet. Leaving the
-		// account as it was makes the next sync go over all of them again.
+		// The older charges are on the later pages. Going on without them would skip them for good, so the
+		// account stays as it was and the next sync tries again.
 		if err := page.Err(); err != nil {
 			services.Critical(fmt.Errorf("Error with Stripe charges - Name: %s, Account: %d - %s", connectedAccount.Name, connectedAccount.AccountID, err.Error()))
 			return
 		}
 
-		for _, c := range page.Data() {
-			params.StartingAfter = stripeapi.String(c.ID)
-
-			// Only collect succeeded charges
-			if c.Status != stripeapi.ChargeStatusSucceeded {
-				continue
-			}
-
-			// Without these two we know neither the fee nor who paid.
-			if c.BalanceTransaction == nil || c.Customer == nil {
-				services.LogInfo("Stripe charge without a balance transaction or a customer: " + c.ID)
-				skipped = c.Created
-				continue
-			}
-
-			fee := getFee(client, connectedAccount, c.BalanceTransaction.ID)
-			cust := getCustomer(client, connectedAccount, c.Customer.ID)
-
-			// Process this transaction
-			processTransaction(db, connectedAccount, c.ID, (c.Amount - c.AmountRefunded), fee, c.Created, c.Customer.ID, cust.Email, cust.Name, cust.Description)
-
-			// Flag the last item.
-			if lastItem < c.Created {
-				lastItem = c.Created
-			}
-
-			// Counter
-			processCount++
-		}
+		charges = append(charges, page.Data()...)
 
 		if !page.Meta().HasMore || len(page.Data()) == 0 {
 			break
 		}
+
+		params.StartingAfter = stripeapi.String(charges[len(charges)-1].ID)
 	}
 
-	// Stripe lists what was created after the last item, so one second earlier brings the charge back.
-	if skipped > 0 && lastItem >= skipped {
-		lastItem = skipped - 1
+	// Stripe sends the newest first. We go the other way, so that we can stop at any charge with everything
+	// before it done and everything after it still to come.
+	for i := len(charges) - 1; i >= 0; i-- {
+		c := charges[i]
+
+		// Only collect succeeded charges
+		if c.Status != stripeapi.ChargeStatusSucceeded {
+			continue
+		}
+
+		// Without these two we know neither the fee nor who paid. Passing the charge would lose it, and coming
+		// back to it later would also bring back entries that the owner deleted. So the import waits here.
+		if c.BalanceTransaction == nil || c.Customer == nil {
+			services.Critical(fmt.Errorf("The Stripe import waits at a charge without a balance transaction or a customer - Charge: %s, Account: %d", c.ID, connectedAccount.AccountID))
+
+			// The next sync asks for what came after the last item, which must not be this same second.
+			if lastItem == c.Created {
+				lastItem--
+			}
+
+			break
+		}
+
+		fee := getFee(client, connectedAccount, c.BalanceTransaction.ID)
+		cust := getCustomer(client, connectedAccount, c.Customer.ID)
+
+		// Process this transaction
+		processTransaction(db, connectedAccount, c.ID, (c.Amount - c.AmountRefunded), fee, c.Created, c.Customer.ID, cust.Email, cust.Name, cust.Description)
+
+		// Flag the last item.
+		lastItem = c.Created
+
+		// Counter
+		processCount++
 	}
 
 	// Update sync info.

@@ -166,7 +166,7 @@ func TestSync04(t *testing.T) {
 	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660800+204))
 }
 
-// TestSync05 - when a page cannot be read, the next run goes over all of it again and nothing is lost or doubled.
+// TestSync05 - when a page cannot be read nothing is imported, and the next run does all of it.
 func TestSync05(t *testing.T) {
 	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1", StripeLastItem: 1591660000})
 	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1"})
@@ -182,7 +182,8 @@ func TestSync05(t *testing.T) {
 	}
 
 	Sync(db, ac)
-	st.Expect(t, len(ledger(db)), 200)
+	st.Expect(t, len(fake.Sent("GET", "/v1/charges")), 2)
+	st.Expect(t, len(ledger(db)), 0)
 	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660000))
 
 	fake.OnRequest = nil
@@ -191,24 +192,30 @@ func TestSync05(t *testing.T) {
 	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660800+104))
 }
 
-// TestSync06 - a charge without a customer, or without a balance transaction yet, is left for a later run.
+// TestSync06 - the import waits at a charge without a customer, or without a balance transaction yet.
 func TestSync06(t *testing.T) {
-	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1"})
-	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1"})
-	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_1", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660800})
-	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_2", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660900, NoBalanceTransaction: true})
-	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_3", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591661000})
-	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_4", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591661100})
+	for _, unready := range []fakestripe.Charge{
+		{Id: "ch_2", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660900, NoBalanceTransaction: true},
+		{Id: "ch_2", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660900},
+	} {
+		db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1"})
+		fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1"})
+		fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_1", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660800})
+		fake.AddCharge("acct_1", unready)
+		fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_3", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591661000})
 
-	Sync(db, ac)
+		Sync(db, ac)
+		l := ledger(db)
+		st.Assert(t, len(l), 2)
+		st.Expect(t, l[0].StripeId, "ch_1")
+		st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660800))
 
-	l := ledger(db)
-	st.Assert(t, len(l), 4)
-	st.Expect(t, l[0].StripeId, "ch_1")
-	st.Expect(t, l[2].StripeId, "ch_4")
-
-	// The next run asks for everything after this moment, so it sees the first charge that was left out.
-	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660899))
+		// An entry that the owner deletes in the meantime stays deleted.
+		db.New().Where("LedgerStripeId = ?", "ch_1").Delete(&models.Ledger{})
+		Sync(db, saved(db, ac.ID))
+		st.Expect(t, len(ledger(db)), 0)
+		st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660800))
+	}
 }
 
 // TestSync07 - without a key nothing is asked and nothing changes.
@@ -220,4 +227,35 @@ func TestSync07(t *testing.T) {
 
 	st.Expect(t, len(fake.Requests), 0)
 	st.Expect(t, saved(db, ac.ID).StripeLastSync.IsZero(), true)
+}
+
+// TestSync08 - a charge in the same second as the one we wait at is not lost either.
+func TestSync08(t *testing.T) {
+	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1"})
+	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1"})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_1", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660800})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_2", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660800})
+
+	Sync(db, ac)
+	st.Expect(t, len(ledger(db)), 2)
+	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660799))
+}
+
+// TestSync09 - a fee or a customer that Stripe does not give does not stop the income from being booked.
+func TestSync09(t *testing.T) {
+	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1"})
+	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1", Name: "Jane Wells"})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_1", Customer: "cus_1", Amount: 1500, Fee: 74, Currency: "usd", Status: "succeeded", Created: 1591660800})
+	fake.OnRequest = func(r fakestripe.Request) {
+		if r.Path != "/v1/charges" {
+			fake.DropNext()
+		}
+	}
+
+	Sync(db, ac)
+	l := ledger(db)
+	st.Assert(t, len(l), 2)
+	st.Expect(t, l[0].Amount, 15.00)
+	st.Expect(t, l[0].Contact.Name, "Stripe Customer - cus_1")
+	st.Expect(t, l[1].Amount == 0, true)
 }

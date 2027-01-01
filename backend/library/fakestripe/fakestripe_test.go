@@ -227,6 +227,21 @@ func TestFailNext01(t *testing.T) {
 	st.Expect(t, status, 503)
 }
 
+// TestDropNextReply01 - the request is carried out, though nobody hears of it.
+func TestDropNextReply01(t *testing.T) {
+	s := New(t)
+	s.AddCustomer("", Customer{Id: "cus_1"})
+	s.DropNextReply()
+
+	req, _ := http.NewRequest("DELETE", s.URL+"/v1/customers/cus_1", nil)
+	req.Header.Set("Authorization", "Bearer sk_test_unit")
+	_, err := http.DefaultClient.Do(req)
+	st.Expect(t, err != nil, true)
+
+	_, body := send(t, s, "", "GET", "/v1/customers/cus_1", "")
+	st.Expect(t, gjson.Get(body, "deleted").Bool(), true)
+}
+
 // TestDeclineNextCard01 - a declined card has Stripe's error shape and is not kept.
 func TestDeclineNextCard01(t *testing.T) {
 	s := New(t)

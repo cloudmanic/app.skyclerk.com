@@ -7,6 +7,7 @@
 package stripe
 
 import (
+	"errors"
 	"time"
 
 	stripe "github.com/stripe/stripe-go/v87"
@@ -47,7 +48,8 @@ var brandNames = map[string]string{
 	"visa":             string(stripe.CardBrandVisa),
 }
 
-// GetChargesByCustomer returns all charges of a customer, newest first.
+// GetChargesByCustomer returns all charges of a customer, newest first. A customer that Stripe does not
+// know any more has none.
 func GetChargesByCustomer(ID string) ([]Charge, error) {
 	client, err := Client()
 
@@ -64,6 +66,12 @@ func GetChargesByCustomer(ID string) ([]Charge, error) {
 	charges := []Charge{}
 
 	for row, err := range client.V1Charges.List(ctx, params).All(ctx) {
+		var stripeErr *stripe.Error
+
+		if errors.As(err, &stripeErr) && stripeErr.Code == stripe.ErrorCodeResourceMissing {
+			return []Charge{}, nil
+		}
+
 		if err != nil {
 			return nil, err
 		}

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1102,6 +1103,60 @@ func TestUpdateAccountStripeToken07(t *testing.T) {
 	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_unknown", "plan": "Monthly" }`)
 	st.Expect(t, w.Code, 400)
 	st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contact help@skyclerk.com."}`)
+}
+
+//
+// TestUpdateAccountStripeToken08 - when only Stripe's answer is lost, the subscription that did start ends again.
+//
+func TestUpdateAccountStripeToken08(t *testing.T) {
+	s := newStripeTest(t)
+	s.fake.OnRequest = func(r fakestripe.Request) {
+		if r.Path == "/v1/subscriptions" {
+			s.fake.DropNextReply()
+		}
+	}
+
+	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_visa", "plan": "Monthly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, s.billing().StripeSubscription, "")
+
+	custID := s.fake.Sent("POST", "/v1/subscriptions")[0].Form.Get("customer")
+	customer, err := stripe.GetCustomer(custID)
+	st.Expect(t, err, nil)
+	st.Expect(t, customer.Deleted, true)
+}
+
+//
+// TestUpdateAccountStripeToken09 - two requests at once start one subscription, and leave one card.
+//
+func TestUpdateAccountStripeToken09(t *testing.T) {
+	s := newStripeTest(t)
+
+	// Slow enough that the second request arrives while the first is still at work.
+	s.fake.OnRequest = func(r fakestripe.Request) { time.Sleep(10 * time.Millisecond) }
+
+	// The first payment, and after it a new card.
+	for i := 0; i < 2; i++ {
+		var wait sync.WaitGroup
+
+		for _, token := range []string{"tok_visa", "tok_amex"} {
+			wait.Add(1)
+
+			go func() {
+				defer wait.Done()
+				st.Expect(t, s.call("POST", "/account/stripe-token", `{ "token": "`+token+`", "plan": "Monthly" }`).Code, 204)
+			}()
+		}
+
+		wait.Wait()
+
+		st.Expect(t, len(s.fake.Sent("POST", "/v1/customers")), 1)
+		st.Expect(t, len(s.fake.Sent("POST", "/v1/subscriptions")), 1)
+
+		cards, err := stripe.ListAllCreditCards(s.billing().StripeCustomer)
+		st.Expect(t, err, nil)
+		st.Expect(t, len(cards), 1)
+	}
 }
 
 //

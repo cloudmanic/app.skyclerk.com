@@ -161,8 +161,6 @@ func TestStripeAuthCallback02(t *testing.T) {
 	st.Expect(t, err.Error(), "Record not found")
 }
 
-/* End File */
-
 //
 // TestStripeAuthCallback03 - when Stripe cannot be reached there is still an answer, and the link can be used again.
 //
@@ -207,3 +205,5 @@ func TestStripeNotConfigured02(t *testing.T) {
 	st.Expect(t, w.Code, 401)
 	st.Expect(t, w.Body.String(), `{"errors":{"system":"No Stripe key setup."}}`)
 }
+
+/* End File */

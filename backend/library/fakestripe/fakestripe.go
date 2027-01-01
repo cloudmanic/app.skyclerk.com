@@ -35,8 +35,8 @@ type Server struct {
 	// Requests holds every request that arrived, in order.
 	Requests []Request
 
-	// OnRequest, when set, is called with each request before it is answered. FailNext and DropNext
-	// inside it act on that same request, so a test can break the second page of a list.
+	// OnRequest, when set, is called with each request before it is answered. FailNext, DropNext and
+	// DropNextReply inside it act on that same request, so a test can break the second page of a list.
 	OnRequest func(Request)
 
 	t        testing.TB
@@ -149,6 +149,7 @@ type card struct {
 // fault is a failure that waits for the next request.
 type fault struct {
 	drop   bool
+	late   bool
 	status int
 	body   string
 }
@@ -243,6 +244,14 @@ func (s *Server) DropNext() {
 	defer s.mu.Unlock()
 
 	s.faults = append(s.faults, fault{drop: true})
+}
+
+// DropNextReply does what the next request asks, and then closes the connection without an answer.
+func (s *Server) DropNextReply() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.faults = append(s.faults, fault{drop: true, late: true})
 }
 
 // AddCustomer puts a customer into an account.
@@ -370,6 +379,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if len(s.faults) > 0 {
 		next := s.faults[0]
 		s.faults = s.faults[1:]
+
+		if next.late {
+			s.mux.ServeHTTP(httptest.NewRecorder(), r.WithContext(context.WithValue(r.Context(), callKey{}, c)))
+		}
 
 		if next.drop {
 			// Panicking with this value is how net/http closes a connection without an answer.

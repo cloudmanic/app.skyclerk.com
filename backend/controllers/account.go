@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"app.skyclerk.com/backend/library/realip"
@@ -330,6 +331,9 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 		return
 	}
 
+	// Only now read the billing profile, so that a second press sees what the first one did.
+	defer lockBilling(account.BillingId)()
+
 	// Get Billing profile by account id.
 	billing, err := t.db.GetBillingByAccountId(accountID)
 
@@ -362,7 +366,14 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 			dropNewCustomer(accountID, custID)
 		}
 
-		c.JSON(http.StatusBadRequest, gin.H{"error": stripeMessage(err)})
+		// The bank's own words help the owner. Any other message is about our request.
+		message := stripe.DeclineMessage(err)
+
+		if len(message) == 0 {
+			message = "Unknown error. Please contact help@skyclerk.com."
+		}
+
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
 		return
 	}
 
@@ -406,12 +417,13 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 		subID, err = stripe.AddSubscription(custID, planID, "", false)
 
 		if err != nil {
-			services.Critical(errors.New(fmt.Sprintf("Error with Stripe new subscription. AccountId: %d - %s", accountID, err.Error())))
+			// When only Stripe's answer got lost, the first charge was made. The customer's id is how to find it.
+			services.Critical(fmt.Errorf("Error with Stripe new subscription, look for a charge to refund. AccountId: %d, Customer: %s - %s", accountID, custID, err.Error()))
 			if isNew {
 				dropNewCustomer(accountID, custID)
 			}
 
-			c.JSON(http.StatusBadRequest, gin.H{"error": stripeMessage(err)})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown error. Please contact help@skyclerk.com."})
 			return
 		}
 	}
@@ -443,15 +455,18 @@ func dropNewCustomer(accountID uint, custID string) {
 	}
 }
 
-//
-// stripeMessage is what we tell someone whose payment failed: the bank's own words for a declined card.
-//
-func stripeMessage(err error) string {
-	if message := stripe.DeclineMessage(err); len(message) > 0 {
-		return message
-	}
+// billingLocks holds one lock for each billing profile.
+var billingLocks sync.Map
 
-	return "Unknown error. Please contact help@skyclerk.com."
+//
+// lockBilling lets one request at a time change a billing profile, and returns the function that ends its
+// turn. Two at once would each start a subscription, or delete each other's card.
+//
+func lockBilling(ID uint) func() {
+	lock, _ := billingLocks.LoadOrStore(ID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+
+	return lock.(*sync.Mutex).Unlock
 }
 
 //
@@ -489,6 +504,8 @@ func (t *Controller) ChangeSubscription(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "You must be the account owner."})
 		return
 	}
+
+	defer lockBilling(account.BillingId)()
 
 	// Get Billing profile by account id.
 	billing, err := t.db.GetBillingByAccountId(accountID)
