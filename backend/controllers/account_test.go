@@ -1825,6 +1825,37 @@ func TestNewAccount03(t *testing.T) {
 	st.Expect(t, count, 1)
 }
 
+//
+// TestNewAccount04 - a new business starts with six tasks.
+//
+func TestNewAccount04(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.owner, "POST", "/33/account/new", `{"name":"Second Studio"}`)
+	st.Expect(t, w.Code, 200)
+	s.expectFirstTasks(uint(gjson.Get(w.Body.String(), "id").Uint()))
+}
+
+//
+// TestClearAccount03 - a business that is cleared starts with six tasks again, and keeps none of its own. Other
+// businesses keep theirs. A fault with the tasks does not stop the clearing.
+//
+func TestClearAccount03(t *testing.T) {
+	s := newRoleTest(t)
+	s.business(34, s.owner)
+	st.Assert(t, s.db.LoadDefaultTasks(33), nil)
+	s.addTask(`{"name":"Gardening"}`)
+	st.Expect(t, s.call(s.owner, "POST", "/34/tasks", `{"name":"Photography"}`).Code, 201)
+
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/clear", "").Code, 204)
+	s.expectFirstTasks(33)
+	st.Expect(t, s.taskList(s.owner, 34, "status=all"), "Photography")
+
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/clear", "").Code, 204)
+	st.Expect(t, s.taskList(s.owner, 33, "status=all"), "")
+}
+
 // handingOverDB is a database in which another request hands the business over while this one is being checked.
 type handingOverDB struct {
 	models.Datastore

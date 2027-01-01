@@ -133,6 +133,7 @@ Codes that many endpoints use:
 | 409 | `duplicate` | The value is already taken |
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 409 | `owner_required` | The change would leave the business without its owner |
+| 409 | `timer_running` | A timer is running on the row. Stop it first |
 | 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
 | 500 | `server_error` | A fault on our side |
 
@@ -307,11 +308,117 @@ The owner keeps the role `owner`, and cannot be archived. To hand the business o
 
 ### Tasks
 
-- `GET POST /tasks` — not built yet
-- `GET PUT DELETE /tasks/:id` — not built yet
-- `POST /tasks/:id/archive` — not built yet
-- `POST /tasks/:id/restore` — not built yet
+A task is a kind of work, such as Design or Meetings. Each business has one list, and all its projects draw from
+it. Every business starts with six tasks: Consulting, Design, Development, Meetings, Project Management and Admin.
+
+- `GET POST /tasks`
+- `GET PUT DELETE /tasks/:id`
+- `POST /tasks/:id/archive`
+- `POST /tasks/:id/restore`
 - `POST /tasks/:id/add-to-projects` — not built yet
+
+Who: owner and admin, for every call.
+
+#### `GET /tasks`
+
+The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `status` | `active` | `active`, `archived`, `all` |
+| `is_default` | none | `true` or `false` |
+| `order` | `name` | `id`, `name`, `created_at`, `updated_at` |
+| `sort` | `asc` | `asc`, `desc` |
+| `search` | none | Name |
+
+With `updated_since`, also send `status=all`, or you will not see which task was archived.
+
+```json
+[
+  {
+    "id": 22,
+    "name": "Design",
+    "billable_by_default": true,
+    "default_rate_cents": 11000,
+    "is_default": true,
+    "archived_at": null,
+    "active_project_count": 0,
+    "missing_project_count": 0,
+    "time_entry_count": 0,
+    "client_uuid": null,
+    "created_at": "2027-01-04T18:20:11Z",
+    "updated_at": "2027-01-09T09:02:31Z"
+  }
+]
+```
+
+- `billable_by_default` and `default_rate_cents` are what a project starts with when the task is added to it. A
+  change counts from the next time the task is added, and changes no project and no time. A rate of 0 is no rate.
+- `is_default` puts the task on every new project.
+- `active_project_count` is the number of active projects that use the task, and `missing_project_count` the number
+  that do not. A task with a `time_entry_count` above 0 cannot be deleted, only archived. All three are 0 until
+  projects are built.
+
+#### `GET /tasks/:id`
+
+The reply is 200 with one task, archived or not.
+
+#### `POST /tasks`
+
+```json
+{
+  "name": "Copywriting",
+  "billable_by_default": true,
+  "default_rate_cents": 9000,
+  "is_default": false,
+  "client_uuid": "9a7e6c1e-2d5b-4d27-8c39-0a4a6b1b5f20"
+}
+```
+
+Only `name` is required. Without the others, `billable_by_default` is `true`, `default_rate_cents` is 0 and
+`is_default` is `false`. The reply is 201 with the task, or 200 for a repeated `client_uuid`. A new task is on no
+project.
+
+#### `PUT /tasks/:id`
+
+`name`, `billable_by_default`, `default_rate_cents` and `is_default`, all required. The reply is 200 with the task.
+An archived task can be changed too. A new name shows everywhere at once, also on old time.
+
+#### `POST /tasks/:id/archive` and `/restore`
+
+No body. The reply is 200 with the task. A second call changes nothing. Archiving hides the task from every picker
+and from new projects. Restoring brings it back on every project that had it.
+
+#### `DELETE /tasks/:id`
+
+The reply is 204. The row is gone for good, so a repeat of its create makes a new task.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | The name is blank, longer than 255 characters or already taken, the rate is not between 0 and 100000000, or a field is missing from a `PUT` |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such task in this business |
+| 409 | `in_use` | `DELETE`: the task has time. `details` is `{"time_entries": 42}` |
+| 409 | `timer_running` | Archive: a timer runs on the task. `details` is below |
+| 409 | `task_archived` | `add-to-projects`: the task is archived |
+| 422 | `too_many_tasks` | The business has 500 tasks already, archived ones included |
+
+Two names are the same when only letter case or spaces differ. Spaces at the ends are removed, and double spaces
+become one. An archived task keeps its name, and the message then says to restore it.
+
+```json
+{
+  "error": "A timer is running on this task. Stop it first.",
+  "code": "timer_running",
+  "details": {
+    "timers": [
+      { "time_entry_id": 811, "user": { "id": 109, "name": "Jane Baker" }, "date": "2027-03-02" }
+    ]
+  }
+}
+```
 
 ### Projects
 
