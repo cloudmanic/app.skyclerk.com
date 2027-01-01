@@ -51,6 +51,28 @@ shape as the 401.
 - Rows carry small copies of what they refer to, so a list can be drawn without more calls:
   `client: {id, name}`, `project: {id, name, code}`, `task: {id, name}`, `user: {id, name}`.
 
+## Text that a person typed
+
+Fields hold whole cents and whole seconds. Text is read only where an endpoint says so, such as in an import or
+in a parameter of the address. Spaces at the ends are ignored.
+
+A time:
+
+| Typed | Read as |
+|---|---|
+| `1:30`, `0:05`, `:45` | Hours and minutes. Minutes have two digits, 00 to 59 |
+| `1.5`, `1,5`, `.5`, `2` | Hours. A comma is a decimal sign |
+| `1h`, `1.5h` | Hours |
+| `90m`, `90 m`, `90min` | Whole minutes |
+| `1h 30m`, `1h30m`, `1h30` | Hours and minutes. Minutes go up to 59 |
+
+Capital letters work too. Refused are a negative time, seconds (`1:30:00`, `45s`) and everything that can be read
+in two ways, such as `1:5`. The longest time is 1,000 hours. `backend/library/duration/testdata/parse.json` has
+many examples, and a client can use it for its own tests.
+
+An amount is `1234.5`, `1,234.50`, `$1,234.50` or `-12.00`: at most two decimals, a point as decimal sign, commas
+only between groups of three digits, and at most 10 billion.
+
 ## Status codes
 
 | Status | Meaning |
@@ -100,6 +122,10 @@ Codes that many endpoints use:
 | 400 | `validation_failed` | One or more fields are wrong |
 | 400 | `invalid_json` | The body is not JSON, or a value has the wrong type |
 | 400 | `invalid_parameter` | A parameter in the address is wrong |
+| 400 | `invalid_date` | A day is not written as `YYYY-MM-DD`, or does not exist |
+| 400 | `invalid_amount` | Typed text is not an amount |
+| 400 | `invalid_duration` | Typed text is not a time |
+| 400 | `duration_too_long` | A typed time is more than 1,000 hours |
 | 403 | `forbidden` | This role may not do it |
 | 404 | `not_found` | No such row in this business |
 | 409 | `in_use` | Something still refers to the row |
@@ -108,6 +134,9 @@ Codes that many endpoints use:
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
 | 500 | `server_error` | A fault on our side |
+
+The codes for typed text and for a day are for a parameter in the address. In a body, a wrong value is an error
+of its field, or `invalid_json`.
 
 ## Safe retries
 
@@ -167,6 +196,11 @@ Each endpoint below says who may call it. Everyone else gets 403 `forbidden`.
 8. Use `default:` in a struct tag only when the default is the same as the zero value, or when zero and blank
    are not valid. GORM leaves a field with its zero value out of the INSERT, so with `default:1` a `false` is
    stored as true. Set every other default in Go before the insert.
+9. Put writes that belong together in one `db.Transaction`, and also a read that decides what to write, such as the
+   next invoice number. Inside it use only `tx`, check the error of every write, and do not send an email, call
+   another service or answer the client.
+10. Columns: money and durations are `int64`, a day is `day.Day` with `type:TEXT`, never `DATE`. Calculate with
+    `library/money` and `library/duration`. Round each entry first, and then add.
 
 ## Endpoints
 

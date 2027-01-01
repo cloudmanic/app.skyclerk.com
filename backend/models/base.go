@@ -93,7 +93,7 @@ func NewDB() (*DB, error) {
 	}
 
 	// Connect to SQLite
-	db, err = gorm.Open("sqlite3", dbPath)
+	db, err = gorm.Open("sqlite3", sqliteDSN(dbPath))
 
 	if err != nil {
 		return nil, err
@@ -131,6 +131,15 @@ func NewDB() (*DB, error) {
 
 	// Return db connection.
 	return &DB{db}, nil
+}
+
+//
+// sqliteDSN adds the settings that every connection needs. They are part of the address because a PRAGMA
+// reaches only one connection of the pool. A transaction takes the write lock at its start: one that
+// reads first and asks for the lock later fails at once when another one has written in between.
+//
+func sqliteDSN(path string) string {
+	return path + "?_txlock=immediate&_busy_timeout=5000"
 }
 
 // doMigrations - Run our migrations
