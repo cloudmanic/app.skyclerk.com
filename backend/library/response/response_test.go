@@ -9,7 +9,9 @@ package response
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -124,13 +126,13 @@ func TestRespondError01(t *testing.T) {
 }
 
 //
-// TestList01 - an empty list is "[]" and its only page is the last one, also for a nil slice.
+// TestList01 - an empty list is "[]" and its only page is the last one, also when it is nil.
 //
 func TestList01(t *testing.T) {
 	var none []testRow
 	meta := models.QueryMetaData{Page: 1, Limit: 100, LastPage: false}
 
-	for _, rows := range [][]testRow{{}, none} {
+	for _, rows := range []interface{}{[]testRow{}, none, &none, nil} {
 		w := call("/", func(c *gin.Context) { List(c, rows, meta) })
 		st.Expect(t, w.Code, 200)
 		st.Expect(t, w.Body.String(), `[]`)
@@ -188,12 +190,22 @@ func TestFail01(t *testing.T) {
 }
 
 //
-// TestFail02 - an error that nobody made for the client is a 500, and its text stays on the server.
+// TestFail02 - an error that nobody made for the client is a 500. Its text goes to the log and not to
+// the client. A refusal is normal and is not logged.
 //
 func TestFail02(t *testing.T) {
+	logged := strings.Builder{}
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+
+	call("/", func(c *gin.Context) { Fail(c, apperr.NotFound("Project")) })
+	st.Expect(t, logged.String(), "")
+
 	w := call("/", func(c *gin.Context) { Fail(c, errors.New("no such table: projects")) })
 	st.Expect(t, w.Code, 500)
 	st.Expect(t, strings.Contains(w.Body.String(), "projects"), false)
+	st.Expect(t, strings.Contains(logged.String(), "[App:Critical]"), true)
+	st.Expect(t, strings.Contains(logged.String(), "no such table: projects"), true)
 	st.Expect(t, w.Body.String(), `{"code":"server_error","error":"Something went wrong on our side. Please try again."}`)
 }
 

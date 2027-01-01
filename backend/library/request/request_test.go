@@ -151,4 +151,48 @@ func TestGetListParams05(t *testing.T) {
 	}
 }
 
+//
+// TestGetListParams06 - the endpoint chooses the first direction, a blank parameter counts as not
+// sent, and every list can be sorted by id and updated_at without naming them.
+//
+func TestGetListParams06(t *testing.T) {
+	options := ListOptions{DefaultOrder: "id", DefaultSort: "desc"}
+
+	params, err := GetListParams(newContext("page=&limit=&order=&sort=&search=&updated_since="), options)
+	st.Expect(t, err, nil)
+	st.Expect(t, params, ListParams{Page: 1, Limit: 100, Order: "id", Sort: "DESC"})
+
+	params, err = GetListParams(newContext("order=updated_at&sort=ASC"), options)
+	st.Expect(t, err, nil)
+	st.Expect(t, params, ListParams{Page: 1, Limit: 100, Order: "updated_at", Sort: "ASC"})
+
+	// A report whose rows have no updated_at takes it off the list.
+	options.Order = map[string]string{"updated_at": ""}
+	_, err = GetListParams(newContext("order=updated_at"), options)
+	st.Assert(t, err != nil, true)
+	st.Expect(t, err.Error(), "The order parameter must be one of: id.")
+}
+
+//
+// TestGetListParams07 - a sort over several columns turns around as a whole. The last column has no
+// direction here, because the query helper adds that one.
+//
+func TestGetListParams07(t *testing.T) {
+	cases := []struct{ sql, order string }{
+		{"head", "head"},
+		{"head, number", "head DESC, number"},
+		{"COALESCE(company, last_name) COLLATE NOCASE, first_name, id", "COALESCE(company, last_name) COLLATE NOCASE DESC, first_name DESC, id"},
+		{"due_on IS NULL ASC, due_on", "due_on IS NULL ASC, due_on"},
+		{"starred desc, name", "starred desc, name"},
+	}
+
+	for _, row := range cases {
+		options := ListOptions{Order: map[string]string{"name": row.sql}, DefaultOrder: "name", DefaultSort: "asc"}
+		params, err := GetListParams(newContext("sort=desc"), options)
+		st.Expect(t, err, nil)
+		st.Expect(t, params.Order, row.order)
+		st.Expect(t, params.Sort, "DESC")
+	}
+}
+
 /* End File */

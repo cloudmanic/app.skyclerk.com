@@ -99,7 +99,7 @@ Codes that many endpoints use:
 |---|---|---|
 | 400 | `validation_failed` | One or more fields are wrong |
 | 400 | `invalid_json` | The body is not JSON, or a value has the wrong type |
-| 400 | `invalid_parameter` | A query parameter is wrong |
+| 400 | `invalid_parameter` | A parameter in the address is wrong |
 | 403 | `forbidden` | This role may not do it |
 | 404 | `not_found` | No such row in this business |
 | 409 | `in_use` | Something still refers to the row |
@@ -171,7 +171,8 @@ Each endpoint below says who may call it. Everyone else gets 403 `forbidden`.
 ## Endpoints
 
 Each section gets a request, a reply and the errors when its endpoints are built. Paths without `(root)` are
-under `/api/v3/{account}`. "Not built yet" means that the address is decided, but nothing answers there.
+under `/api/v3/{account}`. "Not built yet" means that only the address is decided. Until it is built, a call to
+it gets a page of the web app, with status 200.
 
 ### Business profile
 

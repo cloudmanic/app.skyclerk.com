@@ -97,7 +97,7 @@ func (t *Controller) ValidateRequest(c *gin.Context, obj ValidateRequest, action
 
 //
 // bindAndValidate reads the JSON body into obj and validates it. It writes the error reply itself and
-// returns false when the handler must stop. The action "update" needs an :id in the address.
+// returns false when the handler must stop.
 //
 func (t *Controller) bindAndValidate(c *gin.Context, obj ValidateRequest, action string) bool {
 	if err := c.ShouldBindJSON(obj); err != nil {
@@ -106,14 +106,16 @@ func (t *Controller) bindAndValidate(c *gin.Context, obj ValidateRequest, action
 		return false
 	}
 
-	userId := uint(c.MustGet("userId").(int))
-	accountId := uint(c.MustGet("accountId").(int))
+	// Nobody is signed in on a page for customers, and both are 0 there.
+	userId := uint(c.GetInt("userId"))
+	accountId := uint(c.GetInt("accountId"))
 
-	// Only an update has a row already. Its id lets a check for duplicates skip the row itself.
+	// The id lets a check for duplicates skip the row that is being changed. Settings have one row per
+	// business, so their address has no id.
 	var id uint
 
-	if action == "update" {
-		number, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if value := c.Param("id"); action == "update" && len(value) > 0 {
+		number, err := strconv.ParseUint(value, 10, 32)
 
 		if err != nil {
 			response.Fail(c, apperr.BadInput(apperr.CodeInvalidParameter, "The id in the address must be a whole number."))
@@ -148,15 +150,27 @@ func fieldMessages(problems validation.Errors) map[string]string {
 	messages := map[string]string{}
 
 	for name, problem := range problems {
-		var inner validation.Errors
+		var nested validation.Errors
+		var refusal *apperr.Error
+		inner := map[string]string{}
 
-		if !errors.As(problem, &inner) {
-			messages[name] = problem.Error()
-			continue
+		if errors.As(problem, &nested) {
+			inner = fieldMessages(nested)
+		} else if errors.As(problem, &refusal) {
+			inner = refusal.Fields
 		}
 
-		for innerName, message := range fieldMessages(inner) {
-			messages[name+"."+innerName] = message
+		if len(inner) == 0 {
+			messages[name] = problem.Error()
+		}
+
+		for innerName, message := range inner {
+			// A check of one field, such as the one for a client_uuid, names that field itself.
+			if innerName == name {
+				messages[name] = message
+			} else {
+				messages[name+"."+innerName] = message
+			}
 		}
 	}
 

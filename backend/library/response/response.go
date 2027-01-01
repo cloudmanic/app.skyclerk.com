@@ -111,8 +111,8 @@ func List(c *gin.Context, results interface{}, meta models.QueryMetaData) {
 	meta.LastPage = meta.Page >= meta.PageCount
 	AddPagingInfoToHeaders(c, meta)
 
-	// A nil slice would be "null" in the JSON, and a client expects a list.
-	if rows := reflect.ValueOf(results); rows.Kind() == reflect.Slice && rows.IsNil() {
+	// Nil would be "null" in the JSON, and a client expects a list.
+	if rows := reflect.Indirect(reflect.ValueOf(results)); !rows.IsValid() || (rows.Kind() == reflect.Slice && rows.IsNil()) {
 		results = []interface{}{}
 	}
 

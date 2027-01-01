@@ -248,6 +248,9 @@ func TestQueryThenBy01(t *testing.T) {
 	st.Expect(t, pages("id ASC"), []uint{2, 3, 4, 1, 5})
 	st.Expect(t, pages("id DESC"), []uint{4, 3, 2, 5, 1})
 
+	// With a direction on each column, a sort over two of them turns around as a whole.
+	st.Expect(t, queryTestIds(t, db, QueryParam{Order: "name DESC, id", Sort: "DESC"}), []uint{5, 1, 4, 3, 2})
+
 	// Without a first sort it is the only one.
 	st.Expect(t, queryTestIds(t, db, QueryParam{ThenBy: "id DESC"}), []uint{5, 4, 3, 2, 1})
 }

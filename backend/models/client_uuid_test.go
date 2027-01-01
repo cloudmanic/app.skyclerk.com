@@ -115,7 +115,12 @@ func TestIsDuplicateClientUuid01(t *testing.T) {
 	st.Reject(t, err, nil)
 	st.Expect(t, IsDuplicateClientUuid(err), false)
 
-	st.Expect(t, IsDuplicateClientUuid(db.Exec("SELECT client_uuid FROM no_such_table").Error), false)
+	db.Exec("CREATE TABLE uuid_required_rows (client_uuid varchar(36) NOT NULL)")
+	err = db.Exec("INSERT INTO uuid_required_rows (client_uuid) VALUES (NULL)").Error
+	st.Assert(t, err != nil, true)
+	st.Expect(t, err.Error(), "NOT NULL constraint failed: uuid_required_rows.client_uuid")
+	st.Expect(t, IsDuplicateClientUuid(err), false)
+
 	st.Expect(t, IsDuplicateClientUuid(errors.New("UNIQUE constraint failed: uuid_test_rows.client_uuid")), false)
 	st.Expect(t, IsDuplicateClientUuid(nil), false)
 }

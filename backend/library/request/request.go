@@ -31,9 +31,12 @@ const (
 
 // ListOptions says what one endpoint allows.
 type ListOptions struct {
-	// Order maps a JSON field name to SQL, e.g. "name": "name COLLATE NOCASE". The direction is written
-	// after the SQL. "id" and "updated_at" are always allowed, and need an entry only when the column
-	// has another name or the query joins tables.
+	// Order maps a JSON field name to SQL, e.g. "name": "name COLLATE NOCASE". The direction that the
+	// client asks for goes to every column of the SQL, so "head, number" turns around as a whole. A
+	// column before the last can have its own, as in "due_on IS NULL ASC, due_on", and then keeps it.
+	//
+	// "id" and "updated_at" are always allowed. They need an entry only when the SQL is different, as in
+	// a join. Blank SQL takes a name off the list, for a report whose rows have no such column.
 	Order        map[string]string
 	DefaultOrder string // a key of Order
 	DefaultSort  string // "asc" or "desc"
@@ -98,13 +101,13 @@ func GetListParams(c *gin.Context, options ListOptions) (ListParams, error) {
 		return ListParams{}, err
 	}
 
-	order, err := listOrder(c, options)
+	columns, err := listOrder(c, options)
 
 	if err != nil {
 		return ListParams{}, err
 	}
 
-	direction := strings.ToUpper(c.DefaultQuery("sort", options.DefaultSort))
+	direction := strings.ToUpper(queryOr(c, "sort", options.DefaultSort))
 
 	if direction != "ASC" && direction != "DESC" {
 		return ListParams{}, invalidParameter("The sort parameter must be asc or desc.")
@@ -113,7 +116,7 @@ func GetListParams(c *gin.Context, options ListOptions) (ListParams, error) {
 	params := ListParams{
 		Page:   page,
 		Limit:  min(limit, maxListLimit),
-		Order:  order,
+		Order:  withDirection(columns, direction),
 		Sort:   direction,
 		Search: strings.TrimSpace(c.Query("search")),
 	}
@@ -140,9 +143,13 @@ func listOrder(c *gin.Context, options ListOptions) (string, error) {
 
 	for name, column := range options.Order {
 		columns[name] = column
+
+		if len(column) == 0 {
+			delete(columns, name)
+		}
 	}
 
-	if column, ok := columns[c.DefaultQuery("order", options.DefaultOrder)]; ok {
+	if column, ok := columns[queryOr(c, "order", options.DefaultOrder)]; ok {
 		return column, nil
 	}
 
@@ -155,6 +162,47 @@ func listOrder(c *gin.Context, options ListOptions) (string, error) {
 	sort.Strings(names)
 
 	return "", invalidParameter("The order parameter must be one of: " + strings.Join(names, ", ") + ".")
+}
+
+//
+// withDirection writes the direction after every column but the last. The query helper writes it only
+// once, at the end, and SQL would then sort all the other columns upwards.
+//
+func withDirection(columns string, direction string) string {
+	parts := []string{}
+	start, depth := 0, 0
+
+	// A comma inside brackets belongs to a function and does not end a column.
+	for key, letter := range columns {
+		switch {
+		case letter == '(':
+			depth++
+		case letter == ')':
+			depth--
+		case letter == ',' && depth == 0:
+			parts = append(parts, columns[start:key])
+			start = key + 1
+		}
+	}
+
+	for key, part := range parts {
+		if upper := strings.ToUpper(part); !strings.HasSuffix(upper, " ASC") && !strings.HasSuffix(upper, " DESC") {
+			parts[key] = part + " " + direction
+		}
+	}
+
+	return strings.Join(append(parts, columns[start:]), ",")
+}
+
+//
+// queryOr reads a query parameter. A blank one counts as not sent, because forms send those.
+//
+func queryOr(c *gin.Context, name string, fallback string) string {
+	if value := c.Query(name); len(value) > 0 {
+		return value
+	}
+
+	return fallback
 }
 
 //

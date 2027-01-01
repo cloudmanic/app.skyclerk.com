@@ -195,7 +195,7 @@ func TestBindAndValidate04(t *testing.T) {
 }
 
 //
-// TestBindAndValidate05 - an update needs the number of a row in its address.
+// TestBindAndValidate05 - an id in the address that no row can have is refused.
 //
 func TestBindAndValidate05(t *testing.T) {
 	for _, id := range []string{"web", "-5"} {
@@ -206,6 +206,48 @@ func TestBindAndValidate05(t *testing.T) {
 		st.Expect(t, w.Body.String(), `{"code":"invalid_parameter","error":"The id in the address must be a whole number."}`)
 		st.Expect(t, len(obj.seen), 0)
 	}
+}
+
+//
+// TestBindAndValidate06 - a check that names its own field gives that field one plain message, and
+// a refusal without fields gives its sentence.
+//
+func TestBindAndValidate06(t *testing.T) {
+	word := "abc"
+	_, uuidError := models.CleanClientUuid(&word)
+
+	refusal := validation.Errors{
+		"client_uuid": uuidError,
+		"date":        apperr.BadInput("invalid_date", "Use a date such as 2027-03-02."),
+		"client":      apperr.Invalid(map[string]string{"name": "Give the client a name."}),
+	}
+
+	w, passed := bindBody("5", `{"name":"Web"}`, &bodyForTest{refusal: refusal}, "update")
+	st.Expect(t, passed, false)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"code":"validation_failed","errors":{"client.name":"Give the client a name.","client_uuid":"The client_uuid field must be a UUID.","date":"Use a date such as 2027-03-02."}}`)
+}
+
+//
+// TestBindAndValidate07 - a page for customers has nobody signed in, and settings have no id in their
+// address. Both can still read a body.
+//
+func TestBindAndValidate07(t *testing.T) {
+	gin.SetMode("release")
+	c := &Controller{}
+	obj := &bodyForTest{}
+
+	r := gin.New()
+	r.PUT("/public/things/:token", func(g *gin.Context) {
+		if c.bindAndValidate(g, obj, "update") {
+			g.Status(http.StatusNoContent)
+		}
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("PUT", "/public/things/secret", strings.NewReader(`{"name":"Web"}`)))
+	st.Expect(t, w.Code, 204)
+	st.Expect(t, obj.seen, []interface{}{"update", uint(0), uint(0), uint(0)})
 }
 
 /* End File */
