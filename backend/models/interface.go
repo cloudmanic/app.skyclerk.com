@@ -144,6 +144,12 @@ type Datastore interface {
 
 	// ConnectedAccounts
 	GetConnectedAccountsByAccountIDAndConnection(accountID uint, connection string) (ConnectedAccounts, error)
+
+	// Scheduled jobs
+	StartJobRun(job string, now time.Time) (JobRun, error)
+	FinishJobRun(id uint, now time.Time, ok bool, detail string) error
+	GetLastJobRun(job string) (JobRun, bool)
+	DeleteJobRunsBefore(moment time.Time) (int64, error)
 }
 
 /* End File */

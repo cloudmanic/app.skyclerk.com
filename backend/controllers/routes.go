@@ -139,6 +139,9 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 	r.POST("/webhooks/fovea", t.DoFoveaWebhook)
 	r.POST("/webhooks/postmark", t.DoPostmarkWebhook)
 
+	// Scheduled jobs
+	r.POST("/cron/tick", t.CronTick)
+
 	// Support
 	r.POST("/support/contact-us", t.ContactUs)
 

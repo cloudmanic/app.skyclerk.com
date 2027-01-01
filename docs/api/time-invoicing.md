@@ -81,7 +81,7 @@ only between groups of three digits, and at most 10 billion.
 | 201 | Created |
 | 204 | Deleted; no body |
 | 400 | The request is wrong: bad JSON, a bad parameter, or a field that fails its check |
-| 401 | Not signed in, or not a member of this business |
+| 401 | Not signed in, or not a member of this business. For a call from another service: a wrong secret |
 | 403 | Signed in, but this role may not do it |
 | 404 | No such row in this business |
 | 409 | The row is in a state that does not allow it: in use, locked, or a duplicate |
@@ -126,6 +126,7 @@ Codes that many endpoints use:
 | 400 | `invalid_amount` | Typed text is not an amount |
 | 400 | `invalid_duration` | Typed text is not a time |
 | 400 | `duration_too_long` | A typed time is more than 1,000 hours |
+| 401 | `unauthorized` | A call from another service has no secret, or a wrong one |
 | 403 | `forbidden` | This role may not do it |
 | 404 | `not_found` | No such row in this business |
 | 409 | `in_use` | Something still refers to the row |
@@ -518,7 +519,36 @@ Here a field that is missing from a `PUT` keeps its value.
 
 - `GET PUT /getting-started` — not built yet
 
+### Scheduled jobs (root)
+
+`POST /cron/tick` runs the scheduled jobs that are due, and wakes the server if it sleeps. Who: anybody with the
+secret, in the header `X-Cron-Secret`. No body.
+
+```json
+{
+  "ran_at": "2027-03-06T15:15:02Z",
+  "jobs": [
+    { "job": "expire-trials", "status": "skipped", "detail": "" },
+    { "job": "stripe-import", "status": "ok", "detail": "" },
+    { "job": "read-receipts", "status": "running", "detail": "" },
+    { "job": "clean-job-runs", "status": "failed", "detail": "See job_runs." }
+  ]
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `ok` | It ran. `detail` may say what it did, in counts |
+| `failed` | It failed. The table `job_runs` has the error, or only the log when the database was busy. The reply is still a 200 |
+| `skipped` | It is not due yet |
+| `running` | It is still busy, or its turn has not come yet. It goes on after the reply |
+
+The reply comes after 50 seconds at the latest.
+
+Errors: 401 `unauthorized` when the header is missing or wrong, or when the server has no secret.
+
+The jobs and the rules for a new one are in `backend/cron/jobs.go`.
+
 ### Calls from other services (root)
 
-- `POST /cron/tick` — not built yet
 - `POST /webhooks/postmark-events` — not built yet

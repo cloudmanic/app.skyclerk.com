@@ -49,8 +49,10 @@ func main() {
 	// Set the database the controller uses.
 	c.SetDB(db)
 
-	// Start the cron process
-	go cron.Start(db)
+	// Start the cron process. The timer and POST /cron/tick share one runner.
+	runner := cron.NewRunner(db, cron.Jobs())
+	c.SetJobRunner(runner)
+	go cron.Start(db, runner)
 
 	// Start webserver & controllers
 	c.StartWebServer()
