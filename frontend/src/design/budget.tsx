@@ -52,7 +52,7 @@ export function BudgetBar({ spent, budget, warnAt = 80, text, label }: BudgetBar
   const percent = percentOf(spent, budget)
   const share = isOver ? (budget / spent) * 100 : (spent / budget) * 100
   // Near either end the line moves in a little, so that both parts stay wide enough to see and inside the box.
-  const line = `clamp(${SHORTEST}px, ${share.toFixed(2)}%, calc(100% - ${SHORTEST}px))`
+  const line = `clamp(${SHORTEST}px, ${share.toFixed(2)}%, 100% - ${SHORTEST}px)`
   const isNear = spent * 100 >= warnAt * budget
   const swipe = 'absolute top-0 h-6 text-[24px]'
   return (
