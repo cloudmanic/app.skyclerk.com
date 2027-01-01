@@ -7,8 +7,7 @@
 package helpers
 
 import (
-	"math/rand"
-	"time"
+	"crypto/rand"
 )
 
 //
@@ -49,7 +48,7 @@ func GenerateRandomString(n int) (string, error) {
 func GenerateRandomBytes(n int) ([]byte, error) {
 	b := make([]byte, n)
 
-	rand.Seed(time.Now().UnixNano())
+	// These bytes become session tokens and invite links, so they must not be predictable.
 	_, err := rand.Read(b)
 
 	// Note that err == nil only if we read len(b) bytes.

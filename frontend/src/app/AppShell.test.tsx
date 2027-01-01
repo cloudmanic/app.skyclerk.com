@@ -419,7 +419,8 @@ describe('AppShell', () => {
       await user.click(await screen.findByTestId('account-switcher'))
       await user.click(screen.getByRole('radio', { name: 'Second Account GmbH' }))
       await waitFor(() => expect(location()).toBe(to))
-      expect(screen.getByTestId('where')).toHaveTextContent(to)
+      // The address changes one render before the screen does, so wait for the screen too.
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(to))
     })
 
     it('starts the screen again, so nothing typed for the old business stays', async () => {
