@@ -53,6 +53,8 @@ export interface PickOption<Value> {
   label: string
   /** A quiet second line. */
   detail?: string
+  /** More words that the search finds this choice by. They are not shown. */
+  keywords?: string
 }
 
 /** A list to pick from. */
@@ -294,7 +296,7 @@ function PickerCard({ layer }: { layer: Extract<Layer, { kind: 'picker' }> }) {
 
   const all = useMemo(() => [...added, ...options.options], [added, options.options])
   const typed = query.trim()
-  const matches = all.filter((option) => option.label.toLowerCase().includes(typed.toLowerCase()))
+  const matches = all.filter((option) => [option.label, option.keywords].some((text) => text?.toLowerCase().includes(typed.toLowerCase())))
   const canAdd = Boolean(options.onAdd && options.addNoun)
   const offersAdd = canAdd && typed !== '' && !all.some((option) => option.label.toLowerCase() === typed.toLowerCase())
   const showsSearch = options.search ?? (canAdd || options.options.length > 8)
