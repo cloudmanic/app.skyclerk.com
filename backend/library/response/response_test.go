@@ -8,12 +8,15 @@ package response
 
 import (
 	"errors"
+	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
 
+	"app.skyclerk.com/backend/library/apperr"
 	"app.skyclerk.com/backend/models"
 )
 
@@ -118,6 +121,97 @@ func TestRespondError01(t *testing.T) {
 	w := call("/", func(c *gin.Context) { RespondError(c, errors.New("Not today.")) })
 	st.Expect(t, w.Code, 400)
 	st.Expect(t, w.Body.String(), `{"error":"Not today."}`)
+}
+
+//
+// TestList01 - an empty list is "[]" and its only page is the last one, also for a nil slice.
+//
+func TestList01(t *testing.T) {
+	var none []testRow
+	meta := models.QueryMetaData{Page: 1, Limit: 100, LastPage: false}
+
+	for _, rows := range [][]testRow{{}, none} {
+		w := call("/", func(c *gin.Context) { List(c, rows, meta) })
+		st.Expect(t, w.Code, 200)
+		st.Expect(t, w.Body.String(), `[]`)
+		st.Expect(t, w.Header().Get("X-Last-Page"), "true")
+		st.Expect(t, w.Header().Get("X-No-Limit-Count"), "0")
+		st.Expect(t, w.Header().Get("X-Limit"), "100")
+		st.Expect(t, w.Header().Get("X-Offset"), "0")
+	}
+}
+
+//
+// TestList02 - a page before the end is not the last one; the end and every page after it are.
+//
+func TestList02(t *testing.T) {
+	cases := []struct {
+		page int
+		last string
+	}{{1, "false"}, {2, "true"}, {3, "true"}}
+
+	for _, row := range cases {
+		meta := models.QueryMetaData{Page: row.page, Limit: 1, Offset: row.page - 1, PageCount: 2, NoLimitCount: 2}
+
+		w := call("/", func(c *gin.Context) { List(c, []testRow{{Id: 1, Name: "One"}}, meta) })
+		st.Expect(t, w.Code, 200)
+		st.Expect(t, w.Body.String(), `[{"id":1,"name":"One"}]`)
+		st.Expect(t, w.Header().Get("X-Last-Page"), row.last)
+		st.Expect(t, w.Header().Get("X-No-Limit-Count"), "2")
+	}
+}
+
+//
+// TestFail01 - each kind of refusal keeps its status, and the body has either "error" or "errors",
+// and "details" only when there are some.
+//
+func TestFail01(t *testing.T) {
+	cases := []struct {
+		err    error
+		status int
+		body   string
+	}{
+		{apperr.BadInput("invalid_parameter", "The page parameter is wrong."), 400, `{"code":"invalid_parameter","error":"The page parameter is wrong."}`},
+		{apperr.Invalid(map[string]string{"name": "The name field is required."}), 400, `{"code":"validation_failed","errors":{"name":"The name field is required."}}`},
+		{apperr.Forbidden("Only an owner can do this."), 403, `{"code":"forbidden","error":"Only an owner can do this."}`},
+		{apperr.NotFound("Project"), 404, `{"code":"not_found","error":"Project not found."}`},
+		{apperr.Conflict("in_use", "In use.").With("time_entries", 42), 409, `{"code":"in_use","details":{"time_entries":42},"error":"In use."}`},
+		{apperr.Refused("project_archived", "Archived."), 422, `{"code":"project_archived","error":"Archived."}`},
+		{fmt.Errorf("saving: %w", apperr.NotFound("Project")), 404, `{"code":"not_found","error":"Project not found."}`},
+	}
+
+	for _, row := range cases {
+		w := call("/", func(c *gin.Context) { Fail(c, row.err) })
+		st.Expect(t, w.Code, row.status)
+		st.Expect(t, w.Body.String(), row.body)
+	}
+}
+
+//
+// TestFail02 - an error that nobody made for the client is a 500, and its text stays on the server.
+//
+func TestFail02(t *testing.T) {
+	w := call("/", func(c *gin.Context) { Fail(c, errors.New("no such table: projects")) })
+	st.Expect(t, w.Code, 500)
+	st.Expect(t, strings.Contains(w.Body.String(), "projects"), false)
+	st.Expect(t, w.Body.String(), `{"code":"server_error","error":"Something went wrong on our side. Please try again."}`)
+}
+
+//
+// TestFail03 - a middleware that refuses a request keeps the endpoint behind it from running.
+//
+func TestFail03(t *testing.T) {
+	gin.SetMode("release")
+	ran := false
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) { Fail(c, apperr.Forbidden("Only an owner can do this.")) })
+	r.GET("/", func(c *gin.Context) { ran = true })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	st.Expect(t, w.Code, 403)
+	st.Expect(t, ran, false)
 }
 
 /* End File */

@@ -7,12 +7,24 @@
 package request
 
 import (
+	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+
+	"app.skyclerk.com/backend/library/apperr"
 )
+
+// testOptions is what a list of projects could allow.
+var testOptions = ListOptions{
+	Order:        map[string]string{"name": "name COLLATE NOCASE", "updated_at": "projects.updated_at"},
+	DefaultOrder: "name",
+	DefaultSort:  "asc",
+}
 
 //
 // newContext returns the context of a GET request with this query string.
@@ -47,6 +59,95 @@ func TestGetSetPagingParms01(t *testing.T) {
 		st.Expect(t, page, row.page)
 		st.Expect(t, limit, row.limit)
 		st.Expect(t, offset, row.offset)
+	}
+}
+
+//
+// TestGetListParams01 - what a list gets when the client sends nothing.
+//
+func TestGetListParams01(t *testing.T) {
+	params, err := GetListParams(newContext(""), testOptions)
+	st.Expect(t, err, nil)
+	st.Expect(t, params, ListParams{Page: 1, Limit: 100, Order: "name COLLATE NOCASE", Sort: "ASC"})
+}
+
+//
+// TestGetListParams02 - every parameter is read and cleaned.
+//
+func TestGetListParams02(t *testing.T) {
+	params, err := GetListParams(newContext("page=3&limit=500&order=updated_at&sort=Desc&search=%20web%20site%20"), testOptions)
+	st.Expect(t, err, nil)
+	st.Expect(t, params, ListParams{Page: 3, Limit: 500, Order: "projects.updated_at", Sort: "DESC", Search: "web site"})
+
+	// Every list can be sorted by id, also when the endpoint does not name it.
+	params, err = GetListParams(newContext("order=id&limit=1&search=%20"), testOptions)
+	st.Expect(t, err, nil)
+	st.Expect(t, params, ListParams{Page: 1, Limit: 1, Order: "id", Sort: "ASC"})
+}
+
+//
+// TestGetListParams03 - a limit that is too high becomes 500, and a page that no database can count
+// to is a page past the end and not the first one.
+//
+func TestGetListParams03(t *testing.T) {
+	for _, limit := range []string{"501", "900", "99999999999999999999999"} {
+		params, err := GetListParams(newContext("limit="+limit), testOptions)
+		st.Expect(t, err, nil)
+		st.Expect(t, params.Limit, 500)
+	}
+
+	params, err := GetListParams(newContext("limit=500&page=99999999999999999999999"), testOptions)
+	st.Expect(t, err, nil)
+	st.Expect(t, params.Page*params.Limit > 0, true)
+	st.Expect(t, params.Page > 1000000, true)
+}
+
+//
+// TestGetListParams04 - a wrong value is a 400 that names the parameter.
+//
+func TestGetListParams04(t *testing.T) {
+	cases := []struct{ query, name string }{
+		{"limit=0", "limit"},
+		{"limit=-1", "limit"},
+		{"limit=abc", "limit"},
+		{"limit=1.5", "limit"},
+		{"page=0", "page"},
+		{"page=-99999999999999999999999", "page"},
+		{"page=two", "page"},
+		{"order=rate", "order"},
+		{"order=name%20COLLATE%20NOCASE", "order"},
+		{"sort=up", "sort"},
+		{"updated_since=yesterday", "updated_since"},
+		{"updated_since=2027-03-02", "updated_since"},
+		{"updated_since=2027-03-02T09:00:00", "updated_since"},
+	}
+
+	for _, row := range cases {
+		params, err := GetListParams(newContext(row.query), testOptions)
+		st.Expect(t, params, ListParams{})
+
+		var refusal *apperr.Error
+		st.Assert(t, errors.As(err, &refusal), true)
+		st.Expect(t, refusal.Status, 400)
+		st.Expect(t, refusal.Code, "invalid_parameter")
+		st.Expect(t, strings.Contains(refusal.Message, "The "+row.name+" parameter"), true)
+	}
+
+	_, err := GetListParams(newContext("order=rate"), testOptions)
+	st.Expect(t, err.Error(), "The order parameter must be one of: id, name, updated_at.")
+}
+
+//
+// TestGetListParams05 - updated_since is one moment, in whatever zone it is written.
+//
+func TestGetListParams05(t *testing.T) {
+	moment := time.Date(2027, 3, 2, 17, 0, 0, 250000000, time.UTC)
+
+	for _, value := range []string{"2027-03-02T09:00:00.25-08:00", "2027-03-02T17:00:00.25Z", "2027-03-03T02:00:00.25%2B09:00"} {
+		params, err := GetListParams(newContext("updated_since="+value), testOptions)
+		st.Expect(t, err, nil)
+		st.Assert(t, params.UpdatedSince != nil, true)
+		st.Expect(t, params.UpdatedSince.Equal(moment), true)
 	}
 }
 

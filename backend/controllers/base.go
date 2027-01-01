@@ -9,6 +9,7 @@
 package controllers
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -20,9 +21,12 @@ import (
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/autotls"
 	"github.com/gin-gonic/gin"
+	validation "github.com/go-ozzo/ozzo-validation"
 	"golang.org/x/crypto/acme/autocert"
 
 	"app.skyclerk.com/backend/controllers/admin"
+	"app.skyclerk.com/backend/library/apperr"
+	"app.skyclerk.com/backend/library/response"
 	"app.skyclerk.com/backend/models"
 	"app.skyclerk.com/backend/services"
 )
@@ -89,6 +93,74 @@ func (t *Controller) ValidateRequest(c *gin.Context, obj ValidateRequest, action
 	}
 
 	return nil
+}
+
+//
+// bindAndValidate reads the JSON body into obj and validates it. It writes the error reply itself and
+// returns false when the handler must stop. The action "update" needs an :id in the address.
+//
+func (t *Controller) bindAndValidate(c *gin.Context, obj ValidateRequest, action string) bool {
+	if err := c.ShouldBindJSON(obj); err != nil {
+		services.Info(err)
+		response.Fail(c, apperr.BadInput(apperr.CodeInvalidJson, "The body is not valid JSON, or a value in it has the wrong type."))
+		return false
+	}
+
+	userId := uint(c.MustGet("userId").(int))
+	accountId := uint(c.MustGet("accountId").(int))
+
+	// Only an update has a row already. Its id lets a check for duplicates skip the row itself.
+	var id uint
+
+	if action == "update" {
+		number, err := strconv.ParseUint(c.Param("id"), 10, 32)
+
+		if err != nil {
+			response.Fail(c, apperr.BadInput(apperr.CodeInvalidParameter, "The id in the address must be a whole number."))
+			return false
+		}
+
+		id = uint(number)
+	}
+
+	err := obj.Validate(t.db, action, userId, accountId, id)
+
+	if err == nil {
+		return true
+	}
+
+	var problems validation.Errors
+
+	if errors.As(err, &problems) {
+		err = apperr.Invalid(fieldMessages(problems))
+	}
+
+	response.Fail(c, err)
+
+	return false
+}
+
+//
+// fieldMessages turns the errors of the validation package into one flat list. A problem inside a
+// list of the body gets the whole path as its name, such as "lines.2.description".
+//
+func fieldMessages(problems validation.Errors) map[string]string {
+	messages := map[string]string{}
+
+	for name, problem := range problems {
+		var inner validation.Errors
+
+		if !errors.As(problem, &inner) {
+			messages[name] = problem.Error()
+			continue
+		}
+
+		for innerName, message := range fieldMessages(inner) {
+			messages[name+"."+innerName] = message
+		}
+	}
+
+	return messages
 }
 
 //

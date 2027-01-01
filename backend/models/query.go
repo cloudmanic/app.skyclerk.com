@@ -12,7 +12,9 @@ import (
 	"errors"
 	"math"
 	"os"
+	"reflect"
 	"strings"
+	"time"
 
 	"github.com/jinzhu/gorm"
 )
@@ -29,6 +31,12 @@ type QueryParam struct {
 	Wheres           []KeyValue
 	PreLoads         []string
 	AllowedOrderCols []string
+
+	// Filters are conditions that always apply, also when the value is zero, false or an empty list.
+	Filters []Filter
+
+	// ThenBy is a fixed second sort, such as "id ASC". It keeps pages stable when rows share a value.
+	ThenBy string
 }
 
 type KeyValue struct {
@@ -40,6 +48,14 @@ type KeyValue struct {
 	Compare      string
 }
 
+// Filter is one condition. Column and the operator go into the SQL, so they are always written in code
+// and never come from a request.
+type Filter struct {
+	Column string
+	Op     string      // one of = != < <= > >= IN, IS NULL, IS NOT NULL, LIKE
+	Value  interface{} // ignored for IS NULL and IS NOT NULL
+}
+
 type QueryMetaData struct {
 	Page         int
 	Limit        int
@@ -47,6 +63,43 @@ type QueryMetaData struct {
 	PageCount    int
 	LastPage     bool
 	NoLimitCount int
+}
+
+//
+// UpdatedSince returns the filter for the updated_since parameter. SQLite compares times as text, and
+// the stored text is in the server's zone, so the moment must be written in that zone too.
+//
+func UpdatedSince(column string, since time.Time) Filter {
+	return Filter{Column: column, Op: ">=", Value: since.In(time.Local)}
+}
+
+//
+// condition returns the SQL of the filter and its arguments.
+//
+func (f Filter) condition() (string, []interface{}, error) {
+	switch f.Op {
+	case "=", "!=", "<", "<=", ">", ">=", "LIKE":
+		return f.Column + " " + f.Op + " ?", []interface{}{f.Value}, nil
+
+	case "IS NULL", "IS NOT NULL":
+		return f.Column + " " + f.Op, nil, nil
+
+	case "IN":
+		list := reflect.ValueOf(f.Value)
+
+		if list.Kind() != reflect.Slice {
+			return "", nil, errors.New("Invalid filter value, IN needs a list. - " + f.Column)
+		}
+
+		// Nothing is in an empty list. Dropping the filter here would return every row.
+		if list.Len() == 0 {
+			return "1 = 0", nil, nil
+		}
+
+		return f.Column + " IN (?)", []interface{}{f.Value}, nil
+	}
+
+	return "", nil, errors.New("Invalid filter operator. - " + f.Op)
 }
 
 //
@@ -259,6 +312,22 @@ func (t *DB) buildGenericQuery(params QueryParam) (*gorm.DB, error) {
 		if len(row.ValueIntList) > 0 {
 			query = query.Where(row.Key+" "+row.Compare+" (?)", row.ValueIntList)
 		}
+	}
+
+	// Add the conditions that also apply when their value is zero.
+	for _, row := range params.Filters {
+		condition, args, err := row.condition()
+
+		if err != nil {
+			return query, err
+		}
+
+		query = query.Where(condition, args...)
+	}
+
+	// The second sort comes after the one that was asked for.
+	if len(params.ThenBy) > 0 {
+		query = query.Order(params.ThenBy)
 	}
 
 	// Search a particular column
