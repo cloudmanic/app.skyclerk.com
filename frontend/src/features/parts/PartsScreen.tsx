@@ -241,7 +241,7 @@ function Numbers() {
         <MoneyField label="Credit" value={credit} onChange={setCredit} allowsNegative />
         <MoneyField label="Locked" value={120000} onChange={() => {}} disabled />
       </Part>
-      <p className="t-meta mt-2.5 text-ink2" data-testid="reported">
+      <p className="t-meta mt-2.5 text-ink2 break-all" data-testid="reported">
         {JSON.stringify({ rate, tax, hours, day, credit })}
         {rate !== null && ` · ${formatCents(rate)}`}
       </p>
