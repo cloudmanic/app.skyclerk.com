@@ -180,6 +180,28 @@ func TestWrappedText02(t *testing.T) {
 }
 
 //
+// TestWrappedText03 - bold text stays bold on every page, also when a page break came between the style
+// and the text. The footer of each page is not bold.
+//
+func TestWrappedText03(t *testing.T) {
+	d := newTestDocument("letter")
+	d.Text("B", 12, Ink)
+	d.SetY(700)
+	st.Expect(t, d.EnsureSpace(100), true)
+	d.WrappedText(strings.Repeat("Bold\n", 100), d.Width, 14, "L")
+
+	pages := finish(t, d, "wrapped-text-bold")
+	st.Assert(t, len(pages), 4)
+	first := find(pages[1], "Bold")[0]
+
+	for _, page := range pages[1:] {
+		for _, p := range page {
+			st.Expect(t, p.font == first.font, p.text == "Bold")
+		}
+	}
+}
+
+//
 // TestNewMoney01 - the code stands in for a symbol that the font lacks, and every amount can be drawn.
 //
 func TestNewMoney01(t *testing.T) {

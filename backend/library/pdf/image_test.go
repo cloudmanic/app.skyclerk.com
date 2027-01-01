@@ -339,28 +339,46 @@ func TestLoadImage05(t *testing.T) {
 }
 
 //
-// TestShrink01 - a large picture is mixed and not picked from, and needs little memory on the way.
+// stripes makes a picture of thin black and white lines, which turns grey when its pixels are mixed.
+//
+func stripes(side int) *image.Gray {
+	picture := image.NewGray(image.Rect(0, 0, side, side))
+
+	for i := range picture.Pix {
+		picture.Pix[i] = uint8(i % side % 2 * 255)
+	}
+
+	return picture
+}
+
+//
+// TestShrink01 - a picture is mixed and not picked from, both with and without the step that halves it.
 //
 func TestShrink01(t *testing.T) {
-	stripes := image.NewGray(image.Rect(0, 0, 4000, 4000))
+	for _, side := range []int{1500, 4000} {
+		small := shrink(stripes(side))
+		st.Expect(t, small.Bounds(), image.Rect(0, 0, 800, 800))
 
-	for i := range stripes.Pix {
-		stripes.Pix[i] = uint8(i % 2 * 255)
+		for x := 0; x < 800; x++ {
+			if gray := small.NRGBAAt(x, 400).R; gray < 70 || gray > 185 {
+				t.Fatalf("%d: %d at %d is not grey", side, gray, x)
+			}
+		}
 	}
+}
+
+//
+// TestShrink02 - a large picture needs little memory on the way. In one step it would take 100 MB.
+//
+func TestShrink02(t *testing.T) {
+	picture := stripes(4000)
 
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	small := shrink(stripes)
+	shrink(picture)
 	runtime.ReadMemStats(&after)
 
-	// In one step it would take 100 MB.
 	st.Expect(t, after.TotalAlloc-before.TotalAlloc < 70<<20, true)
-	st.Expect(t, small.Bounds(), image.Rect(0, 0, 800, 800))
-
-	for _, at := range []image.Point{{100, 100}, {401, 400}, {655, 700}} {
-		gray := small.NRGBAAt(at.X, at.Y).R
-		st.Expect(t, gray > 120 && gray < 136, true)
-	}
 }
 
 //
