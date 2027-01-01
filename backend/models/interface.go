@@ -96,6 +96,15 @@ type Datastore interface {
 	// AcctToUsers
 	GetUsersByAccount(accountId uint) []User
 
+	// AccountMember
+	AddUserToAccount(accountId uint, userId uint, role string) (AccountMember, error)
+	GetAccountMember(accountId uint, userId uint) (AccountMember, error)
+	GetAccountMemberByAccountAndId(accountId uint, id uint) (AccountMember, error)
+	GetMemberRole(accountId uint, userId uint) (string, error)
+	GetUsersWhoSeeBooks(accountId uint) []User
+	ArchiveMember(accountId uint, userId uint) error
+	TransferOwnership(accountId uint, newOwnerId uint) error
+
 	// Forget password stuff
 	GetUserFromToken(token string) (User, error)
 	DeleteForgotPasswordByToken(token string) error

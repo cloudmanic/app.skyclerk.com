@@ -20,6 +20,7 @@ import (
 	"app.skyclerk.com/backend/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+	"github.com/tidwall/gjson"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -785,6 +786,113 @@ func TestRegisterConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// register signs a person up through the real route and returns the reply. A token is that of an invitation.
+func (s *roleTest) register(email string, token string) *httptest.ResponseRecorder {
+	mockRegisterTurnstile(s.t)
+
+	body := fmt.Sprintf(`{ "turnstile_token": "test-token", "first": "Jane", "last": "Wells", "email": "%s", "password": "foobar123", "client_id": "%s", "token": "%s" }`, email, s.app.ClientId, token)
+	req, _ := http.NewRequest("POST", "/register", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+
+	return w
+}
+
+// TestDoRegister13 - somebody who signs up by themselves owns the new business.
+func TestDoRegister13(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.register("jane@wells.com", "")
+	st.Expect(t, w.Code, 200)
+
+	accountId, userId := uint(gjson.Get(w.Body.String(), "account_id").Uint()), uint(gjson.Get(w.Body.String(), "user_id").Uint())
+	member, err := s.db.GetAccountMember(accountId, userId)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleOwner)
+
+	account, err := s.db.GetAccountById(accountId)
+	st.Expect(t, err, nil)
+	st.Expect(t, account.OwnerId, userId)
+}
+
+// TestDoRegister14 - somebody who signs up with an invitation gets the role that was chosen for them.
+func TestDoRegister14(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.admin, "POST", "/33/users/invite", `{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com","role":"member"}`)
+	st.Expect(t, w.Code, 204)
+
+	invite := models.Invite{}
+	st.Assert(t, s.db.New().First(&invite).Error, nil)
+
+	w = s.register("jane@wells.com", invite.Token)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "account_id").Int(), int64(33))
+
+	s.tokens[999] = gjson.Get(w.Body.String(), "access_token").String()
+	jane := models.User{Id: 999}
+	st.Expect(t, s.call(jane, "GET", "/33/ping", "").Code, 200)
+	st.Expect(t, s.call(jane, "GET", "/33/ledger", "").Code, 403)
+	st.Expect(t, gjson.Get(s.call(jane, "GET", "/33/members", "").Body.String(), `#(is_me==true).role`).String(), "member")
+
+	// The invitation is used up.
+	count := 0
+	st.Expect(t, s.db.New().Model(&models.Invite{}).Count(&count).Error, nil)
+	st.Expect(t, count, 0)
+}
+
+// TestDoRegister15 - a sign-up that fails halfway leaves nothing behind, so the person can try again with the same
+// email and the same link.
+func TestDoRegister15(t *testing.T) {
+	s := newRoleTest(t)
+	w := s.call(s.admin, "POST", "/33/users/invite", `{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com"}`)
+	st.Expect(t, w.Code, 204)
+
+	invite := models.Invite{}
+	st.Assert(t, s.db.New().First(&invite).Error, nil)
+
+	for _, token := range []string{invite.Token, ""} {
+		st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE INSERT ON account_members BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+		w = s.register("jane"+token+"@wells.com", token)
+		st.Expect(t, w.Code, 400)
+		st.Expect(t, gjson.Get(w.Body.String(), "error").String(), registerStandardErrorMsg)
+
+		st.Assert(t, s.db.New().Exec("DROP TRIGGER stop").Error, nil)
+		st.Expect(t, s.register("jane"+token+"@wells.com", token).Code, 200)
+	}
+}
+
+// TestDoRegister16 - somebody who was invited twice gets the role that was chosen last, and no link is left that
+// would let them back in.
+func TestDoRegister16(t *testing.T) {
+	s := newRoleTest(t)
+
+	for _, body := range []string{
+		`{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com","role":"admin"}`,
+		`{"first_name":"Sam","last_name":"Ortiz","email":"sam@ortiz.com","role":"admin"}`,
+		`{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com","role":"member"}`,
+	} {
+		st.Expect(t, s.call(s.admin, "POST", "/33/users/invite", body).Code, 204)
+	}
+
+	first := models.Invite{}
+	st.Assert(t, s.db.New().Order("id").First(&first).Error, nil)
+
+	w := s.register("jane@home.com", first.Token)
+	st.Expect(t, w.Code, 200)
+
+	role, err := s.db.GetMemberRole(33, uint(gjson.Get(w.Body.String(), "user_id").Uint()))
+	st.Expect(t, err, nil)
+	st.Expect(t, role, models.RoleMember)
+
+	// The invitation of somebody else still waits, with its own role.
+	left := []models.Invite{}
+	st.Expect(t, s.db.New().Find(&left).Error, nil)
+	st.Assert(t, len(left), 1)
+	st.Expect(t, left[0].Email, "sam@ortiz.com")
+	st.Expect(t, left[0].Role, models.RoleAdmin)
 }
 
 /* End File */

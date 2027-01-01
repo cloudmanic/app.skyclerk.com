@@ -26,6 +26,7 @@ const (
 	CodeLocked           = "locked"
 	CodeDuplicate        = "duplicate"
 	CodeClientUuidInUse  = "client_uuid_in_use"
+	CodeOwnerRequired    = "owner_required"
 	CodeTooManyRequests  = "too_many_requests"
 	CodeServerError      = "server_error"
 )

@@ -134,7 +134,13 @@ func (t *Controller) DoRegister(c *gin.Context) {
 			Name:         name,
 			LastActivity: time.Now(),
 		}
-		t.db.New().Save(&acct)
+
+		if err := t.createAccount(&acct); err != nil {
+			services.Critical(err)
+			t.undoSignUp(user.Id)
+			c.JSON(http.StatusBadRequest, gin.H{"error": registerStandardErrorMsg})
+			return
+		}
 
 		// Days to expire
 		daysToExpire := helpers.StringToInt(os.Getenv("TRIAL_DAY_COUNT"))
@@ -160,16 +166,23 @@ func (t *Controller) DoRegister(c *gin.Context) {
 		// We know there is no error because this is checked above.
 		acct, _ = t.db.GetAccountById(invite.AccountId)
 
-		// Delete invite.
-		t.db.New().Delete(&invite)
-	}
+		// The invites are used up only when the person gets in, so that the link works for a second try. All of them
+		// go, because one that is left would let somebody back in after they are archived.
+		err = t.db.Transaction(func(tx models.Datastore) error {
+			if _, err := tx.AddUserToAccount(acct.Id, user.Id, invite.Role); err != nil {
+				return err
+			}
 
-	// Add the account look up.
-	au := models.AcctToUsers{
-		AccountId: acct.Id,
-		UserId:    user.Id,
+			return tx.New().Where("id = ? OR (account_id = ? AND email = ?)", invite.Id, invite.AccountId, invite.Email).Delete(&models.Invite{}).Error
+		})
+
+		if err != nil {
+			services.Critical(err)
+			t.undoSignUp(user.Id)
+			c.JSON(http.StatusBadRequest, gin.H{"error": registerStandardErrorMsg})
+			return
+		}
 	}
-	t.db.New().Save(&au)
 
 	// JSON Response
 	type Response struct {
@@ -186,6 +199,12 @@ func (t *Controller) DoRegister(c *gin.Context) {
 
 	// Return success json.
 	c.JSON(200, resObj)
+}
+
+// undoSignUp removes a login that got no business, because it would block a second try with the same email.
+func (t *Controller) undoSignUp(userId uint) {
+	t.db.New().Exec("DELETE FROM sessions WHERE user_id = ?", userId)
+	t.db.New().Exec("DELETE FROM users WHERE id = ?", userId)
 }
 
 // RegisterConfig exposes only the public widget key, with caching disabled so key

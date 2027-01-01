@@ -83,4 +83,72 @@ func TestSetAccountStarred02(t *testing.T) {
 	st.Expect(t, stored.Starred, false)
 }
 
+//
+// TestDeleteAccount01 - the login of somebody who has another business stays, also when they are archived
+// there. Everybody else who could open the deleted business loses theirs.
+//
+func TestDeleteAccount01(t *testing.T) {
+	db, owner, admin := newMemberTestDB(t)
+	archived, shared := addPerson(t, db, "archived"), addPerson(t, db, "shared")
+	addBusiness(t, db, 34, addPerson(t, db, "other"), archived, shared)
+	st.Assert(t, backfillAccountMembers(db.DB), nil)
+	st.Assert(t, db.ArchiveMember(34, archived.Id), nil)
+
+	for _, person := range []User{archived, shared} {
+		_, err := db.AddUserToAccount(33, person.Id, RoleAdmin)
+		st.Assert(t, err, nil)
+	}
+
+	for _, person := range []User{owner, archived} {
+		st.Assert(t, db.New().Create(&Session{UserId: person.Id, AccessToken: person.Email}).Error, nil)
+	}
+
+	db.DeleteAccount(33)
+
+	for _, person := range []User{owner, admin} {
+		_, err := db.GetUserById(person.Id)
+		st.Reject(t, err, nil)
+	}
+
+	for _, person := range []User{archived, shared} {
+		_, err := db.GetUserById(person.Id)
+		st.Expect(t, err, nil)
+	}
+
+	sessions := []Session{}
+	st.Expect(t, db.New().Find(&sessions).Error, nil)
+	st.Assert(t, len(sessions), 1)
+	st.Expect(t, sessions[0].UserId, archived.Id)
+
+	// Only the rows of the deleted business are gone.
+	members := []AccountMember{}
+	st.Expect(t, db.New().Find(&members).Error, nil)
+	st.Expect(t, len(members), 3)
+
+	for _, member := range members {
+		st.Expect(t, member.AccountId, uint(34))
+	}
+
+	// With their last business gone, the archived person has no use for a login, and could not sign up again.
+	db.DeleteAccount(34)
+
+	logins := 0
+	st.Expect(t, db.New().Model(&User{}).Count(&logins).Error, nil)
+	st.Expect(t, logins, 0)
+}
+
+//
+// TestClearAccount01 - clearing the books keeps the people, with their roles and rates.
+//
+func TestClearAccount01(t *testing.T) {
+	db, owner, admin := newMemberTestDB(t)
+	setRate(t, db, 33, admin.Id, 9000)
+
+	db.ClearAccount(33)
+
+	expectMember(t, db, 33, owner.Id, RoleOwner, 0, false)
+	expectMember(t, db, 33, admin.Id, RoleAdmin, 9000, false)
+	st.Expect(t, hasAccess(t, db, 33, admin.Id), true)
+}
+
 /* End File */

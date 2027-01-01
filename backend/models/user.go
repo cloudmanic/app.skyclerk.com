@@ -294,7 +294,8 @@ func (t *DB) ResetUserPassword(id uint, password string) error {
 	}
 
 	// Update the database with the new password
-	if err := t.Model(&user).Update("password", hash).Update("md5_password", "").Update("md5_salt", "").Error; err != nil {
+	// The accounts were loaded with the user. Writing them back could undo a change of owner or of access.
+	if err := t.Set("gorm:save_associations", false).Model(&user).Update("password", hash).Update("md5_password", "").Update("md5_salt", "").Error; err != nil {
 		services.InfoMsg(err.Error() + "ResetUserPassword - Unable to update the password (database query)")
 		return err
 	}

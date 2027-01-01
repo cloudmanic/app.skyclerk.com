@@ -59,7 +59,7 @@ export async function deleteInvite(id: number): Promise<void> {
 
 /**
  * Removes someone from the business. They keep their sign-in and their other businesses. The server
- * does not stop anyone from removing the owner or themselves, so a screen must not offer that.
+ * refuses to remove the owner, but lets people remove themselves, so a screen must not offer that.
  */
 export async function deleteUser(id: number): Promise<void> {
   await api.delete(`/users/${id}`)

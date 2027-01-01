@@ -735,4 +735,26 @@ func TestUpdateMe06(t *testing.T) {
 	st.Expect(t, w.Body.String(), `{"error":"Email field is required."}`)
 }
 
+//
+// TestUpdateMe07 - a person who saves their profile or password does not write their businesses back. That could
+// undo a new owner, or let them into a business that has just archived them.
+//
+func TestUpdateMe07(t *testing.T) {
+	s := newRoleTest(t)
+	before, err := s.db.GetAccountById(33)
+	st.Assert(t, err, nil)
+
+	st.Expect(t, s.call(s.member, "PUT", "/33/me", `{"first_name":"Mia","last_name":"New","email":"mia@new.example"}`).Code, 204)
+	st.Expect(t, s.call(s.member, "POST", "/33/me/change-password", `{"current":"F00bAr123","password":"foobar123","confirm":"foobar123"}`).Code, 204)
+	st.Expect(t, s.db.ResetUserPassword(s.member.Id, "foobar456"), nil)
+
+	after, err := s.db.GetAccountById(33)
+	st.Expect(t, err, nil)
+	st.Expect(t, after.UpdatedAt.Equal(before.UpdatedAt), true)
+
+	user, _, err := s.db.LoginUserByEmailPass("mia@new.example", "foobar456", 0, "", "")
+	st.Expect(t, err, nil)
+	st.Expect(t, user.LastName, "New")
+}
+
 /* End File */

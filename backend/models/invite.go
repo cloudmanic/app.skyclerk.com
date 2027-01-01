@@ -22,6 +22,7 @@ type Invite struct {
 	Message   string    `sql:"not null;type:TEXT" json:"message"`
 	Token     string    `sql:"not null" json:"-"`
 	ExpiresAt time.Time `sql:"not null" json:"expires_at"`
+	Role      string    `sql:"not null;default:'admin'" gorm:"type:varchar(10)" json:"role"` // admin or member
 }
 
 /* End File */
