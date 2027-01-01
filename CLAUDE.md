@@ -67,7 +67,8 @@ npm run lint       # oxlint
 ### API Conventions
 - Multi-tenant: URLs include account ID: `/api/v3/{accountId}/...`
 - Authentication: Bearer token in Authorization header
-- JSON responses with `response` wrapper for data
+- Replies are written with the Go package `backend/library/response`; the JSON is the bare object or array, without a wrapper
+- Time and invoicing endpoints follow `docs/api/time-invoicing.md`; read it before you add or change one, and update it in the same pull request
 
 ### Testing
 - Backend: Standard Go testing with `nbio/st` for assertions

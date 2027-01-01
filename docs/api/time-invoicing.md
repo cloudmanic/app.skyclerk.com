@@ -1,0 +1,304 @@
+<!--
+Date: 2027-01-01
+Author: Spicer Matthews (spicer@skyclerk.com)
+Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
+-->
+
+# Time and invoicing API
+
+This file describes the endpoints for clients, projects, time and invoices. The older endpoints (ledger,
+contacts, categories, labels, reports) are not described here, and some of them behave differently.
+
+An issue or pull request that adds or changes an endpoint changes this file too.
+
+## Addresses and sign-in
+
+| Kind | Address | Sign-in |
+|---|---|---|
+| Business endpoints | `/api/v3/{account}/...` | `Authorization: Bearer <token>` |
+| Customer endpoints | `/public/...` | None. An unguessable token in the address is the key |
+| Calls from other services | `/webhooks/...`, `/cron/...` | Each has its own secret or signature |
+
+`{account}` is the id of the business. Get a token with `POST /oauth/token`. Customer endpoints and calls from
+other services sit at the root of the site, not under `/api/v3/`.
+
+A missing or wrong token, or a business the person does not belong to, answers 401:
+
+```json
+{ "errors": { "system": "Authorization Failed (#003)" } }
+```
+
+This reply has no `code`. Neither has the 400 for an `:id` in the address that is not a number; it has the same
+shape as the 401.
+
+## Methods
+
+`GET` reads, `POST` creates or acts, `PUT` changes, `DELETE` removes. There is no `PATCH`.
+
+- `PUT` replaces every editable field. Send them all; a field you leave out is not kept. An endpoint that differs
+  says so.
+- An action on a row is a `POST` with a verb: `/invoices/7/send`, `/timer/stop`.
+
+## JSON
+
+- Names are snake_case. A reply is the bare object or the bare array, without a wrapper.
+- **Money** is a whole number of cents in a field that ends in `_cents`. `12550` is 125.50. A cent is always
+  one hundredth, also for a currency that has no coins that small.
+- **Time** is a whole number of seconds in `seconds`. `hours` is the same value as a decimal with two places,
+  for display only. Never calculate with it and never send it.
+- **Days** are `"YYYY-MM-DD"`. The client decides which day it is and sends it. "No day" is `""`.
+- **Moments** are RFC 3339 in UTC: `"2027-03-02T17:04:05Z"`. "No moment" is `null`.
+- Rows carry small copies of what they refer to, so a list can be drawn without more calls:
+  `client: {id, name}`, `project: {id, name, code}`, `task: {id, name}`, `user: {id, name}`.
+
+## Status codes
+
+| Status | Meaning |
+|---|---|
+| 200 | Done. Also the reply to a repeated create |
+| 201 | Created |
+| 204 | Deleted; no body |
+| 400 | The request is wrong: bad JSON, a bad parameter, or a field that fails its check |
+| 401 | Not signed in, or not a member of this business |
+| 403 | Signed in, but this role may not do it |
+| 404 | No such row in this business |
+| 409 | The row is in a state that does not allow it: in use, locked, or a duplicate |
+| 422 | The request is well formed, but a business rule refuses it |
+| 429 | Too many calls in a short time |
+| 500 | A fault on our side. Trying a create again is safe with a `client_uuid` |
+
+## Errors
+
+One message:
+
+```json
+{ "error": "Project not found.", "code": "not_found" }
+```
+
+Messages for fields:
+
+```json
+{ "errors": { "name": "The name field is required." }, "code": "validation_failed" }
+```
+
+A field inside a list is named by its path, counted from 0: `lines.2.description`.
+
+`error` is a sentence for a person. `code` is for the program and does not change. Some errors add `details`:
+
+```json
+{
+  "error": "This project has tracked time, so it can only be archived.",
+  "code": "in_use",
+  "details": { "time_entries": 42, "invoices": 3 }
+}
+```
+
+Codes that many endpoints use:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | One or more fields are wrong |
+| 400 | `invalid_json` | The body is not JSON, or a value has the wrong type |
+| 400 | `invalid_parameter` | A query parameter is wrong |
+| 403 | `forbidden` | This role may not do it |
+| 404 | `not_found` | No such row in this business |
+| 409 | `in_use` | Something still refers to the row |
+| 409 | `locked` | The row is locked |
+| 409 | `duplicate` | The value is already taken |
+| 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
+| 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
+| 500 | `server_error` | A fault on our side |
+
+## Safe retries
+
+Every create takes an optional `client_uuid`: a UUID that the client makes before it sends the request. If
+the reply is lost, send the same request again.
+
+- The first call answers 201 with the new row.
+- A repeat answers 200 with the same row. The body of the repeat is ignored.
+- If the row has been deleted since, the repeat returns it with `deleted_at` set.
+
+Use a new UUID for every new thing. It is unique per business and per kind of row.
+
+## Lists
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `page` | 1 | Page number |
+| `limit` | 100 | Rows per page, at most 500 |
+| `order` | per endpoint | A JSON field name |
+| `sort` | per endpoint | `asc` or `desc` |
+| `search` | none | Text to look for |
+| `updated_since` | none | Only rows changed at or after this moment |
+
+Reply headers: `X-Limit`, `X-Offset`, `X-No-Limit-Count` (the number of rows on all pages) and `X-Last-Page`
+(`true` or `false`).
+
+To stay in step, keep the newest `updated_at` you have seen and send it as `updated_since` with
+`order=updated_at&sort=asc`. The newest row comes again, so match rows by `id`. Deleted rows are not in the
+lists.
+
+Filters with the value zero or false work: `billable=false` means "only what is not billable".
+
+## Roles
+
+| Role | May do |
+|---|---|
+| `owner` | Everything, also billing and deleting the business. Each business has one |
+| `admin` | Everything except that |
+| `member` | Track and change their own time. Sees no money and nobody else's time |
+
+Each endpoint below says who may call it. Everyone else gets 403 `forbidden`.
+
+## Rules for people who add endpoints
+
+1. Look up every row by account id **and** id. Copy `UpdateContact`.
+2. Check that every id in a body belongs to the business. If one does not, answer 400 `validation_failed` on that
+   field: `{"errors": {"project_id": "Project not found."}}`. 404 is only for the id in the address.
+3. Use `response.Fail` for errors, `request.GetListParams` for lists, and `bindAndValidate` for bodies.
+4. Gin 1.4 stops at start-up when a fixed word and a `:param` share a place in the path for one method.
+   `GET /invoices/:id` and `GET /invoices/summary` cannot both exist; use `/invoice-summary`. For the same
+   reason no fixed word can sit directly under `/api/v3/`: `:account` has that place. Customer endpoints,
+   webhooks and scheduled calls are therefore at the root.
+5. Never name a public parameter `:id`. The middleware requires `:id` to be a number. Use `:token`.
+6. A new response header must also be added to `ExposeHeaders` in `backend/controllers/base.go`.
+7. A table that a client can create rows in has a `client_uuid` column: nullable, a pointer in Go, and unique
+   together with `account_id`. `backend/models/client_uuid.go` shows the struct tags and has the helpers.
+8. Use `default:` in a struct tag only when the default is the same as the zero value, or when zero and blank
+   are not valid. GORM leaves a field with its zero value out of the INSERT, so with `default:1` a `false` is
+   stored as true. Set every other default in Go before the insert.
+
+## Endpoints
+
+Each section gets a request, a reply and the errors when its endpoints are built. Paths without `(root)` are
+under `/api/v3/{account}`. "Not built yet" means that the address is decided, but nothing answers there.
+
+### Business profile
+
+- `GET PUT /business-profile` — not built yet
+- `POST DELETE /business-profile/logo` — not built yet
+- `POST /business-profile/time-zone` — not built yet
+
+### Members
+
+- `GET /members` — not built yet
+- `PUT /members/:id` — not built yet
+- `POST /members/:id/reprice` — not built yet
+
+### Clients
+
+- The existing `/contacts` endpoints
+- `GET POST /contacts/:id/people` — not built yet
+- `PUT DELETE /client-people/:id` — not built yet
+- `POST /contacts/:id/archive` — not built yet
+- `POST /contacts/:id/restore` — not built yet
+
+### Tasks
+
+- `GET POST /tasks` — not built yet
+- `GET PUT DELETE /tasks/:id` — not built yet
+- `POST /tasks/:id/archive` — not built yet
+- `POST /tasks/:id/restore` — not built yet
+- `POST /tasks/:id/add-to-projects` — not built yet
+
+### Projects
+
+- `GET POST /projects` — not built yet
+- `GET PUT DELETE /projects/:id` — not built yet
+- `POST /projects/:id/archive` — not built yet
+- `POST /projects/:id/restore` — not built yet
+- `POST /projects/:id/duplicate` — not built yet
+- `PUT /projects/:id/tasks` — not built yet
+- `PUT /projects/:id/members` — not built yet
+- `POST /projects/:id/reprice` — not built yet
+- `GET /projects/:id/summary` — not built yet
+
+### Time entries and the timer
+
+- `GET POST /time-entries` — not built yet
+- `GET PUT DELETE /time-entries/:id` — not built yet
+- `POST /time-entries/:id/resume` — not built yet
+- `GET /time-totals` — not built yet
+- `GET /timer` — not built yet
+- `POST /timer/start` — not built yet
+- `POST /timer/stop` — not built yet
+- `POST /timer/confirm` — not built yet
+- `GET /timer-picker` — not built yet
+- `GET /time-bootstrap` — not built yet
+
+### Time settings
+
+- `GET PUT /time-settings` — not built yet
+
+### Invoices
+
+- `GET POST /invoices` — not built yet
+- `GET PUT DELETE /invoices/:id` — not built yet
+- `GET /invoice-summary` — not built yet
+- `POST /invoice-from-time` — not built yet
+- `GET /invoices/:id/pdf` — not built yet
+- `GET /invoices/:id/events` — not built yet
+- `POST /invoices/:id/mark-sent` — not built yet
+- `POST /invoices/:id/mark-draft` — not built yet
+- `POST /invoices/:id/write-off` — not built yet
+- `POST /invoices/:id/reopen` — not built yet
+- `POST /invoices/:id/duplicate` — not built yet
+- `POST /invoices/:id/rotate-link` — not built yet
+
+### Sending invoices
+
+- `GET /invoices/:id/message-draft` — not built yet
+- `POST /invoices/:id/message-preview` — not built yet
+- `POST /invoices/:id/send` — not built yet
+- `GET /invoice-emails/:id` — not built yet
+- `PUT /invoices/:id/reminders` — not built yet
+- `POST /invoices/:id/remind` — not built yet
+
+### Invoice settings
+
+Here a field that is missing from a `PUT` keeps its value.
+
+- `GET PUT /invoice-settings` — not built yet
+- `POST /invoice-email-preview` — not built yet
+
+### Customer pages (root)
+
+- `GET /public/invoices/:token` — not built yet
+- `GET /public/invoices/:token/pdf` — not built yet
+- `POST /public/invoices/:token/view` — not built yet
+- `POST /public/invoices/:token/pay` — not built yet
+- `GET /public/invoices/:token/payment-status` — not built yet
+
+### Payments
+
+- `GET POST /invoices/:id/payments` — not built yet
+- `DELETE /invoice-payments/:id` — not built yet
+- `GET PUT /payment-settings` — not built yet
+- `PUT /invoices/:id/payment-methods` — not built yet
+- `GET /payment-reviews` — not built yet
+- `POST /payment-reviews/:id/done` — not built yet
+- `GET DELETE /stripe/connection` — not built yet
+- `POST /stripe/connect` — not built yet
+- `GET /stripe/auth/callback` (root) — exists for the old Stripe connection; the new one is not built yet
+- `POST /webhooks/stripe-connect` (root) — not built yet
+
+### Reports
+
+- `GET /reports/time` — not built yet
+- `GET /reports/time-entries` — not built yet
+- `GET /reports/time-entries/pdf` — not built yet
+- `GET /reports/unbilled` — not built yet
+- `GET /reports/invoices` — not built yet
+- `GET /reports/payments` — not built yet
+- `GET /reports/receivables` — not built yet
+- `GET /reports/project-budgets` — not built yet
+- `GET /reports/work-summary` — not built yet
+
+### Getting started
+
+- `GET PUT /getting-started` — not built yet
+
+### Calls from other services (root)
+
+- `POST /cron/tick` — not built yet
+- `POST /webhooks/postmark-events` — not built yet
