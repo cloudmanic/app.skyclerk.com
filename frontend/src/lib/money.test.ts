@@ -7,7 +7,7 @@
 import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
-import { currencySymbol, decimalSeparator, DEFAULT_MONEY_FORMAT, formatCents, formatMoney, fromCents, hasCents, MINUS, MoneyFormatContext, parseAmount, roundTo, splitMoney, toCents, useCents, useMoney } from './money'
+import { currencySymbol, decimalSeparator, DEFAULT_MONEY_FORMAT, formatCents, formatMoney, formatNumber, fromCents, hasCents, MINUS, MoneyFormatContext, parseAmount, roundTo, splitMoney, toCents, useCents, useMoney } from './money'
 
 describe('formatMoney', () => {
   it('writes US dollars with cents by default', () => {
@@ -86,6 +86,22 @@ describe('currencySymbol', () => {
 
   it('returns the dollar sign for a currency that does not exist', () => {
     expect(currencySymbol({ currency: 'NOPE', locale: 'en-US' })).toBe('$')
+  })
+})
+
+describe('formatNumber', () => {
+  it('writes the decimals it is asked for, the way the locale does', () => {
+    expect(formatNumber(8, 'en-US', 2, 2)).toBe('8.00')
+    expect(formatNumber(1234.5, 'en-US', 0, 2)).toBe('1,234.5')
+    expect(formatNumber(1234.5, 'de-DE', 2, 2)).toBe('1.234,50')
+  })
+
+  it('uses the digits that a number field can read', () => {
+    expect(formatNumber(12, 'ar-EG', 0, 0)).toBe('12')
+  })
+
+  it('falls back to American numbers for a locale this browser does not know', () => {
+    expect(formatNumber(1234.5, 'not a locale', 2, 2)).toBe('1,234.50')
   })
 })
 

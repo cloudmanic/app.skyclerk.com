@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 import type { NameAmount } from '../../api/types'
 import { RowGroup } from '../../design/groups'
 import { MoneyText, type MoneyFlow } from '../../design/marks'
-import './print.css'
+import '../../design/print.css'
 import { rangeText, type DayRange } from './ranges'
 import { lineName, type Statement } from './statement'
 

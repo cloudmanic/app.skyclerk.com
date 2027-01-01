@@ -27,11 +27,12 @@ describe('PenWord, LabelChip and Tag', () => {
   })
 
   it('writes each tone in its own ink', () => {
-    const inks = (['red', 'green', 'blue'] as const).map((tone) => {
+    const inks = (['red', 'green', 'blue', 'quiet'] as const).map((tone) => {
       const { container } = render(<PenWord tone={tone}>Pending</PenWord>)
       return (container.firstElementChild as HTMLElement).className
     })
-    expect(new Set(inks).size).toBe(3)
+    expect(new Set(inks).size).toBe(4)
+    expect(inks[3]).toContain('text-ink2')
   })
 
   it('lands instead of leaning when its status just changed', () => {

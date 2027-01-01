@@ -18,6 +18,7 @@ import { EmptyState } from '../../design/states'
 import { DataTable, type Column, type TableSort } from '../../design/table'
 import { cx } from '../../lib/cx'
 import { MoneyFormatContext, useCents, type MoneyFormat } from '../../lib/money'
+import { TimeParts } from './TimeParts'
 
 /** A made-up project to fill the table with. */
 interface Project {
@@ -56,14 +57,15 @@ const DOLLARS: MoneyFormat = { currency: 'USD', locale: 'en-US' }
 const EUROS: MoneyFormat = { currency: 'EUR', locale: 'de-DE' }
 
 /**
- * The parts for forms and tables in their states, all working. Only the sandbox of a pull request has this page,
+ * The parts of the design system in their states, all working. Only the sandbox of a pull request has this page,
  * so that a change to a part can be looked at before any screen uses it.
  */
 export function PartsScreen() {
   const [currency, setCurrency] = useState('USD')
   return (
     <MoneyFormatContext.Provider value={currency === 'EUR' ? EUROS : DOLLARS}>
-      <Screen title="Forms and tables" width="wide" hero={<HeroMenu />}>
+      <Screen title="Parts" width="wide" hero={<HeroMenu />}>
+        <h2 className="t-title-sm text-ink">Forms and tables</h2>
         <WordTabs
           label="Currency"
           value={currency}
@@ -92,6 +94,7 @@ export function PartsScreen() {
             <Choices />
           </div>
         </div>
+        <TimeParts />
       </Screen>
     </MoneyFormatContext.Provider>
   )
