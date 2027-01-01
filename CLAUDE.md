@@ -74,6 +74,7 @@ npm run lint       # oxlint
 - Backend: Standard Go testing with `nbio/st` for assertions
 - Test database created/destroyed per test run
 - Mock external services with `gock`
+- Every Stripe call goes through `stripe.Client()` in `backend/library/stripe/client.go`; tests point it at the fake Stripe server in `backend/library/fakestripe` with `stripe.UseServer`
 - Tests should never rely on a .env file Nor should it read a .env file
 
 ### Frontend Structure
