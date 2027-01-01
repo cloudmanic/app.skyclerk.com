@@ -32,6 +32,7 @@ describe('PenWord, LabelChip and Tag', () => {
       return (container.firstElementChild as HTMLElement).className
     })
     expect(new Set(inks).size).toBe(4)
+    expect(inks[3]).toContain('text-ink2')
   })
 
   it('lands instead of leaning when its status just changed', () => {

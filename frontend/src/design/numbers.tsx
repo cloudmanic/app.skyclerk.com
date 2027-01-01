@@ -91,30 +91,25 @@ interface TypedTextOptions {
 
 /**
  * Keeps what was typed as text and reports the number it stands for, so that a half-typed "12." is never rewritten
- * under the cursor. Every field that turns text into a number is built on it.
+ * under the cursor. At all other times the text is the value, in the format of the business. Every field that turns
+ * text into a number is built on it.
  */
 export function useTypedText({ value, onChange, onProblem, read, write }: TypedTextOptions) {
   const written = value === null ? '' : write(value)
-  const [text, setText] = useState(written)
+  const [typed, setTyped] = useState<string | null>(null)
   const [found, setFound] = useState<string | null>(null)
   const [seen, setSeen] = useState(value)
   const [reported, setReported] = useState(value)
-  const [lastWritten, setLastWritten] = useState(written)
+  const text = typed ?? written
 
   // A value that comes back after typing is the one just reported, and the typed text stays. Any other value is new.
   if (!Object.is(value, seen)) {
     setSeen(value)
     if (value !== reported) {
       setReported(value)
-      setText(written)
+      setTyped(null)
       setFound(null)
     }
-  }
-
-  // The format of the business can arrive after the field is drawn. Text that the field wrote itself follows it.
-  if (written !== lastWritten) {
-    setLastWritten(written)
-    if (text === lastWritten) setText(written)
   }
 
   const tell = useEffectEvent((next: string | null) => onProblem?.(next))
@@ -132,16 +127,21 @@ export function useTypedText({ value, onChange, onProblem, read, write }: TypedT
     /** Keeps the text and reports its number. A problem goes as soon as it is solved, but a new one waits until the field is left. */
     type(next: string) {
       const reading = read(next)
-      setText(next)
+      setTyped(next)
       setReported(reading.value)
       if (!reading.problem) setFound(null)
       onChange(reading.value)
     },
     /** Tidies text that can be read, and says what is wrong with text that cannot. */
     leave() {
-      const reading = read(text)
-      setFound(reading.problem)
-      if (!reading.problem) setText(reading.value === null ? '' : write(reading.value))
+      const { problem } = read(text)
+      setFound(problem)
+      if (!problem) setTyped(null)
+    },
+    /** Drops what was typed. A screen cannot do this for text that could not be read: its value is null already, and setting null again changes nothing. */
+    drop() {
+      setTyped(null)
+      setFound(null)
     },
     /** Says what is wrong without leaving. Enter can send a form while the field has the keyboard, and the screen must know of a problem before it does. */
     check() {

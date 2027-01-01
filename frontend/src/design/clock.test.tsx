@@ -135,6 +135,15 @@ describe('TimerClock', () => {
     expect(shown()).toBe('0:01:01')
   })
 
+  it('ticks once a second without the server\'s time, when the offset is no number', () => {
+    clock({ seconds: 60, startedAt: ago(0), offsetMs: Number.NaN })
+    expect(shown()).toBe('0:01:00')
+    pass(999)
+    expect(shown()).toBe('0:01:00')
+    pass(1)
+    expect(shown()).toBe('0:01:01')
+  })
+
   it('sets no timer when it is stopped, and leaves none behind', () => {
     const { rerender, unmount } = clock({ seconds: 5047 })
     expect(shown()).toBe('1:24:07')

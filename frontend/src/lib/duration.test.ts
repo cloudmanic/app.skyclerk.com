@@ -41,6 +41,10 @@ describe('parseDuration', () => {
     expect(parseDuration('\ufeff1:30')).toBeNull()
   })
 
+  it('reads the capital letters of a Turkish keyboard, as the server does', () => {
+    expect(parseDuration('90M\u0130N')).toBe(5400)
+  })
+
   it('takes 1,000 hours and not a second more', () => {
     expect(parseDuration('1000')).toBe(MAX_SECONDS)
     expect(parseDuration('1000.0003')).toBeNull()

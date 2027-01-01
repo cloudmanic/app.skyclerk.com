@@ -36,7 +36,8 @@ function total(hours: string, decimals: string, minutes: string): number {
  * is too long from text that cannot be read, and `parseDuration` for everything else.
  */
 export function readDuration(text: string): number | null {
-  const typed = text.replace(EDGES, '').toLowerCase()
+  // The capital I of a Turkish keyboard becomes two characters here, but a plain "i" on the server.
+  const typed = text.replace(EDGES, '').replaceAll('\u0130', 'i').toLowerCase()
   const clock = CLOCK.exec(typed)
   if (clock && clock[2] < '60') return total(clock[1], '', clock[2])
   const hours = HOURS.exec(typed)

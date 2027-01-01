@@ -47,6 +47,12 @@ describe('BudgetBar', () => {
     expect(screen.getByText('10:00 over')).toHaveClass('text-out')
   })
 
+  it('puts the numbers beside the bar only when its own column has room for both', () => {
+    draw({ spent: 450 })
+    expect(screen.getByRole('meter')).toHaveClass('flex-wrap', 'md:@min-[300px]:flex-nowrap')
+    expect(screen.getByRole('meter').parentElement).toHaveClass('@container')
+  })
+
   it('draws only the thin line when nothing is used', () => {
     expect(draw({ spent: 0 })).toEqual({ swipes: [], line: null })
     expect(screen.getByText('0%')).toHaveClass('text-ink')

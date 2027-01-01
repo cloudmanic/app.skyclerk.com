@@ -47,6 +47,8 @@ const SIZES = { row: 't-money-big', figure: 't-figure text-[56px]' }
  */
 export function TimerClock({ seconds, startedAt, offsetMs = 0, size = 'row' }: TimerClockProps) {
   const start = parseMoment(startedAt)?.getTime() ?? null
+  // A timer set to NaN goes off at once, again and again.
+  const offset = Number.isFinite(offsetMs) ? offsetMs : 0
 
   const subscribe = useCallback(
     (redraw: () => void) => {
@@ -63,7 +65,7 @@ export function TimerClock({ seconds, startedAt, offsetMs = 0, size = 'row' }: T
       function plan() {
         clearTimeout(timer)
         if (document.hidden || start === null) return
-        const passed = (Date.now() + offsetMs - start) % 1000
+        const passed = (Date.now() + offset - start) % 1000
         timer = setTimeout(tick, passed < 0 ? -passed : 1000 - passed)
       }
 
@@ -74,10 +76,10 @@ export function TimerClock({ seconds, startedAt, offsetMs = 0, size = 'row' }: T
         document.removeEventListener('visibilitychange', tick)
       }
     },
-    [start, offsetMs],
+    [start, offset],
   )
 
-  const shown = useSyncExternalStore(subscribe, () => liveSeconds(seconds, startedAt, Date.now() + offsetMs))
+  const shown = useSyncExternalStore(subscribe, () => liveSeconds(seconds, startedAt, Date.now() + offset))
   const text = formatTicking(shown)
   return (
     // The face has no digits of one width, so each digit gets a cell, and the cells are hidden from screen readers, which would read them one by one.

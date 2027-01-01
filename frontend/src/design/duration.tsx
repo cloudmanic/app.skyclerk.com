@@ -31,6 +31,7 @@ export interface DurationFieldProps {
   /**
    * Leaves out the label's row, for a cell of a grid. The label then names the field for screen readers only. What is
    * wrong is told to `onProblem` and to screen readers, and the cell turns red: the words need more room than it has.
+   * Escape drops what was typed, and the grid can then put back the time it saved.
    */
   bare?: boolean
 }
@@ -53,14 +54,14 @@ export function DurationField({ label = 'Time', value, onChange, onProblem, form
     return { value: seconds, problem: null }
   }
 
-  const { text, found, type, leave, check } = useTypedText({ value, onChange, onProblem, read, write: (seconds) => formatDuration(seconds, format) })
+  const { text, found, type, leave, drop, check } = useTypedText({ value, onChange, onProblem, read, write: (seconds) => formatDuration(seconds, format) })
   const shown = problem || found
   const note = shown || hint
   const seconds = hasFocus ? read(text).value : null
   const reading = seconds === null ? '' : formatDuration(seconds, format)
-  // The region is always there, because a screen reader only speaks what changes in a region it already knows.
+  // The region is always there, because a screen reader only speaks what changes in a region it already knows. Under a cell it is small, to fit above the rule of a 66px row.
   const preview = (
-    <span aria-live="polite" className={cx('whitespace-nowrap text-ink2', bare ? 't-meta pointer-events-none absolute inset-x-0 top-full z-10 mt-1.5 text-center' : 't-body shrink-0')}>
+    <span aria-live="polite" className={cx('whitespace-nowrap text-ink2', bare ? 't-meta pointer-events-none absolute inset-x-0 top-full z-10 text-center text-[11px] leading-none' : 't-body shrink-0')}>
       {reading && reading !== text.trim() && `= ${reading}`}
     </span>
   )
@@ -88,8 +89,10 @@ export function DurationField({ label = 'Time', value, onChange, onProblem, form
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') check()
+        if (event.key === 'Escape' && bare) drop()
       }}
-      className={bare ? cx('t-money min-h-11 w-full min-w-0 bg-transparent text-center caret-pen', shown ? 'text-out outline-2 outline-out' : 'text-ink') : cx(INPUT_CLASS, 'flex-1')}
+      // The outline lies inside the cell, where it leaves room for the preview. It is red only without focus, so that a wrong cell still shows where the keyboard is.
+      className={bare ? cx('t-money min-h-11 w-full min-w-0 bg-transparent text-center caret-pen -outline-offset-2', shown ? 'text-out not-focus-visible:outline-2 not-focus-visible:outline-out' : 'text-ink') : cx(INPUT_CLASS, 'flex-1')}
     />
   )
 

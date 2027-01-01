@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -166,19 +166,31 @@ describe('DurationField', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('follows the time format of the business when it arrives late, but never rewrites what was typed', async () => {
-    const { unmount } = render(<Held start={5400} />)
+  it('follows the time format of the business when it arrives late', async () => {
+    render(<Held start={5400} />)
     await userEvent.click(screen.getByRole('button', { name: 'Use decimals' }))
     expect(box()).toHaveValue('1.50')
-    unmount()
+  })
+
+  it.each(['lunch', '1:30'])('does not rewrite a typed "%s" when the format changes under it', async (typed) => {
     render(<Held />)
-    await userEvent.type(box(), 'lunch')
-    await userEvent.click(screen.getByRole('button', { name: 'Use decimals' }))
-    expect(box()).toHaveValue('lunch')
+    await userEvent.type(box(), typed)
+    // This press does not take the keyboard from the field, as a late reply of the server would not.
+    fireEvent.click(screen.getByRole('button', { name: 'Use decimals' }))
+    expect(box()).toHaveValue(typed)
+  })
+
+  it('shows the value again after it is left, when the screen did not take the change', async () => {
+    render(<DurationField value={5400} onChange={() => {}} format="hhmm" />)
+    await userEvent.clear(box())
+    await userEvent.type(box(), '9')
+    expect(box()).toHaveValue('9')
+    await userEvent.tab()
+    expect(box()).toHaveValue('1:30')
   })
 
   it('sends its form on Enter, and tells of a problem first', async () => {
-    const calls: string[] = []
+    const calls: (string | null)[] = []
     render(
       <form
         onSubmit={(event) => {
@@ -186,11 +198,11 @@ describe('DurationField', () => {
           calls.push('submit')
         }}
       >
-        <DurationField value={null} onChange={() => {}} format="hhmm" />
+        <DurationField value={null} onChange={() => {}} onProblem={(problem) => calls.push(problem)} format="hhmm" />
       </form>,
     )
     await userEvent.type(box(), 'lunch{Enter}')
-    expect(calls).toEqual(['submit'])
+    expect(calls).toEqual([UNREADABLE, 'submit'])
     expect(screen.getByRole('alert')).toHaveTextContent(UNREADABLE)
   })
 
@@ -208,6 +220,12 @@ describe('DurationField', () => {
     rerender(<DurationField value={null} onChange={() => {}} format="hhmm" hint="Blank starts a timer." problem="Type how long." />)
     expect(screen.getByRole('alert')).toHaveTextContent('Type how long.')
     expect(screen.queryByText('Blank starts a timer.')).toBeNull()
+  })
+
+  it('keeps its text on Escape, which closes the sheet it is in', async () => {
+    render(<Held />)
+    await userEvent.type(box(), 'lunch{Escape}')
+    expect(box()).toHaveValue('lunch')
   })
 
   it('can be switched off', () => {
@@ -243,6 +261,44 @@ describe('DurationField without its row', () => {
     )
     await userEvent.type(box(), '{Enter}{ArrowDown}{ArrowLeft}')
     expect(keys).toEqual(['Enter', 'ArrowDown', 'ArrowLeft'])
+  })
+
+  it.each([
+    [null, 'lunch', ''],
+    [null, '2', ''],
+    [5400, 'lunch', '1:30'],
+    [5400, '25', '1:30'],
+    [5400, '9', '1:30'],
+  ])('with %s saved lets the grid put that back on Escape after "%s"', async (saved, typed, shown) => {
+    const onProblem = vi.fn()
+
+    /** A grid of one cell that puts back the saved time on Escape. */
+    function Grid() {
+      const [value, setValue] = useState(saved)
+      return (
+        <div
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setValue(saved)
+          }}
+        >
+          <DurationField bare value={value} onChange={setValue} onProblem={onProblem} format="hhmm" />
+        </div>
+      )
+    }
+
+    render(<Grid />)
+    await userEvent.clear(box())
+    await userEvent.type(box(), `${typed}{Enter}{Escape}`)
+    expect(box()).toHaveValue(shown)
+    expect(box()).toHaveFocus()
+    expect(box()).toBeValid()
+    expect(onProblem.mock.lastCall?.[0] ?? null).toBeNull()
+  })
+
+  it('is outlined in red only without the keyboard, so that the focus ring can be seen', () => {
+    render(<DurationField bare value={null} onChange={() => {}} format="hhmm" problem="Type how long." />)
+    expect(box()).toHaveClass('not-focus-visible:outline-out')
+    expect(box()).not.toHaveClass('outline-out')
   })
 
   it('still shows how the text was read', async () => {

@@ -125,6 +125,12 @@ describe('WeekStrip', () => {
     for (const other of screen.getAllByRole('button').filter((button) => button !== day)) expect(other.querySelector('svg')).toBeNull()
   })
 
+  it('has names of one letter for a phone and short ones for more room', () => {
+    strip()
+    expect(screen.getByText('W')).toHaveClass('md:hidden')
+    expect(screen.getByText('Wed')).toHaveClass('max-md:hidden')
+  })
+
   it('adds up the week from its seconds', () => {
     strip()
     expect(screen.getByText('Week').parentElement).toHaveTextContent('Week 26:45')

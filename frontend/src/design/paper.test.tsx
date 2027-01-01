@@ -52,6 +52,11 @@ describe('Paper', () => {
     render(<Paper label="Invoice">Hello</Paper>)
     expect(screen.getByRole('article')).toHaveClass('scheme-light', 'surface-paper', '!bg-sheet')
   })
+
+  it('has no edge, no ground and no space around it on real paper', () => {
+    render(<Paper label="Invoice">Hello</Paper>)
+    expect(screen.getByRole('article')).toHaveClass('print:max-w-none', 'print:border-0', 'print:!bg-transparent', 'print:p-0')
+  })
 })
 
 describe('PrintedPaper', () => {
@@ -127,6 +132,16 @@ describe('LineTable', () => {
     draw(<LineTable lines={[]} totals={[]} />)
     expect(within(screen.getByRole('table')).getByText('Nothing on this yet.')).toHaveAttribute('colspan', '4')
     expect(screen.queryByRole('term')).toBeNull()
+  })
+
+  it('keeps the sums in a narrow column at the right', () => {
+    draw(<LineTable lines={LINES} totals={TOTALS} />)
+    expect(screen.getAllByRole('term')[0].closest('dl')).toHaveClass('ml-auto', 'max-w-[320px]')
+  })
+
+  it('repeats the titles on every printed page, which needs titles that do not break', () => {
+    draw(<LineTable lines={LINES} totals={TOTALS} />)
+    expect(screen.getAllByRole('rowgroup')[0]).toHaveClass('break-inside-avoid')
   })
 
   it('does not break a line over two printed pages', () => {
