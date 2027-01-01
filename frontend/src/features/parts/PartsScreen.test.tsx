@@ -38,6 +38,7 @@ describe('PartsScreen', () => {
     expect(screen.getByTestId('reported')).toHaveTextContent('$1.01')
     await user.click(screen.getByRole('tab', { name: 'Euros' }))
     expect(screen.getByLabelText('Rate')).toHaveValue('95,00')
+    expect(screen.getByTestId('reported')).toHaveTextContent('95,00 €')
   })
 
   it('opens a sheet with a list in it', async () => {

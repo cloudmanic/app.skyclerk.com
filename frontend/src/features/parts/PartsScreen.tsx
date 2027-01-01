@@ -17,7 +17,7 @@ import { SelectField } from '../../design/select'
 import { EmptyState } from '../../design/states'
 import { DataTable, type Column, type TableSort } from '../../design/table'
 import { cx } from '../../lib/cx'
-import { formatCents, MoneyFormatContext, useCents, type MoneyFormat } from '../../lib/money'
+import { MoneyFormatContext, useCents, type MoneyFormat } from '../../lib/money'
 
 /** A made-up project to fill the table with. */
 interface Project {
@@ -226,6 +226,7 @@ function Selects() {
  * The number fields, with what each one last reported under them.
  */
 function Numbers() {
+  const cents = useCents()
   const [rate, setRate] = useState<number | null>(9500)
   const [tax, setTax] = useState<number | null>(8.25)
   const [hours, setHours] = useState<number | null>(10)
@@ -243,7 +244,7 @@ function Numbers() {
       </Part>
       <p className="t-meta mt-2.5 text-ink2 break-all" data-testid="reported">
         {JSON.stringify({ rate, tax, hours, day, credit })}
-        {rate !== null && ` · ${formatCents(rate)}`}
+        {rate !== null && ` · ${cents(rate)}`}
       </p>
     </div>
   )
