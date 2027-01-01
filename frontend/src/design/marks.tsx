@@ -9,10 +9,10 @@ import { cx } from '../lib/cx'
 import { formatMoney, MoneyFormatContext, splitMoney, type MoneySign } from '../lib/money'
 import { Swipe } from './pen'
 
-/** The ink of a word written in pen. */
-export type PenTone = 'red' | 'green' | 'blue'
+/** The ink of a word written in pen. `quiet` is for a state that asks nothing of anybody, such as a draft. */
+export type PenTone = 'red' | 'green' | 'blue' | 'quiet'
 
-const TONES: Record<PenTone, string> = { red: 'text-out', green: 'text-in', blue: 'text-pen' }
+const TONES: Record<PenTone, string> = { red: 'text-out', green: 'text-in', blue: 'text-pen', quiet: 'text-ink2' }
 
 interface PenWordProps {
   children: ReactNode
@@ -211,7 +211,7 @@ export function Figure({ text, size = 82, marked = true, flow, className }: Figu
  * Draws characters side by side with every digit in a cell of the same width, because the face has no even-width digits
  * and a figure that changes would otherwise jump.
  */
-function FigureCells({ text }: { text: string }) {
+export function FigureCells({ text }: { text: string }) {
   return (
     <span aria-hidden="true" className="inline-flex">
       {[...text].map((character, index) => (

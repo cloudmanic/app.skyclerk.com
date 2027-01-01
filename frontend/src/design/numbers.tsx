@@ -6,7 +6,7 @@
 
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { cx } from '../lib/cx'
-import { currencySymbol, DEFAULT_MONEY_FORMAT, fromCents, hasCents, MoneyFormatContext, parseAmount, roundTo, toCents, type MoneyFormat } from '../lib/money'
+import { currencySymbol, DEFAULT_MONEY_FORMAT, formatNumber, fromCents, hasCents, MoneyFormatContext, parseAmount, roundTo, toCents, type MoneyFormat } from '../lib/money'
 import { FieldRow, INPUT_CLASS, type LabelWidth } from './fields'
 
 interface NumberRowProps {
@@ -54,12 +54,13 @@ export interface NumberFieldProps extends NumberRowProps {
 const BELOW_ZERO = 'This cannot be less than zero.'
 
 /** What a typed text stands for. A text with a problem has no value. */
-interface Reading {
+export interface Reading {
   value: number | null
   problem: string | null
 }
 
-const BLANK: Reading = { value: null, problem: null }
+/** What blank text stands for. */
+export const BLANK: Reading = { value: null, problem: null }
 
 /**
  * Reads typed or pasted text as a number, by the rules of `parseAmount`. Currency signs, percent signs, spaces and
@@ -80,52 +81,40 @@ function readNumber(text: string, format: MoneyFormat): number | null {
   return found[1] && found[1] !== '+' ? -size : size
 }
 
-/**
- * Writes a number the way a person in this locale types it, without a currency sign.
- */
-function writeNumber(value: number, locale: string, least: number, most: number): string {
-  // The field must be able to read what it writes, and it reads only these digits.
-  const options: Intl.NumberFormatOptions = { minimumFractionDigits: least, maximumFractionDigits: most, numberingSystem: 'latn' }
-  try {
-    return new Intl.NumberFormat(locale, options).format(value)
-  } catch {
-    // A business can have a locale that this browser does not know.
-    return new Intl.NumberFormat(DEFAULT_MONEY_FORMAT.locale, options).format(value)
-  }
-}
-
-interface TypedRowProps extends NumberRowProps {
+interface TypedTextOptions {
   value: number | null
   onChange: (value: number | null) => void
   onProblem?: (problem: string | null) => void
-  /** Drawn in front of the digits. */
-  symbol?: string
-  /** True when no decimals can be typed, which gives a phone the plain number keys. */
-  isWhole?: boolean
   read: (text: string) => Reading
   write: (value: number) => string
 }
 
 /**
- * The row that the three number fields share. It keeps what was typed as text and reports the number it stands
- * for, so that a half-typed "12." is never rewritten under the cursor.
+ * Keeps what was typed as text and reports the number it stands for, so that a half-typed "12." is never rewritten
+ * under the cursor. Every field that turns text into a number is built on it.
  */
-function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWidth, value, onChange, onProblem, symbol, isWhole, read, write }: TypedRowProps) {
-  const id = useId()
-  const input = useRef<HTMLInputElement>(null)
-  const [text, setText] = useState(() => (value === null ? '' : write(value)))
+export function useTypedText({ value, onChange, onProblem, read, write }: TypedTextOptions) {
+  const written = value === null ? '' : write(value)
+  const [text, setText] = useState(written)
   const [found, setFound] = useState<string | null>(null)
   const [seen, setSeen] = useState(value)
   const [reported, setReported] = useState(value)
+  const [lastWritten, setLastWritten] = useState(written)
 
   // A value that comes back after typing is the one just reported, and the typed text stays. Any other value is new.
   if (!Object.is(value, seen)) {
     setSeen(value)
     if (value !== reported) {
       setReported(value)
-      setText(value === null ? '' : write(value))
+      setText(written)
       setFound(null)
     }
+  }
+
+  // The format of the business can arrive after the field is drawn. Text that the field wrote itself follows it.
+  if (written !== lastWritten) {
+    setLastWritten(written)
+    if (text === lastWritten) setText(written)
   }
 
   const tell = useEffectEvent((next: string | null) => onProblem?.(next))
@@ -136,22 +125,45 @@ function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWi
     tell(found)
   }, [found])
 
-  /** Keeps the text and reports its number. A problem goes as soon as it is solved, but a new one waits until the field is left. */
-  function type(next: string) {
-    const reading = read(next)
-    setText(next)
-    setReported(reading.value)
-    if (!reading.problem) setFound(null)
-    onChange(reading.value)
+  return {
+    text,
+    /** What is wrong with the text, once the field was left. */
+    found,
+    /** Keeps the text and reports its number. A problem goes as soon as it is solved, but a new one waits until the field is left. */
+    type(next: string) {
+      const reading = read(next)
+      setText(next)
+      setReported(reading.value)
+      if (!reading.problem) setFound(null)
+      onChange(reading.value)
+    },
+    /** Tidies text that can be read, and says what is wrong with text that cannot. */
+    leave() {
+      const reading = read(text)
+      setFound(reading.problem)
+      if (!reading.problem) setText(reading.value === null ? '' : write(reading.value))
+    },
+    /** Says what is wrong without leaving. Enter can send a form while the field has the keyboard, and the screen must know of a problem before it does. */
+    check() {
+      setFound(read(text).problem)
+    },
   }
+}
 
-  /** Tidies text that can be read, and says what is wrong with text that cannot. */
-  function leave() {
-    const reading = read(text)
-    setFound(reading.problem)
-    if (!reading.problem) setText(reading.value === null ? '' : write(reading.value))
-  }
+interface TypedRowProps extends NumberRowProps, TypedTextOptions {
+  /** Drawn in front of the digits. */
+  symbol?: string
+  /** True when no decimals can be typed, which gives a phone the plain number keys. */
+  isWhole?: boolean
+}
 
+/**
+ * The row that the three number fields share.
+ */
+function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWidth, value, onChange, onProblem, symbol, isWhole, read, write }: TypedRowProps) {
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const { text, found, type, leave, check } = useTypedText({ value, onChange, onProblem, read, write })
   const shown = problem || found
   const described = [suffix && `${id}suffix`, (shown || hint) && `${id}note`].filter(Boolean).join(' ')
   return (
@@ -175,8 +187,7 @@ function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWi
           onChange={(event) => type(event.target.value)}
           onBlur={leave}
           onKeyDown={(event) => {
-            // Enter can send a form while the field still has the keyboard, and the screen must know of a problem before it does.
-            if (event.key === 'Enter') setFound(read(text).problem)
+            if (event.key === 'Enter') check()
           }}
           aria-invalid={shown ? true : undefined}
           aria-describedby={described || undefined}
@@ -202,7 +213,7 @@ export function MoneyField({ allowsNegative = false, ...row }: MoneyFieldProps) 
   /** Writes cents with two decimals. A currency without cents gets none, unless that would hide some. */
   function write(cents: number): string {
     const decimals = hasCents(format) || cents % 100 !== 0 ? 2 : 0
-    return writeNumber(fromCents(cents), format.locale, decimals, decimals)
+    return formatNumber(fromCents(cents), format.locale, decimals, decimals)
   }
 
   /** Reads an amount. Beyond the safe whole numbers the cents would no longer be exact. */
@@ -210,7 +221,7 @@ export function MoneyField({ allowsNegative = false, ...row }: MoneyFieldProps) 
     const amount = readNumber(text, format)
     if (amount === null) return BLANK
     const cents = toCents(amount)
-    if (!Number.isSafeInteger(cents)) return { value: null, problem: `Type an amount, such as ${writeNumber(1200, format.locale, 0, 0)}.` }
+    if (!Number.isSafeInteger(cents)) return { value: null, problem: `Type an amount, such as ${formatNumber(1200, format.locale, 0, 0)}.` }
     if (!allowsNegative && (amount < 0 || Object.is(amount, -0))) return { value: null, problem: BELOW_ZERO }
     return { value: cents, problem: null }
   }
@@ -226,7 +237,7 @@ export function PercentField({ decimals = 2, max = 100, suffix = '%', ...row }: 
 
   /** Writes a percentage without zeros it does not need. */
   function write(percent: number): string {
-    return writeNumber(percent, format.locale, 0, decimals)
+    return formatNumber(percent, format.locale, 0, decimals)
   }
 
   /** Reads a percentage. Every problem has the same answer, so there is one message. */
@@ -249,7 +260,7 @@ export function NumberField({ decimals = 0, min, max, ...row }: NumberFieldProps
 
   /** Writes a number without zeros it does not need. */
   function write(value: number): string {
-    return writeNumber(value, format.locale, 0, decimals)
+    return formatNumber(value, format.locale, 0, decimals)
   }
 
   /** Says which numbers the field takes. */

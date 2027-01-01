@@ -86,6 +86,21 @@ export function hasCents(format: MoneyFormat = DEFAULT_MONEY_FORMAT): boolean {
   return (formatter(format, true).resolvedOptions().maximumFractionDigits ?? 2) > 0
 }
 
+/**
+ * Writes a number that is not money, such as a quantity, the way a person in this locale types it. Give the least and
+ * the most decimals it may have.
+ */
+export function formatNumber(value: number, locale: string, least: number, most: number): string {
+  // A number field must be able to read what it writes, and it reads only these digits.
+  const options: Intl.NumberFormatOptions = { minimumFractionDigits: least, maximumFractionDigits: most, numberingSystem: 'latn' }
+  try {
+    return new Intl.NumberFormat(locale, options).format(value)
+  } catch {
+    // A business can have a locale that this browser does not know.
+    return new Intl.NumberFormat(DEFAULT_MONEY_FORMAT.locale, options).format(value)
+  }
+}
+
 /** The parts of a written amount, so the cents can be drawn raised beside the whole units. */
 export interface MoneyParts {
   whole: string
