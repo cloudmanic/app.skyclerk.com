@@ -68,6 +68,7 @@ type Document struct {
 	onPage func()
 	style  string  // the style that Text was given last, because fpdf does not tell it
 	top    float64 // where the content of this page starts
+	file   []byte  // the finished file, because fpdf writes it only once
 }
 
 //
@@ -214,13 +215,19 @@ func (d *Document) ShrinkToFit(s string, width float64) {
 // Bytes finishes the document and returns the file.
 //
 func (d *Document) Bytes() ([]byte, error) {
+	if d.file != nil {
+		return d.file, nil
+	}
+
 	var buf bytes.Buffer
 
 	if err := d.Output(&buf); err != nil {
 		return nil, err
 	}
 
-	return buf.Bytes(), nil
+	d.file = buf.Bytes()
+
+	return d.file, nil
 }
 
 //
