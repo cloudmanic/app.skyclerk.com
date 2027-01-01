@@ -73,6 +73,17 @@ type Datastore interface {
 	ValidateContactNameOrFirstLast(contact Contact, accountId uint, objId uint, action string) error
 	GenerateAvatarsForAllMissingWoker(jobs <-chan generateAvatarsWorkerJob, results chan<- int)
 
+	// Task
+	LoadDefaultTasks(accountId uint) error
+	GetTaskByAccountAndId(accountId uint, id uint) (Task, error)
+	GetDefaultTasks(accountId uint) ([]Task, error)
+	GetTaskUse(accountId uint, id uint) (TaskUse, error)
+	CreateTask(task *Task) (bool, error)
+	UpdateTask(task *Task) error
+	ArchiveTask(accountId uint, id uint) error
+	RestoreTask(accountId uint, id uint) error
+	DeleteTaskByAccountAndId(accountId uint, id uint) error
+
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
 	DeleteLabelByAccountAndId(accountId uint, labelId uint) error

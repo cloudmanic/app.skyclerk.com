@@ -199,6 +199,24 @@ func GetRandomCategory(accountId int64) models.Category {
 }
 
 //
+// GetRandomTask returns a random task. Its name has random letters, because a business has each name only once.
+//
+func GetRandomTask(accountId int64) models.Task {
+	rates := []int64{0, 6500, 9000, 11000, 15000}
+	name := []string{"Copywriting", "Photography", "Research", "Support", "Training"}
+
+	task := models.Task{
+		AccountId:         uint(accountId),
+		Name:              name[rand.Intn(len(name))] + " " + helpers.RandStr(8),
+		BillableByDefault: rand.Intn(2) == 1,
+		DefaultRateCents:  rates[rand.Intn(len(rates))],
+		IsDefault:         rand.Intn(2) == 1,
+	}
+
+	return task
+}
+
+//
 // GetRandomLabel returns a random label.
 //
 func GetRandomLabel(accountId int64) models.Label {

@@ -118,6 +118,7 @@ func truncateAllTables(db *gorm.DB) {
 	db.Exec("DELETE FROM Files;")
 	db.Exec("DELETE FROM Contacts;")
 	db.Exec("DELETE FROM Categories;")
+	db.Exec("DELETE FROM tasks;")
 	db.Exec("DELETE FROM activities;")
 	db.Exec("DELETE FROM acct_to_users;")
 	db.Exec("DELETE FROM account_members;")
