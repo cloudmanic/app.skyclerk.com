@@ -162,3 +162,48 @@ func TestStripeAuthCallback02(t *testing.T) {
 }
 
 /* End File */
+
+//
+// TestStripeAuthCallback03 - when Stripe cannot be reached there is still an answer, and the link can be used again.
+//
+func TestStripeAuthCallback03(t *testing.T) {
+	db, fake, comeBack := stripeCallback(t)
+	fake.AddCode("ac_1", "acct_1")
+	fake.DropNext()
+
+	w := comeBack("ac_1")
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contract help@skyclerk.com"}`)
+
+	_, err := db.GetConnectedAccountsByAccountIDAndConnection(33, "Stripe")
+	st.Expect(t, err.Error(), "Record not found")
+
+	st.Expect(t, comeBack("ac_1").Code, 307)
+}
+
+//
+// TestStripeNotConfigured02 - without a key nothing can be connected, and the answer says so.
+//
+func TestStripeNotConfigured02(t *testing.T) {
+	db, fake, comeBack := stripeCallback(t)
+	t.Setenv("STRIPE_SECRET_KEY", "")
+
+	w := comeBack("ac_1")
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"No stripe key"}`)
+	st.Expect(t, len(fake.Requests), 0)
+
+	c := &Controller{}
+	c.SetDB(db)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("accountId", 33) })
+	r.GET("/stripe/authorize", c.StripeAuthorizeURL)
+
+	req, _ := http.NewRequest("GET", "/stripe/authorize", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	st.Expect(t, w.Code, 401)
+	st.Expect(t, w.Body.String(), `{"errors":{"system":"No Stripe key setup."}}`)
+}

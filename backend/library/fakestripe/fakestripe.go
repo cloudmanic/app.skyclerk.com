@@ -26,9 +26,6 @@ import (
 	"time"
 )
 
-// legacyVersion is the API version whose replies still carry the older fields.
-const legacyVersion = "2020-03-02"
-
 // Server is one fake Stripe. The account "" is the platform itself. Every other account is a
 // connected one, reached with the Stripe-Account header.
 type Server struct {
@@ -165,7 +162,6 @@ type call struct {
 	id      string
 	source  string
 	account *account
-	legacy  bool
 }
 
 // testCards are the card tokens that Stripe offers for tests.
@@ -215,6 +211,10 @@ func New(t testing.TB) *Server {
 	})
 
 	server := httptest.NewServer(http.HandlerFunc(s.serve))
+
+	// Go quietly repeats a request when a connection that it used before breaks off, which would undo
+	// DropNext. So every request gets a connection of its own.
+	server.Config.SetKeepAlivesEnabled(false)
 	t.Cleanup(server.Close)
 	s.URL = server.URL
 
@@ -304,7 +304,8 @@ func (s *Server) ChangeSubscription(accountID string, id string, change func(*Su
 	change(sub)
 }
 
-// Sent returns the requests with this method and path, in the order they arrived.
+// Sent returns the requests with this method and path, in the order they arrived. An empty method or
+// path stands for any. Unlike Requests it is safe to read after a request that got no answer.
 func (s *Server) Sent(method string, path string) []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -312,7 +313,7 @@ func (s *Server) Sent(method string, path string) []Request {
 	found := []Request{}
 
 	for _, row := range s.Requests {
-		if row.Method == method && row.Path == path {
+		if (len(method) == 0 || row.Method == method) && (len(path) == 0 || row.Path == path) {
 			found = append(found, row)
 		}
 	}
@@ -327,10 +328,6 @@ func (s *Server) route(pattern string, handle func(*call) (int, object), params 
 		c := r.Context().Value(callKey{}).(*call)
 		c.id, c.source = r.PathValue("id"), r.PathValue("source")
 		c.account = s.account(c.Header.Get("Stripe-Account"))
-
-		if c.legacy {
-			params = append(params, "coupon")
-		}
 
 		if name := unknownParam(c.Form, params); len(name) > 0 {
 			s.t.Errorf("fakestripe: %s does not take the parameter %q", pattern, name)
@@ -356,7 +353,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c := &call{Request: Request{Method: r.Method, Path: r.URL.Path, Form: form, Header: r.Header.Clone()}}
-	c.legacy = r.Header.Get("Stripe-Version") == legacyVersion
 
 	s.mu.Lock()
 	s.Requests = append(s.Requests, c.Request)
@@ -437,7 +433,7 @@ func (s *Server) createCustomer(c *call) (int, object) {
 
 	c.account.customers[cust.Id] = cust
 
-	return 200, s.customerJSON(c, cust)
+	return 200, customerJSON(c, cust)
 }
 
 // getCustomer answers GET /v1/customers/{id}. A deleted customer can still be read.
@@ -448,7 +444,7 @@ func (s *Server) getCustomer(c *call) (int, object) {
 		return missing("customer", "id", c.id)
 	}
 
-	return 200, s.customerJSON(c, cust)
+	return 200, customerJSON(c, cust)
 }
 
 // deleteCustomer answers DELETE /v1/customers/{id}. The cards go, and the subscriptions end at once.
@@ -468,11 +464,11 @@ func (s *Server) deleteCustomer(c *call) (int, object) {
 		}
 	}
 
-	return 200, s.customerJSON(c, cust)
+	return 200, customerJSON(c, cust)
 }
 
 // customerJSON builds a customer. Its cards are left out unless the call asked for them.
-func (s *Server) customerJSON(c *call, cust *customer) object {
+func customerJSON(c *call, cust *customer) object {
 	if cust.deleted {
 		return object{"id": cust.Id, "object": "customer", "deleted": true}
 	}
@@ -486,7 +482,7 @@ func (s *Server) customerJSON(c *call, cust *customer) object {
 		out["default_source"] = cust.standard
 	}
 
-	if c.legacy || expands(c.Form, "sources") {
+	if expands(c.Form, "sources") {
 		cards := []object{}
 
 		for _, row := range cust.cards {
@@ -494,19 +490,6 @@ func (s *Server) customerJSON(c *call, cust *customer) object {
 		}
 
 		out["sources"] = list("/v1/customers/"+cust.Id+"/sources", cards, false)
-	}
-
-	if c.legacy {
-		out["sources"].(object)["total_count"] = len(cust.cards)
-		subs := []object{}
-
-		for _, row := range c.account.subscriptions {
-			if row.Customer == cust.Id && row.Status != "canceled" {
-				subs = append(subs, subscriptionJSON(c, row))
-			}
-		}
-
-		out["subscriptions"] = list("/v1/customers/"+cust.Id+"/subscriptions", subs, false)
 	}
 
 	return out
@@ -628,13 +611,13 @@ func (s *Server) createSubscription(c *call) (int, object) {
 	now := time.Now()
 	sub := &Subscription{
 		Id: s.newID("sub"), Customer: cust.Id, Status: "active", Item: s.newID("si"), Plan: plan,
-		Coupon: c.Form.Get("discounts[0][coupon]") + c.Form.Get("coupon"), BillingMode: mode,
+		Coupon: c.Form.Get("discounts[0][coupon]"), BillingMode: mode,
 		PeriodStart: now.Unix(), PeriodEnd: now.AddDate(0, 1, 0).Unix(), Created: now.Unix(),
 	}
 
 	c.account.subscriptions[sub.Id] = sub
 
-	return 200, subscriptionJSON(c, sub)
+	return 200, subscriptionJSON(sub)
 }
 
 // getSubscription answers GET /v1/subscriptions/{id}.
@@ -645,7 +628,7 @@ func (s *Server) getSubscription(c *call) (int, object) {
 		return missing("subscription", "id", c.id)
 	}
 
-	return 200, subscriptionJSON(c, sub)
+	return 200, subscriptionJSON(sub)
 }
 
 // updateSubscription answers POST /v1/subscriptions/{id}. It can move the one item to another plan.
@@ -669,11 +652,11 @@ func (s *Server) updateSubscription(c *call) (int, object) {
 		sub.CancelAtPeriodEnd = c.Form.Get("cancel_at_period_end") == "true"
 	}
 
-	return 200, subscriptionJSON(c, sub)
+	return 200, subscriptionJSON(sub)
 }
 
 // subscriptionJSON builds a subscription. The period is on the item, not on the subscription.
-func subscriptionJSON(c *call, sub *Subscription) object {
+func subscriptionJSON(sub *Subscription) object {
 	plan := object{"id": sub.Plan, "object": "plan", "active": true, "currency": "usd"}
 	items := []object{}
 
@@ -689,13 +672,6 @@ func subscriptionJSON(c *call, sub *Subscription) object {
 		"id": sub.Id, "object": "subscription", "customer": sub.Customer, "status": sub.Status, "created": sub.Created,
 		"currency": "usd", "cancel_at_period_end": sub.CancelAtPeriodEnd, "livemode": false,
 		"billing_mode": object{"type": sub.BillingMode}, "items": list("/v1/subscription_items", items, false),
-	}
-
-	if c.legacy {
-		out["plan"] = plan
-		out["current_period_start"] = sub.PeriodStart
-		out["current_period_end"] = sub.PeriodEnd
-		delete(out, "billing_mode")
 	}
 
 	return out
@@ -722,7 +698,7 @@ func (s *Server) listCharges(c *call) (int, object) {
 			continue
 		}
 
-		rows = append(rows, chargeJSON(c, row))
+		rows = append(rows, chargeJSON(row))
 	}
 
 	return page(c, rows)
@@ -732,7 +708,7 @@ func (s *Server) listCharges(c *call) (int, object) {
 func (s *Server) getCharge(c *call) (int, object) {
 	for _, row := range c.account.charges {
 		if row.Id == c.id {
-			return 200, chargeJSON(c, row)
+			return 200, chargeJSON(row)
 		}
 	}
 
@@ -763,7 +739,7 @@ func balanceID(c *Charge) string {
 }
 
 // chargeJSON builds a charge. It does not say which invoice it paid: the invoice knows that.
-func chargeJSON(c *call, row *Charge) object {
+func chargeJSON(row *Charge) object {
 	out := object{
 		"id": row.Id, "object": "charge", "amount": row.Amount, "amount_refunded": row.AmountRefunded, "currency": row.Currency,
 		"status": row.Status, "created": row.Created, "paid": row.Status == "succeeded", "captured": row.Status == "succeeded",
@@ -774,20 +750,6 @@ func chargeJSON(c *call, row *Charge) object {
 
 	if len(row.Brand) > 0 {
 		out["payment_method_details"] = object{"type": "card", "card": object{"brand": row.Brand, "last4": row.Last4, "exp_month": 8, "exp_year": 2030}}
-	}
-
-	if c.legacy {
-		out["invoice"] = nil
-
-		if len(row.Brand) > 0 {
-			out["source"] = cardJSON(row.Customer, card{id: "card_" + row.Id, brand: row.Brand, last4: row.Last4})
-		}
-
-		for _, inv := range c.account.invoices {
-			if inv.Charge == row.Id || (len(row.PaymentIntent) > 0 && inv.PaymentIntent == row.PaymentIntent) {
-				out["invoice"] = inv.Id
-			}
-		}
 	}
 
 	return out

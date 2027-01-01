@@ -20,8 +20,7 @@ export async function getBilling(): Promise<Billing> {
 }
 
 /**
- * Gets the past charges: the free trial first, then the charges, newest first. The amounts are whole
- * units of money, because the server drops the cents. It can be slow.
+ * Gets the past charges: the free trial first, then the charges, newest first. It can be slow.
  */
 export async function getBillingHistory(): Promise<BillingInvoice[]> {
   return orEmpty(await api.get<BillingInvoice[] | null>('/account/billing-history'))

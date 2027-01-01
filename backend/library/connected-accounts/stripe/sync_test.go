@@ -12,18 +12,11 @@ import (
 	"testing"
 
 	"app.skyclerk.com/backend/library/fakestripe"
+	"app.skyclerk.com/backend/library/stripe"
 	"app.skyclerk.com/backend/library/test"
 	"app.skyclerk.com/backend/models"
 	"github.com/nbio/st"
-	stripe70 "github.com/stripe/stripe-go"
 )
-
-// useFakeStripe points the old library at a fake.
-func useFakeStripe(t *testing.T) *fakestripe.Server {
-	fake := fakestripe.New(t)
-	stripe70.SetBackend(stripe70.APIBackend, stripe70.GetBackendWithConfig(stripe70.APIBackend, &stripe70.BackendConfig{URL: fake.URL}))
-	return fake
-}
 
 // newSyncTest stores account 33 with a connection to a Stripe account, and points Stripe's library at a fake.
 func newSyncTest(t *testing.T, connection models.ConnectedAccounts) (*models.DB, *fakestripe.Server, models.ConnectedAccounts) {
@@ -43,7 +36,10 @@ func newSyncTest(t *testing.T, connection models.ConnectedAccounts) (*models.DB,
 	connection.StripeScope = "read_only"
 	db.New().Save(&connection)
 
-	return db, useFakeStripe(t), connection
+	fake := fakestripe.New(t)
+	t.Cleanup(stripe.UseServer(fake.URL))
+
+	return db, fake, connection
 }
 
 // ledger reads what the import wrote, oldest first.
@@ -168,4 +164,60 @@ func TestSync04(t *testing.T) {
 	st.Expect(t, len(ledger(db)), 410)
 	st.Expect(t, len(fake.Sent("GET", "/v1/charges")), 3)
 	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660800+204))
+}
+
+// TestSync05 - when a page cannot be read, the next run goes over all of it again and nothing is lost or doubled.
+func TestSync05(t *testing.T) {
+	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1", StripeLastItem: 1591660000})
+	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1"})
+
+	for i := 0; i < 105; i++ {
+		fake.AddCharge("acct_1", fakestripe.Charge{Id: fmt.Sprintf("ch_%d", i), Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660800 + int64(i)})
+	}
+
+	fake.OnRequest = func(r fakestripe.Request) {
+		if r.Form.Has("starting_after") {
+			fake.DropNext()
+		}
+	}
+
+	Sync(db, ac)
+	st.Expect(t, len(ledger(db)), 200)
+	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660000))
+
+	fake.OnRequest = nil
+	Sync(db, saved(db, ac.ID))
+	st.Expect(t, len(ledger(db)), 210)
+	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660800+104))
+}
+
+// TestSync06 - a charge without a customer, or without a balance transaction yet, is left for a later run.
+func TestSync06(t *testing.T) {
+	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1"})
+	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1"})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_1", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660800})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_2", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591660900, NoBalanceTransaction: true})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_3", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591661000})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_4", Customer: "cus_1", Amount: 100, Currency: "usd", Status: "succeeded", Created: 1591661100})
+
+	Sync(db, ac)
+
+	l := ledger(db)
+	st.Assert(t, len(l), 4)
+	st.Expect(t, l[0].StripeId, "ch_1")
+	st.Expect(t, l[2].StripeId, "ch_4")
+
+	// The next run asks for everything after this moment, so it sees the first charge that was left out.
+	st.Expect(t, saved(db, ac.ID).StripeLastItem, int64(1591660899))
+}
+
+// TestSync07 - without a key nothing is asked and nothing changes.
+func TestSync07(t *testing.T) {
+	db, fake, ac := newSyncTest(t, models.ConnectedAccounts{StripeUserID: "acct_1"})
+	t.Setenv("STRIPE_SECRET_KEY", "")
+
+	Sync(db, ac)
+
+	st.Expect(t, len(fake.Requests), 0)
+	st.Expect(t, saved(db, ac.ID).StripeLastSync.IsZero(), true)
 }

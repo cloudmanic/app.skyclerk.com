@@ -8,11 +8,11 @@
 package object
 
 import (
-	"flag"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 
 	"app.skyclerk.com/backend/library/files"
 	env "github.com/jpfuentes2/go-env"
@@ -23,8 +23,9 @@ import (
 // Start up the config.
 //
 func init() {
-	// Only load .env file if we're not in a test environment
-	if flag.Lookup("test.v") == nil {
+	// Only load .env file if we're not in a test environment. The flags of "go test" do not exist yet
+	// when this runs, so they cannot tell.
+	if !testing.Testing() {
 		// Get the path to the .env file relative to this source file
 		_, b, _, _ := runtime.Caller(0)
 		basepath := filepath.Dir(b)

@@ -1,63 +1,101 @@
 //
 // Date: 5/2/2020
-// Author(s): Spicer Matthews (spicer@skyclerk.// COMBAK: )
+// Author(s): Spicer Matthews (spicer@skyclerk.com)
 // Copyright: 2020 Cloudmanic Labs, LLC. All rights reserved.
 //
 
 package stripe
 
 import (
-	"errors"
-	"flag"
-	"os"
+	"time"
 
-	stripe "github.com/stripe/stripe-go"
-	"github.com/stripe/stripe-go/charge"
+	stripe "github.com/stripe/stripe-go/v87"
 )
 
-// init sets default environment variables for stripe functionality during tests
-func init() {
-	// Only set defaults during tests
-	if flag.Lookup("test.v") != nil {
-		setDefaultIfEmpty("STRIPE_SECRET_KEY", "sk_test_default")
-	}
+// Charge is what we show about one payment. Amounts are in cents.
+type Charge struct {
+	ID             string
+	Created        time.Time
+	Amount         int64
+	AmountRefunded int64
+
+	// Refunded is true only when all of it was given back.
+	Refunded bool
+
+	// PaymentIntentID is empty for a charge that was made without a PaymentIntent.
+	PaymentIntentID string
+
+	// The card is empty when something else paid, such as a bank account.
+	CardBrand string
+	CardLast4 string
 }
 
-// setDefaultIfEmpty sets an environment variable to a default value if it's not already set
-func setDefaultIfEmpty(key, defaultValue string) {
-	if os.Getenv(key) == "" {
-		os.Setenv(key, defaultValue)
-	}
+// brandNames turns the brand of a charge into the name that a card on file has, so that the billing
+// screen shows one name for both.
+var brandNames = map[string]string{
+	"amex":             string(stripe.CardBrandAmericanExpress),
+	"cartes_bancaires": "Cartes Bancaires",
+	"diners":           string(stripe.CardBrandDinersClub),
+	"discover":         string(stripe.CardBrandDiscover),
+	"eftpos_au":        "Eftpos Australia",
+	"girocard":         "Girocard",
+	"jcb":              string(stripe.CardBrandJCB),
+	"link":             "Link",
+	"mastercard":       string(stripe.CardBrandMasterCard),
+	"unionpay":         string(stripe.CardBrandUnionPay),
+	"unknown":          string(stripe.CardBrandUnknown),
+	"visa":             string(stripe.CardBrandVisa),
 }
 
-//
-// GetChargesByCustomer will get charges by customer.
-//
-func GetChargesByCustomer(ID string) ([]*stripe.Charge, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return nil, errors.New("No STRIPE_SECRET_KEY found in StripeGetChargesByCustomer")
+// GetChargesByCustomer returns all charges of a customer, newest first.
+func GetChargesByCustomer(ID string) ([]Charge, error) {
+	client, err := Client()
+
+	if err != nil {
+		return nil, err
 	}
 
-	charges := []*stripe.Charge{}
+	ctx, cancel := Context()
+	defer cancel()
 
-	// Add Stripe Key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
+	params := &stripe.ChargeListParams{Customer: stripe.String(ID)}
+	params.Limit = stripe.Int64(100)
 
-	// Get the charges
-	params := &stripe.ChargeListParams{}
-	params.Filters.AddFilter("limit", "", "100")
-	params.Filters.AddFilter("customer", "", ID)
+	charges := []Charge{}
 
-	i := charge.List(params)
+	for row, err := range client.V1Charges.List(ctx, params).All(ctx) {
+		if err != nil {
+			return nil, err
+		}
 
-	for i.Next() {
-		c := i.Charge()
-		charges = append(charges, c)
+		charge := Charge{
+			ID:             row.ID,
+			Created:        time.Unix(row.Created, 0),
+			Amount:         row.Amount,
+			AmountRefunded: row.AmountRefunded,
+			Refunded:       row.Refunded,
+		}
+
+		if row.PaymentIntent != nil {
+			charge.PaymentIntentID = row.PaymentIntent.ID
+		}
+
+		if row.PaymentMethodDetails != nil && row.PaymentMethodDetails.Card != nil {
+			charge.CardBrand = brandName(string(row.PaymentMethodDetails.Card.Brand))
+			charge.CardLast4 = row.PaymentMethodDetails.Card.Last4
+		}
+
+		charges = append(charges, charge)
 	}
 
-	// Return happy
 	return charges, nil
 }
 
-/* End File */
+// brandName returns the name of a card brand. A brand that is new to us keeps Stripe's own code.
+func brandName(code string) string {
+	if name, ok := brandNames[code]; ok {
+		return name
+	}
+
+	return code
+}
