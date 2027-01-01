@@ -117,30 +117,30 @@ func TestGetTasks01(t *testing.T) {
 //
 func TestGetTasks02(t *testing.T) {
 	s := newRoleTest(t)
-	s.addTask(`{"name":"writing","is_default":true}`)
-	s.addTask(`{"name":"Design","is_default":true}`)
+	s.addTask(`{"name":"Writing","is_default":true}`)
+	s.addTask(`{"name":"design","is_default":true}`)
 	s.addTask(`{"name":"Site visits"}`)
 	old := s.addTask(`{"name":"Old designs","is_default":true}`)
 	st.Assert(t, s.db.ArchiveTask(33, old), nil)
 
 	for query, names := range map[string]string{
-		"":                                 "Design, Site visits, writing",
-		"status=&is_default=":              "Design, Site visits, writing",
-		"status=active":                    "Design, Site visits, writing",
+		"":                                 "design, Site visits, Writing",
+		"status=&is_default=":              "design, Site visits, Writing",
+		"status=active":                    "design, Site visits, Writing",
 		"status=archived":                  "Old designs",
-		"status=all":                       "Design, Old designs, Site visits, writing",
-		"status=all&sort=desc":             "writing, Site visits, Old designs, Design",
-		"is_default=true":                  "Design, writing",
+		"status=all":                       "design, Old designs, Site visits, Writing",
+		"status=all&sort=desc":             "Writing, Site visits, Old designs, design",
+		"is_default=true":                  "design, Writing",
 		"is_default=false":                 "Site visits",
 		"is_default=true&status=archived":  "Old designs",
 		"is_default=false&status=archived": "",
-		"search=DESIGN":                    "Design",
-		"search=design&status=all":         "Design, Old designs",
-		"order=id":                         "writing, Design, Site visits",
-		"order=created_at&sort=desc":       "Site visits, Design, writing",
-		"order=updated_at&status=all":      "writing, Design, Site visits, Old designs",
-		"limit=2":                          "Design, Site visits",
-		"limit=2&page=2":                   "writing",
+		"search=DESIGN":                    "design",
+		"search=design&status=all":         "design, Old designs",
+		"order=id":                         "Writing, design, Site visits",
+		"order=created_at&sort=desc":       "Site visits, design, Writing",
+		"order=updated_at&status=all":      "Writing, design, Site visits, Old designs",
+		"limit=2":                          "design, Site visits",
+		"limit=2&page=2":                   "Writing",
 		"limit=2&page=3":                   "",
 	} {
 		if got := s.taskList(s.admin, 33, query); got != names {

@@ -391,7 +391,8 @@ and from new projects. Restoring brings it back on every project that had it.
 
 #### `DELETE /tasks/:id`
 
-The reply is 204. The row is gone for good, so a repeat of its create makes a new task.
+The reply is 204. The row is gone for good, so a repeat of its create makes a new task. A business that deletes all
+of its tasks gets the first six again when the server starts the next time. One that archives them does not.
 
 #### Errors
 
@@ -405,8 +406,8 @@ The reply is 204. The row is gone for good, so a repeat of its create makes a ne
 | 409 | `task_archived` | `add-to-projects`: the task is archived |
 | 422 | `too_many_tasks` | The business has 500 tasks already, archived ones included |
 
-Two names are the same when only letter case or spaces differ. Spaces at the ends are removed, and double spaces
-become one. An archived task keeps its name, and the message then says to restore it.
+Spaces at the ends of a name are removed, and double spaces become one. Two names that then differ only in letter
+case are the same. An archived task keeps its name, and the message then says to restore it.
 
 ```json
 {
