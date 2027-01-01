@@ -7,7 +7,7 @@
 import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
-import { currencySymbol, decimalSeparator, DEFAULT_MONEY_FORMAT, formatMoney, MINUS, MoneyFormatContext, parseAmount, splitMoney, useMoney } from './money'
+import { currencySymbol, decimalSeparator, DEFAULT_MONEY_FORMAT, formatCents, formatMoney, fromCents, hasCents, MINUS, MoneyFormatContext, parseAmount, roundTo, splitMoney, toCents, useCents, useMoney } from './money'
 
 describe('formatMoney', () => {
   it('writes US dollars with cents by default', () => {
@@ -252,5 +252,74 @@ describe('useMoney', () => {
     expect(result.current(1234.5)).toContain('€')
     expect(result.current(1234.5, { cents: false })).toContain('1.235')
     expect(result.current(35, { sign: 'both' }).startsWith('+')).toBe(true)
+  })
+})
+
+describe('toCents', () => {
+  it.each([
+    [1.005, 101],
+    [0.1 + 0.2, 30],
+    [-12.345, -1235],
+    [12.345, 1235],
+    [0, 0],
+    [9999999.99, 999999999],
+    [1e-7, 0],
+    [-0.001, 0],
+  ])('turns %d into %d whole cents', (amount, cents) => {
+    expect(toCents(amount)).toBe(cents)
+  })
+
+  it('goes back to the same amount', () => {
+    for (const amount of [0, 0.01, 1.1, 19.99, 1234.56, -4.35]) expect(fromCents(toCents(amount))).toBe(amount)
+  })
+
+  it('stays not a number', () => {
+    expect(toCents(Number.NaN)).toBeNaN()
+  })
+})
+
+describe('roundTo', () => {
+  it.each([
+    [8.255, 2, 8.26],
+    [-8.255, 2, -8.26],
+    [2.5, 0, 3],
+    [-0.4, 0, 0],
+    [1.25, 1, 1.3],
+    [7, 2, 7],
+  ])('rounds %d to %d decimals as %d', (value, decimals, rounded) => {
+    expect(roundTo(value, decimals)).toBe(rounded)
+  })
+})
+
+describe('hasCents', () => {
+  it('knows the currencies that are written without them', () => {
+    expect(hasCents()).toBe(true)
+    expect(hasCents({ currency: 'EUR', locale: 'de-DE' })).toBe(true)
+    expect(hasCents({ currency: 'JPY', locale: 'ja-JP' })).toBe(false)
+  })
+})
+
+describe('formatCents', () => {
+  it('writes whole cents as money', () => {
+    expect(formatCents(1235)).toBe('$12.35')
+    expect(formatCents(0)).toBe('$0.00')
+    expect(formatCents(999999999)).toBe('$9,999,999.99')
+    expect(formatCents(123450, { format: { currency: 'EUR', locale: 'de-DE' } })).toMatch(/^1\.234,50\s€$/)
+  })
+
+  it('writes a negative amount with the true minus sign', () => {
+    expect(formatCents(-500)).toBe(`${MINUS}$5.00`)
+  })
+})
+
+describe('useCents', () => {
+  it('writes whole cents in the format of the account on screen', () => {
+    const dollars = renderHook(() => useCents())
+    expect(dollars.result.current(1235)).toBe('$12.35')
+    expect(dollars.result.current(123450, { cents: false })).toBe(formatMoney(1234.5, { cents: false }))
+    const euros = renderHook(() => useCents(), {
+      wrapper: ({ children }: { children: ReactNode }) => createElement(MoneyFormatContext.Provider, { value: { currency: 'EUR', locale: 'de-DE' } }, children),
+    })
+    expect(euros.result.current(123450)).toMatch(/^1\.234,50\s€$/)
   })
 })

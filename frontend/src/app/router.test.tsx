@@ -6,7 +6,7 @@
 
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { matchRoutes, Outlet, type RouteObject } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isSignedIn } from '../lib/session'
 import { renderScreen, TEST_ME } from '../test/render'
 import { fail, json, mockServer } from '../test/server'
@@ -326,5 +326,29 @@ describe('Splash', () => {
   it('says the app is loading', () => {
     render(<Splash />)
     expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument()
+  })
+})
+
+// These stay last in the file: reading the setting again loads every module a second time, and a screen drawn after
+// that would not share its context with the app around it.
+describe('the design parts', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  /** Returns the route patterns an address goes through in a build with the given setting. */
+  async function patterns(setting: string) {
+    vi.stubEnv('VITE_PARTS_SHEET', setting)
+    vi.resetModules()
+    const { routes: built } = await import('./router')
+    return matchRoutes(built, '/parts')?.map((match) => match.route.path)
+  }
+
+  it('have a page in the sandbox of a pull request', async () => {
+    expect(await patterns('true')).toContain('parts')
+  })
+
+  it('have no page anywhere else', async () => {
+    expect(await patterns('')).not.toContain('parts')
   })
 })

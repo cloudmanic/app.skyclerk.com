@@ -332,9 +332,11 @@ export function Menu({ label, items, size = 'small', trigger }: MenuProps) {
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKey}
-          // The keyboard can leave by other ways than Tab, as when a screen moves it. Only one menu is ever open because of this.
+          // The keyboard can leave by other ways than Tab, as when a screen moves it. Only one menu is ever open because of
+          // this. A press on the button takes the keyboard too, and the button then closes the menu itself.
           onBlur={(event) => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpensAt(null)
+            const next = event.relatedTarget
+            if (next && !event.currentTarget.contains(next) && next !== button.current) setOpensAt(null)
           }}
           className="max-w-[calc(100vw-16px)] min-w-[210px]"
         >

@@ -69,9 +69,10 @@ const BLANK: Reading = { value: null, problem: null }
 function readNumber(text: string, format: MoneyFormat): number | null {
   if (!text.trim()) return null
   const digits = text
+    // Letters can be part of a sign, as in "US$". Without a sign only the letters of this business's own currency are dropped.
+    .replace(/\p{L}{0,2}\p{Sc}/gu, '')
     .replaceAll(currencySymbol(format), '')
     .replaceAll(format.currency || DEFAULT_MONEY_FORMAT.currency, '')
-    .replace(/\p{L}{0,3}\p{Sc}/gu, '')
     .replace(/[\s%]/g, '')
   const found = /^([-\u2212\u2013+]?)([\d.,'\u2019]+)$/.exec(digits)
   if (!found) return Number.NaN

@@ -76,7 +76,7 @@ function cellClass<Row>(column: Column<Row>, isFirst: boolean): string {
  */
 function TextCell({ isFirst, children }: { isFirst: boolean; children: ReactNode }) {
   return (
-    <div className={cx('grid grid-cols-[minmax(0,1fr)]', isFirst ? 'min-w-[120px]' : 'min-w-[56px]')}>
+    <div className={cx('grid grid-cols-[minmax(0,1fr)]', isFirst ? 'min-w-[120px]' : 'min-w-24')}>
       <div className="min-w-0">{children}</div>
     </div>
   )
