@@ -19,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+	"github.com/tidwall/gjson"
 
 	"app.skyclerk.com/backend/library/helpers"
 	"app.skyclerk.com/backend/library/test"
@@ -1503,6 +1504,61 @@ func TestGetLedgerPlSummary01(t *testing.T) {
 	st.Expect(t, result.Profit, helpers.Round((income-expense), 2))
 
 	// TODO(spicer): better testing. Like add in more filters.
+}
+
+//
+// TestLedgerClients01 - an entry for an archived client leaves it an archived client. The entry has its contact with
+// the new fields and without the figures of a client.
+//
+func TestLedgerClients01(t *testing.T) {
+	s := newRoleTest(t)
+	archivedAt := time.Now().Add(-24 * time.Hour)
+	acme := s.contact(models.Contact{Name: "Acme Studio", Address2: "Floor 2", IsClient: true, ArchivedAt: &archivedAt})
+
+	body := fmt.Sprintf(`"date": "2027-01-04T00:00:00Z", "amount": 120, "contact": {"id": %d, "name": "Acme Studio", "first_name": "", "last_name": "", "email": "pay@acme.example"}, "category": {"name": "Sales", "type": "2"}, "labels": [], "files": []`, acme.Id)
+
+	check := func(w *httptest.ResponseRecorder, status int) {
+		st.Expect(t, w.Code, status)
+
+		stored := s.stored(acme.Id)
+		st.Expect(t, stored.IsClient, true)
+		st.Expect(t, stored.ArchivedAt != nil && stored.ArchivedAt.Equal(archivedAt), true)
+		st.Expect(t, stored.Address2, "Floor 2")
+		st.Expect(t, stored.Email, "pay@acme.example")
+	}
+
+	w := s.call(s.owner, "POST", "/33/ledger", "{"+body+"}")
+	check(w, 201)
+
+	entry := gjson.Parse(w.Body.String())
+	st.Expect(t, entry.Get("contact.is_client").Raw, "true")
+	st.Expect(t, entry.Get("contact.display_name").Exists(), false)
+	st.Expect(t, entry.Get("contact.unbilled_cents").Exists(), false)
+
+	check(s.call(s.owner, "PUT", fmt.Sprintf("/33/ledger/%d", entry.Get("id").Int()), fmt.Sprintf(`{"id": %d, `, entry.Get("id").Int())+body+"}"), 200)
+}
+
+//
+// TestLedgerClients02 - a contact that an entry makes is never a client, and is made now, whatever the body says. One
+// that is found by its name stays what it is.
+//
+func TestLedgerClients02(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", IsClient: true})
+
+	for _, contact := range []string{`"name": "Hilltop Air"`, `"first_name": "Jane", "last_name": "Baker"`, `"name": "Acme Studio"`} {
+		w := s.call(s.owner, "POST", "/33/ledger", `{"date": "2027-01-04T00:00:00Z", "amount": -12, "category": {"name": "Travel", "type": "1"},
+			"contact": {`+contact+`, "is_client": true, "archived_at": "2020-01-01T00:00:00Z", "created_at": "2020-01-01T00:00:00Z", "updated_at": "2020-01-01T00:00:00Z"}}`)
+		st.Expect(t, w.Code, 201)
+
+		stored := s.stored(uint(gjson.Get(w.Body.String(), "contact.id").Uint()))
+		st.Expect(t, stored.IsClient, stored.Id == acme.Id)
+		st.Expect(t, stored.ArchivedAt == nil, true)
+		st.Expect(t, time.Since(stored.CreatedAt) < time.Minute, true)
+		st.Expect(t, time.Since(stored.UpdatedAt) < time.Minute, true)
+	}
+
+	st.Expect(t, s.contactNames("order=display_name"), "Acme Studio, Hilltop Air, Jane Baker")
 }
 
 /* End File */
