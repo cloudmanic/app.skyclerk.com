@@ -19,6 +19,10 @@ type Datastore interface {
 	// Gorm Functions
 	New() *gorm.DB
 
+	// Transaction runs fn with a Datastore whose writes all succeed or all fail. Returning an error, or a
+	// panic, undoes everything. Inside fn, use only tx.
+	Transaction(fn func(tx Datastore) error) error
+
 	// Generic database functions
 	Query(model interface{}, params QueryParam) error
 	QueryMeta(model interface{}, params QueryParam) (QueryMetaData, error)

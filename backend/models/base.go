@@ -9,6 +9,8 @@
 package models
 
 import (
+	"database/sql"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -101,7 +103,7 @@ func NewDB() (*DB, error) {
 	}
 
 	// Connect to SQLite
-	db, err = gorm.Open("sqlite3", dbPath)
+	db, err = gorm.Open("sqlite3", sqliteDSN(dbPath))
 
 	if err != nil {
 		return nil, err
@@ -134,11 +136,40 @@ func NewDB() (*DB, error) {
 		return nil, err
 	}
 
+	requireTransaction(db)
+
 	// Run migrations
 	doMigrations(db)
 
 	// Return db connection.
 	return &DB{db}, nil
+}
+
+//
+// sqliteDSN adds the settings that every connection needs. They are part of the address because a PRAGMA
+// reaches only one connection of the pool. A transaction takes the write lock at its start: one that
+// reads first and asks for the lock later fails at once when another one has written in between.
+//
+func sqliteDSN(path string) string {
+	return path + "?_txlock=immediate&_busy_timeout=5000"
+}
+
+//
+// requireTransaction makes GORM stop a create, a save or a delete for which it got no transaction, because
+// another writer held the lock for too long. GORM itself goes on without one, and a row could then be saved
+// while the rows that belong to it are not.
+//
+func requireTransaction(db *gorm.DB) {
+	check := func(scope *gorm.Scope) {
+		if _, ok := scope.SQLDB().(*sql.DB); ok {
+			scope.Err(errors.New("the database is busy, so nothing was saved"))
+			scope.SkipLeft()
+		}
+	}
+
+	db.Callback().Create().After("gorm:begin_transaction").Register("skyclerk:require_transaction", check)
+	db.Callback().Update().After("gorm:begin_transaction").Register("skyclerk:require_transaction", check)
+	db.Callback().Delete().After("gorm:begin_transaction").Register("skyclerk:require_transaction", check)
 }
 
 // doMigrations - Run our migrations

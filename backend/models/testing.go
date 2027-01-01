@@ -47,7 +47,7 @@ func NewTestDB(dbName string) (*DB, string, error) {
 	dbPath := filepath.Join(cacheDir, dbName)
 
 	// Connect to SQLite
-	db, err = gorm.Open("sqlite3", dbPath)
+	db, err = gorm.Open("sqlite3", sqliteDSN(dbPath))
 
 	if err != nil {
 		services.Error(err)
@@ -71,6 +71,8 @@ func NewTestDB(dbName string) (*DB, string, error) {
 		services.Error(err)
 		log.Fatal(err)
 	}
+
+	requireTransaction(db)
 
 	// Run doMigrations
 	doMigrations(db)
