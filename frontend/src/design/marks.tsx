@@ -209,13 +209,13 @@ export function Figure({ text, size = 82, marked = true, flow, className }: Figu
 
 /**
  * Draws characters side by side with every digit in a cell of the same width, because the face has no even-width digits
- * and a figure that changes would otherwise jump.
+ * and a figure that changes would otherwise jump. The face is wider at small sizes, where `cell` can give more room.
  */
-export function FigureCells({ text }: { text: string }) {
+export function FigureCells({ text, cell = 'w-[0.62em]' }: { text: string; cell?: string }) {
   return (
     <span aria-hidden="true" className="inline-flex">
       {[...text].map((character, index) => (
-        <span key={index} className={/\d/.test(character) ? 'inline-block w-[0.62em] text-center' : undefined}>
+        <span key={index} className={/\d/.test(character) ? `inline-block text-center ${cell}` : undefined}>
           {character === ' ' ? '\u00a0' : character}
         </span>
       ))}

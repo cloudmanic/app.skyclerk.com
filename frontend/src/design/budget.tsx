@@ -79,7 +79,7 @@ export function BudgetBar({ spent, budget, warnAt = 80, text, label }: BudgetBar
           spent > 0 && <Swipe color={isNear ? 'var(--sun)' : 'var(--leaf)'} className={cx(swipe, 'left-0')} style={{ width: `max(${SHORTEST}px, ${share.toFixed(2)}%)` }} />
         )}
       </span>
-      <span className={cx('t-body-strong shrink-0 md:w-[66px] md:text-right', isOver ? 'text-out' : 'text-ink')}>{percent}</span>
+      <span className={cx('t-body-strong shrink-0 md:min-w-[66px] md:pl-3 md:text-right', isOver ? 'text-out' : 'text-ink')}>{percent}</span>
       <span className={cx('t-meta shrink-0 text-right md:min-w-[142px] md:pl-4', isOver ? 'text-out' : 'text-ink2')}>{text}</span>
     </div>
   )

@@ -81,8 +81,8 @@ export function TimerClock({ seconds, startedAt, offsetMs = 0, size = 'row' }: T
   const text = formatTicking(shown)
   return (
     // The face has no digits of one width, so each digit gets a cell, and the cells are hidden from screen readers, which would read them one by one.
-    <span role="timer" aria-live="off" aria-label={text} className={`${SIZES[size]} inline-block whitespace-nowrap tabular-nums`}>
-      <FigureCells text={text} />
+    <span role="timer" aria-live="off" aria-label={text} className={`${SIZES[size]} inline-block whitespace-nowrap`}>
+      <FigureCells text={text} cell="w-[0.66em]" />
     </span>
   )
 }

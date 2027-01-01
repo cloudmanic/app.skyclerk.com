@@ -141,7 +141,7 @@ export function LineTable({ lines, totals, quantityTitle = 'Qty' }: LineTablePro
               className={cx('flex items-center justify-between gap-4', total.strong ? 'mt-1.5 min-h-[60px] border-t-[1.5px] border-rule2' : 'min-h-9')}
             >
               <dt className={total.strong ? 't-headline text-ink' : 't-body text-ink2'}>{total.label}</dt>
-              <dd className={cx('whitespace-nowrap', total.strong ? 't-headline text-on-sun' : 't-money text-ink')}>
+              <dd className={cx('whitespace-nowrap', total.strong ? 't-headline text-[26px] text-on-sun' : 't-money text-ink')}>
                 <Marked on={Boolean(total.strong)} outset={6}>
                   {cents(total.amount_cents)}
                 </Marked>

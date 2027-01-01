@@ -60,7 +60,7 @@ export function DurationField({ label = 'Time', value, onChange, onProblem, form
   const reading = seconds === null ? '' : formatDuration(seconds, format)
   // The region is always there, because a screen reader only speaks what changes in a region it already knows.
   const preview = (
-    <span aria-live="polite" className={cx('whitespace-nowrap text-ink2', bare ? 't-meta pointer-events-none absolute inset-x-0 top-full z-10 text-center' : 't-body shrink-0')}>
+    <span aria-live="polite" className={cx('whitespace-nowrap text-ink2', bare ? 't-meta pointer-events-none absolute inset-x-0 top-full z-10 mt-1.5 text-center' : 't-body shrink-0')}>
       {reading && reading !== text.trim() && `= ${reading}`}
     </span>
   )
