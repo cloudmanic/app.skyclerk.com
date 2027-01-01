@@ -86,6 +86,12 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.POST("/:account/contacts", t.CreateContact)
 		admin.PUT("/:account/contacts/:id", t.UpdateContact)
 		admin.DELETE("/:account/contacts/:id", t.DeleteContact)
+		admin.POST("/:account/contacts/:id/archive", t.ArchiveClient)
+		admin.POST("/:account/contacts/:id/restore", t.RestoreClient)
+		admin.GET("/:account/contacts/:id/people", t.GetClientPeople)
+		admin.POST("/:account/contacts/:id/people", t.CreateClientPerson)
+		admin.PUT("/:account/client-people/:id", t.UpdateClientPerson)
+		admin.DELETE("/:account/client-people/:id", t.DeleteClientPerson)
 
 		// Files
 		admin.POST("/:account/files", t.CreateFile)

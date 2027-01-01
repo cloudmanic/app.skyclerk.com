@@ -181,6 +181,28 @@ func GetRandomContact(accountId int64) models.Contact {
 }
 
 //
+// GetRandomClientPerson returns somebody at a client who receives the invoices.
+//
+func GetRandomClientPerson(accountId int64, contactId uint) models.ClientPerson {
+	first := []string{"Nora", "Leo", "Ana", "Omar", "Priya"}
+	last := []string{"Quist", "Park", "Ruiz", "Haddad", "Nair"}
+	title := []string{"Accounts payable", "Owner", "Office manager"}
+
+	person := models.ClientPerson{
+		AccountId: uint(accountId),
+		ContactId: contactId,
+		FirstName: first[rand.Intn(len(first))],
+		LastName:  last[rand.Intn(len(last))],
+		Email:     helpers.RandStr(16) + "@example.com",
+		Title:     title[rand.Intn(len(title))],
+		Phone:     "(503) 555-0190",
+		InvoiceTo: true,
+	}
+
+	return person
+}
+
+//
 // GetRandomCategory returns a random category.
 //
 func GetRandomCategory(accountId int64) models.Category {

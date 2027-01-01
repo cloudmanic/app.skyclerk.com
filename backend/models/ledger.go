@@ -226,6 +226,10 @@ func prepLedgerVars(db *DB, ledger *Ledger) {
 
 	// Setup the contact. If we have a ledger.Contact.Id we assume we are not adding the contact on insert.
 	if ledger.Contact.Id == 0 {
+		// A new contact is never a client, and it is made now, whatever the body says.
+		ledger.Contact.IsClient, ledger.Contact.ArchivedAt = false, nil
+		ledger.Contact.CreatedAt, ledger.Contact.UpdatedAt = time.Time{}, time.Time{}
+
 		if (len(ledger.Contact.FirstName) > 0) || (len(ledger.Contact.LastName) > 0) {
 			db.Where("ContactsAccountId = ? AND ContactsName = ?", ledger.AccountId, ledger.Contact.Name).Or("ContactsAccountId = ? AND ContactsFirstName = ? AND ContactsLastName = ?", ledger.AccountId, ledger.Contact.FirstName, ledger.Contact.LastName).FirstOrCreate(&ledger.Contact)
 		} else {
