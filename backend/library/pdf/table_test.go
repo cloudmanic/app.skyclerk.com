@@ -8,7 +8,6 @@ package pdf
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -23,16 +22,26 @@ var invoiceColumns = []Column{
 	{Title: "Amount", Width: 96, Align: "R"},
 }
 
+// drawnRule is one line across a page. Y counts from the bottom of the page.
+type drawnRule struct{ x1, x2, y, weight float64 }
+
 //
-// number reads a number of a PDF command.
+// rulesOf returns the lines of a page in one color.
 //
-func number(t *testing.T, text []byte) float64 {
+func rulesOf(t *testing.T, commands []byte, in Color) []drawnRule {
 	t.Helper()
 
-	value, err := strconv.ParseFloat(string(text), 64)
-	st.Assert(t, err, nil)
+	var rules []drawnRule
+	code := fmt.Sprintf("%.3f %.3f %.3f", float64(in.R)/255, float64(in.G)/255, float64(in.B)/255)
 
-	return value
+	for _, match := range ruleInPage.FindAllSubmatch(commands, -1) {
+		if string(match[1]) == code {
+			st.Expect(t, string(match[4]), string(match[6]))
+			rules = append(rules, drawnRule{number(t, match[3]), number(t, match[5]), number(t, match[4]), number(t, match[2])})
+		}
+	}
+
+	return rules
 }
 
 //
@@ -50,6 +59,10 @@ func TestColumnWidths01(t *testing.T) {
 		{[]Column{{}, {Width: 100}}, []float64{396, 100}},
 		{[]Column{{}, {Width: 54}, {Width: 80}, {Width: 96}}, []float64{250, 54, 80, 96}},
 		{[]Column{{}, {Width: 100}, {}}, []float64{194, 100, 194}},
+
+		// Too wide together: the flexible column keeps its least width and the others give way.
+		{[]Column{{}, {Width: 250}, {Width: 250}}, []float64{60, 214, 214}},
+		{[]Column{{}, {Width: 400}, {Width: 800}}, []float64{60, 142.67, 285.33}},
 	}
 
 	for _, size := range []string{"letter", "a4"} {
@@ -61,6 +74,7 @@ func TestColumnWidths01(t *testing.T) {
 
 			for i, width := range widths {
 				total += width
+				st.Expect(t, width > 0, true)
 
 				if size == "letter" {
 					st.Expect(t, near(width, c.widths[i]), true)
@@ -124,6 +138,36 @@ func TestDrawTable01(t *testing.T) {
 }
 
 //
+// TestDrawTable06 - a dark rule is under the headings and a thin grey one under each row, over the full
+// width, and the position after the table is on the last one.
+//
+func TestDrawTable06(t *testing.T) {
+	d := newTestDocument("letter")
+	d.DrawTable(Table{Columns: invoiceColumns}, []Row{{Cells: []string{"One"}}, {Cells: []string{"Two\nlines"}}})
+	end := 792 - d.GetY()
+
+	page := pageCommands(save(t, d, "table-rules"))[0]
+	st.Expect(t, rulesOf(t, page, Ink), []drawnRule{{54, 558, 792 - 54 - 16, 0.8}})
+	st.Expect(t, rulesOf(t, page, RuleGrey), []drawnRule{{54, 558, 792 - 54 - 16 - 22, 0.4}, {54, 558, 792 - 54 - 16 - 22 - 36, 0.4}})
+	st.Expect(t, near(end, 792-54-16-22-36), true)
+}
+
+//
+// TestDrawTable07 - a text that would be too small to read gets an ellipsis.
+//
+func TestDrawTable07(t *testing.T) {
+	d := newTestDocument("letter")
+	d.DrawTable(Table{Columns: invoiceColumns}, []Row{{Cells: []string{"Work", strings.Repeat("12345", 100)}}})
+
+	page := finish(t, d, "table-tiny-text")[0]
+	tiny := page[len(page)-2]
+	st.Expect(t, strings.HasPrefix(tiny.text, "12345"), true)
+	st.Expect(t, strings.HasSuffix(tiny.text, "…"), true)
+	st.Expect(t, tiny.size, leastSize)
+	st.Expect(t, tiny.x >= 312, true)
+}
+
+//
 // TestDrawTable02 - a row that is higher than a page is divided between its lines. It starts on the page
 // where the table is, and the row after it follows as usual.
 //
@@ -138,8 +182,8 @@ func TestDrawTable02(t *testing.T) {
 	}
 
 	d.DrawTable(Table{Columns: invoiceColumns}, []Row{
-		{Cells: []string{strings.Join(lines, "\n"), "1", "$1.00", "$7.00"}},
-		{Cells: []string{"After", "1", "$1.00", "$8.00"}},
+		{Cells: []string{strings.Join(lines, "\n"), "1", "$1.00", "$7.00"}, Bold: true},
+		{Cells: []string{"After", "1", "$1.00", "$8.00"}, Bold: true},
 	})
 
 	var got []string
@@ -153,12 +197,20 @@ func TestDrawTable02(t *testing.T) {
 			if strings.HasPrefix(p.text, "Line ") {
 				got = append(got, p.text)
 				st.Expect(t, p.y > 792-d.Bottom, true)
+				st.Expect(t, p.size, 10.0)
+				st.Expect(t, p.font, find(pages[3], "After")[0].font)
 			}
 		}
 	}
 
 	st.Expect(t, got, lines)
 	st.Expect(t, len(find(pages[0], "Line 1")), 1)
+
+	// 600 + 16 for the headings + 4 above and below the text leaves room for 6 lines. A full page has 45.
+	st.Expect(t, len(find(pages[0], "Line 6")), 1)
+	st.Expect(t, len(find(pages[1], "Line 7")), 1)
+	st.Expect(t, len(find(pages[1], "Line 51")), 1)
+	st.Expect(t, len(find(pages[2], "Line 52")), 1)
 	st.Expect(t, len(find(pages[0], "$7.00")), 1)
 	st.Expect(t, len(find(pages[1], "$7.00")), 0)
 	st.Expect(t, len(find(pages[3], "After")), 1)

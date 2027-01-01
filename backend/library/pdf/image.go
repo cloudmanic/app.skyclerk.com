@@ -11,20 +11,27 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/jpeg"
 	"image/png"
 	"io"
 	"os"
+	"sync"
 
+	"github.com/disintegration/imaging"
 	"github.com/go-pdf/fpdf"
 	"golang.org/x/image/draw"
 )
 
-// maxPixels keeps a small file that holds a huge picture from filling the server's memory.
+// maxPixels keeps a small file that holds a huge picture from filling the server's memory. A pixel with
+// 16 bits per color, or with the four colors of print, takes twice the memory and counts as two.
 const maxPixels = 20_000_000
 
 // maxSide is the longest side of a picture in a document, in pixels. It is sharp at the size of a logo.
 const maxSide = 800
+
+// loading lets one picture in at a time, because two large ones do not fit in the server's memory.
+var loading sync.Mutex
 
 // Image is a picture that is ready to be drawn.
 type Image struct {
@@ -40,6 +47,9 @@ type Image struct {
 // would stop the whole document.
 //
 func LoadImage(path string) (Image, error) {
+	loading.Lock()
+	defer loading.Unlock()
+
 	picture, err := readPicture(path)
 
 	if err != nil {
@@ -92,8 +102,8 @@ func (d *Document) DrawImage(img Image, x, y, maxWidth, maxHeight float64, align
 }
 
 //
-// readPicture decodes a file after it has checked the size. It names the two formats, because what Go can
-// decode depends on the other packages in the program.
+// readPicture decodes a file after it has checked the size, and turns a photo upright. It names the two
+// formats, because what Go can decode depends on the other packages in the program.
 //
 func readPicture(path string) (image.Image, error) {
 	file, err := os.Open(path)
@@ -114,7 +124,14 @@ func readPicture(path string) (image.Image, error) {
 		return nil, fmt.Errorf("it is a %s and not a PNG or JPEG", format)
 	}
 
-	if pixels := int64(config.Width) * int64(config.Height); pixels < 1 || pixels > maxPixels {
+	pixels := int64(config.Width) * int64(config.Height)
+
+	switch config.ColorModel {
+	case color.CMYKModel, color.RGBA64Model, color.NRGBA64Model:
+		pixels *= 2
+	}
+
+	if pixels < 1 || pixels > maxPixels {
 		return nil, fmt.Errorf("it has %d × %d pixels", config.Width, config.Height)
 	}
 
@@ -122,33 +139,36 @@ func readPicture(path string) (image.Image, error) {
 		return nil, err
 	}
 
-	picture, _, err := image.Decode(file)
-
-	return picture, err
+	return imaging.Decode(file, imaging.AutoOrientation(true))
 }
 
 //
 // shrink returns the picture with 8 bits per color and no side above the limit. It halves a large picture
-// first, which needs little memory: the sharper method of the last step takes 32 bytes for each pixel of
-// its height, in every column of the result.
+// first, which needs little memory: the sharper method of the last step takes 32 bytes for each row that
+// it reads, in every column of the result.
 //
 func shrink(picture image.Image) *image.NRGBA {
 	width, height := picture.Bounds().Dx(), picture.Bounds().Dy()
 	longest := max(width, height)
+	method := draw.Scaler(draw.NearestNeighbor)
 
-	if longest <= maxSide {
-		return resize(picture, width, height, draw.NearestNeighbor)
+	if longest > maxSide {
+		for w, h := width/2, height/2; max(w, h) >= maxSide; w, h = w/2, h/2 {
+			half := image.NewRGBA(image.Rect(0, 0, max(1, w), max(1, h)))
+			draw.ApproxBiLinear.Scale(half, half.Bounds(), picture, picture.Bounds(), draw.Src, nil)
+			picture = half
+		}
+
+		// The size comes from the original, because halving loses a part of an odd side each time.
+		width = max(1, (width*maxSide+longest/2)/longest)
+		height = max(1, (height*maxSide+longest/2)/longest)
+		method = draw.CatmullRom
 	}
 
-	for w, h := width/2, height/2; max(w, h) >= maxSide; w, h = w/2, h/2 {
-		picture = resize(picture, max(1, w), max(1, h), draw.ApproxBiLinear)
-	}
+	result := image.NewNRGBA(image.Rect(0, 0, width, height))
+	method.Scale(result, result.Bounds(), picture, picture.Bounds(), draw.Src, nil)
 
-	// The size comes from the original, because halving loses a part of an odd side each time.
-	width = max(1, (width*maxSide+longest/2)/longest)
-	height = max(1, (height*maxSide+longest/2)/longest)
-
-	return resize(picture, width, height, draw.CatmullRom)
+	return result
 }
 
 //
@@ -161,16 +181,6 @@ func whitenTransparent(picture *image.NRGBA) {
 			copy(picture.Pix[i:], []uint8{255, 255, 255})
 		}
 	}
-}
-
-//
-// resize draws the picture in a new size and keeps its transparency.
-//
-func resize(picture image.Image, width int, height int, method draw.Scaler) *image.NRGBA {
-	result := image.NewNRGBA(image.Rect(0, 0, width, height))
-	method.Scale(result, result.Bounds(), picture, picture.Bounds(), draw.Src, nil)
-
-	return result
 }
 
 /* End File */

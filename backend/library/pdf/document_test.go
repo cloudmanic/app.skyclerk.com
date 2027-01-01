@@ -25,14 +25,18 @@ import (
 
 var (
 	pageStream = regexp.MustCompile(`(?s)>>\nstream\n(.*?)\nendstream`)
-	textInPage = regexp.MustCompile(`(?s)BT (-?[0-9.]+) (-?[0-9.]+) Td \((.*?)\)Tj ET`)
+	textInPage = regexp.MustCompile(`(?s)BT /F(\w+) ([0-9.]+) Tf ET|BT (-?[0-9.]+) (-?[0-9.]+) Td \((.*?)\)Tj ET`)
+	ruleInPage = regexp.MustCompile(`([0-9. ]+) RG\n([0-9.]+) w\n([0-9.]+) ([0-9.]+) m ([0-9.]+) ([0-9.]+) l S`)
 	unescape   = strings.NewReplacer(`\\`, `\`, `\(`, `(`, `\)`, `)`, `\r`, "\r")
 )
 
-// printed is one text on a page. Y counts from the bottom of the page, as a PDF does.
+// printed is one text on a page. Y counts from the bottom of the page, as a PDF does. The font is the
+// code that the PDF gives it, so it can only be compared with that of another text.
 type printed struct {
 	text string
 	x, y float64
+	font string
+	size float64
 }
 
 //
@@ -52,6 +56,21 @@ func newTestDocument(pageSize string) *Document {
 func finish(t *testing.T, d *Document, name string) [][]printed {
 	t.Helper()
 
+	var pages [][]printed
+
+	for _, commands := range pageCommands(save(t, d, name)) {
+		pages = append(pages, textsOf(t, commands))
+	}
+
+	return pages
+}
+
+//
+// save checks that the document is a PDF, keeps the file when PDF_OUT is set, and returns it.
+//
+func save(t *testing.T, d *Document, name string) []byte {
+	t.Helper()
+
 	file, err := d.Bytes()
 	st.Assert(t, err, nil)
 	st.Assert(t, bytes.HasPrefix(file, []byte("%PDF-")), true)
@@ -60,32 +79,62 @@ func finish(t *testing.T, d *Document, name string) [][]printed {
 		st.Assert(t, os.WriteFile(filepath.Join(dir, name+".pdf"), file, 0644), nil)
 	}
 
-	var pages [][]printed
+	return file
+}
+
+//
+// pageCommands returns the drawing commands of every page.
+//
+func pageCommands(file []byte) [][]byte {
+	var pages [][]byte
 
 	for _, stream := range pageStream.FindAllSubmatch(file, -1) {
-		if !bytes.Contains(stream[1], []byte(" Tf ET")) {
-			continue
+		if bytes.Contains(stream[1], []byte(" Tf ET")) {
+			pages = append(pages, stream[1])
 		}
-
-		var texts []printed
-
-		for _, match := range textInPage.FindAllSubmatch(stream[1], -1) {
-			x, _ := strconv.ParseFloat(string(match[1]), 64)
-			y, _ := strconv.ParseFloat(string(match[2]), 64)
-			raw := unescape.Replace(string(match[3]))
-			units := make([]uint16, len(raw)/2)
-
-			for i := range units {
-				units[i] = uint16(raw[2*i])<<8 | uint16(raw[2*i+1])
-			}
-
-			texts = append(texts, printed{string(utf16.Decode(units)), x, y})
-		}
-
-		pages = append(pages, texts)
 	}
 
 	return pages
+}
+
+//
+// textsOf reads the texts of a page, each with the font that was set before it.
+//
+func textsOf(t *testing.T, commands []byte) []printed {
+	t.Helper()
+
+	var texts []printed
+	font, size := "", 0.0
+
+	for _, match := range textInPage.FindAllSubmatch(commands, -1) {
+		if len(match[1]) > 0 {
+			font, size = string(match[1]), number(t, match[2])
+			continue
+		}
+
+		raw := unescape.Replace(string(match[5]))
+		units := make([]uint16, len(raw)/2)
+
+		for i := range units {
+			units[i] = uint16(raw[2*i])<<8 | uint16(raw[2*i+1])
+		}
+
+		texts = append(texts, printed{string(utf16.Decode(units)), number(t, match[3]), number(t, match[4]), font, size})
+	}
+
+	return texts
+}
+
+//
+// number reads a number of a PDF command.
+//
+func number(t *testing.T, text []byte) float64 {
+	t.Helper()
+
+	value, err := strconv.ParseFloat(string(text), 64)
+	st.Assert(t, err, nil)
+
+	return value
 }
 
 //
@@ -138,6 +187,16 @@ func TestNew01(t *testing.T) {
 		st.Expect(t, d.PageNo(), 1)
 		st.Expect(t, len(finish(t, d, "new-"+c.size)), 1)
 	}
+}
+
+//
+// TestNew02 - the title is in the file without its emoji, as a text in two bytes a letter.
+//
+func TestNew02(t *testing.T) {
+	d := New(Options{Title: "Né 🎉7"})
+	d.SetCompression(false)
+
+	st.Expect(t, bytes.Contains(save(t, d, "title"), []byte("/Title (\xfe\xff\x00N\x00\xe9\x00 \x007)")), true)
 }
 
 //
@@ -211,6 +270,27 @@ func TestEnsureSpace01(t *testing.T) {
 }
 
 //
+// TestOnPage01 - what OnPage draws may be longer than a page. It goes on, and does not run itself again.
+//
+func TestOnPage01(t *testing.T) {
+	d := newTestDocument("letter")
+	d.OnPage(func() {
+		d.Text("", 10, Ink)
+		d.WrappedText(strings.Repeat("Terms\n", 60), d.Width, 14, "L")
+	})
+
+	d.AddPage()
+	d.AddPage()
+
+	pages := finish(t, d, "on-page-long")
+	st.Assert(t, len(pages), 5)
+
+	for i, lines := range []int{0, 47, 13, 47, 13} {
+		st.Expect(t, len(find(pages[i], "Terms")), lines)
+	}
+}
+
+//
 // TestFooter01 - every page has the text, its number and the number of pages, at the height of its paper.
 //
 func TestFooter01(t *testing.T) {
@@ -258,6 +338,27 @@ func TestFooter02(t *testing.T) {
 }
 
 //
+// TestGetStringWidth01 - a text can be measured before a style was set, and is then drawn in the usual one.
+//
+func TestGetStringWidth01(t *testing.T) {
+	measures := []func(d *Document){
+		func(d *Document) { d.Footer(d.Fit("Hilltop Studio", 220)) },
+		func(d *Document) { d.ShrinkToFit("Hilltop Studio", 220) },
+		func(d *Document) { d.Wrap("Hilltop Studio", 220) },
+		func(d *Document) { d.WrappedText("Hilltop Studio", 220, 14, "L") },
+	}
+
+	for _, measure := range measures {
+		d := newTestDocument("letter")
+		measure(d)
+
+		size, _ := d.GetFontSize()
+		st.Expect(t, size, 10.0)
+		st.Expect(t, len(finish(t, d, "measure-first")), 1)
+	}
+}
+
+//
 // TestFit01 - a text that fits stays as it is, and a longer one ends with an ellipsis inside the width.
 //
 func TestFit01(t *testing.T) {
@@ -272,6 +373,11 @@ func TestFit01(t *testing.T) {
 	st.Expect(t, strings.HasSuffix(long, "…"), true)
 	st.Expect(t, d.GetStringWidth(long) <= 60, true)
 	st.Expect(t, d.Fit("Café", 1), "…")
+
+	// One letter more would be too wide.
+	letters := d.Fit(strings.Repeat("x", 500), 100)
+	st.Expect(t, d.GetStringWidth(letters) <= 100, true)
+	st.Expect(t, d.GetStringWidth("x"+letters) > 100, true)
 	finish(t, d, "fit")
 }
 

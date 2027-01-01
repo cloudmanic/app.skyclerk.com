@@ -32,6 +32,10 @@ func TestCleanLines01(t *testing.T) {
 	st.Expect(t, CleanLines("one\ntwo\r\nthree\rfour\u2028five\u2029six"), []string{"one", "two", "three", "four", "five", "six"})
 	st.Expect(t, CleanLines(" a  b \n\n 🎉 c"), []string{"a b", "", "c"})
 	st.Expect(t, CleanLines(""), []string{""})
+
+	// A no-break space stays when it stands between two letters.
+	st.Expect(t, CleanLines("1\u202f234,50\u00a0€"), []string{"1\u00a0234,50\u00a0€"})
+	st.Expect(t, CleanLines("\u00a0a\u00a0 b\u00a0\u00a0c\n\u00a0"), []string{"a b\u00a0c", ""})
 }
 
 //
@@ -42,7 +46,7 @@ func TestWrap01(t *testing.T) {
 	d.Text("", 10, Ink)
 
 	st.Expect(t, d.Wrap("A short text", 200), []string{"A short text"})
-	st.Expect(t, d.Wrap("one\ntwo\n\nthree\n\n\n\n\nfour\n", 200), []string{"one", "two", "", "three", "", "", "four", ""})
+	st.Expect(t, d.Wrap("one\ntwo\n\nthree\n\n\n\n\nfour\n", 200), []string{"one", "two", "", "three", "", "", "four"})
 	st.Expect(t, d.Wrap("🎉\na", 200), []string{"", "a"})
 	st.Expect(t, len(d.Wrap("", 200)), 0)
 	st.Expect(t, len(d.Wrap(" \n 🎉 \n", 200)), 0)
@@ -54,6 +58,11 @@ func TestWrap01(t *testing.T) {
 
 	// A long word starts on its own line, and the words after it go on behind its last piece.
 	st.Expect(t, d.Wrap("a wordword b", d.GetStringWidth("wordw")), []string{"a", "wordw", "ord b"})
+
+	// An amount stays on one line.
+	amount := NewMoney("fr-FR", "EUR").Format(123456789)
+	lines := d.Wrap("Amount due "+amount, d.GetStringWidth("Amount due €1 234"))
+	st.Expect(t, lines, []string{"Amount due", CleanLines(amount)[0]})
 
 	// It also ends when not even one letter fits.
 	st.Expect(t, d.Wrap("éé", 0.1), []string{"é", "é"})
@@ -114,13 +123,13 @@ func TestWrappedText01(t *testing.T) {
 	}
 
 	d.SetXY(200, 100)
-	d.Text("", 9.5, Muted)
+	d.Text("B", 9.5, Muted)
 	d.WrappedText(strings.Join(lines, "\n"), 300, 14, "")
 
 	size, _ := d.GetFontSize()
 	red, green, blue := d.GetTextColor()
 	st.Expect(t, size, 9.5)
-	st.Expect(t, d.style, "")
+	st.Expect(t, d.style, "B")
 	st.Expect(t, Color{red, green, blue}, Muted)
 	st.Expect(t, d.GetX(), 200.0)
 
@@ -129,12 +138,16 @@ func TestWrappedText01(t *testing.T) {
 	st.Expect(t, near(d.GetY(), 54+40+24*14), true)
 
 	var got []string
+	pages := finish(t, d, "wrapped-text")
+	bold := find(pages[1], "Heading")[0].font
 
-	for _, page := range finish(t, d, "wrapped-text") {
+	for _, page := range pages {
 		for _, p := range page {
 			if strings.HasPrefix(p.text, "Line ") {
 				got = append(got, p.text)
 				st.Expect(t, p.x, 200.0)
+				st.Expect(t, p.font, bold)
+				st.Expect(t, p.size, 9.5)
 				st.Expect(t, p.y > 792-d.Bottom, true)
 			}
 		}

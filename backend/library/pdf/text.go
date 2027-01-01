@@ -9,12 +9,14 @@ package pdf
 import (
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/image/font/sfnt"
 
 	"app.skyclerk.com/backend/library/money"
 )
+
+// noBreakSpace holds together what belongs on one line, such as the groups of "1 234,50 €".
+const noBreakSpace = "\u00a0"
 
 // maxEmptyLines is how many empty lines in a row are kept, so that a text cannot push a page apart.
 const maxEmptyLines = 2
@@ -30,25 +32,24 @@ func CleanText(s string) string {
 }
 
 //
-// CleanLines does the same but keeps line breaks.
+// CleanLines does the same but keeps line breaks, and the spaces at which a line must not break.
 //
 func CleanLines(s string) []string {
 	lines := strings.Split(lineBreaks.Replace(s), "\n")
 
 	for i, line := range lines {
-		lines[i] = CleanText(line)
+		lines[i] = strings.Join(words(line), " ")
 	}
 
 	return lines
 }
 
 //
-// Wrap breaks text into lines that fit the width in the current font. Blank text has no lines.
+// Wrap breaks text into lines that fit the width in the current font. Blank text has no lines, and the
+// empty lines at the end of a text are dropped, because nobody sees them while typing.
 //
 func (d *Document) Wrap(s string, width float64) []string {
-	if len(CleanText(s)) == 0 {
-		return nil
-	}
+	d.needFont()
 
 	var lines []string
 	empty := 0
@@ -63,6 +64,10 @@ func (d *Document) Wrap(s string, width float64) []string {
 		if empty++; empty <= maxEmptyLines {
 			lines = append(lines, "")
 		}
+	}
+
+	for len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
+		lines = lines[:len(lines)-1]
 	}
 
 	return lines
@@ -92,13 +97,28 @@ func NewMoney(locale string, currency string) money.Formatter {
 }
 
 //
+// words divides text at its spaces, but not at a no-break space.
+//
+func words(s string) []string {
+	var list []string
+
+	for _, word := range strings.Split(drawable(s), " ") {
+		if parts := strings.Fields(word); len(parts) > 0 {
+			list = append(list, strings.Join(parts, noBreakSpace))
+		}
+	}
+
+	return list
+}
+
+//
 // wrapLine breaks one line of clean text at its spaces.
 //
 func (d *Document) wrapLine(text string, width float64) []string {
 	var lines []string
 	line := ""
 
-	for _, word := range strings.Fields(text) {
+	for _, word := range strings.Split(text, " ") {
 		if len(line) > 0 && d.GetStringWidth(line+" "+word) <= width {
 			line += " " + word
 			continue
@@ -123,13 +143,19 @@ func (d *Document) wrapLine(text string, width float64) []string {
 //
 func (d *Document) breakWord(word string, width float64) []string {
 	var pieces []string
-	start := 0
+	start, units := 0, 0
+	_, size := d.GetFontSize()
 
+	// It adds up the letters in the whole units of the font, as GetStringWidth does, so that both agree.
 	for i, r := range word {
-		if i > start && d.GetStringWidth(word[start:i+utf8.RuneLen(r)]) > width {
+		letter := d.GetStringSymbolWidth(string(r))
+
+		if i > start && float64(units+letter)*size/1000 > width {
 			pieces = append(pieces, word[start:i])
-			start = i
+			start, units = i, 0
 		}
+
+		units += letter
 	}
 
 	return append(pieces, word[start:])
@@ -151,15 +177,16 @@ func (d *Document) ensureSpaceInStyle(height float64) {
 
 //
 // drawable drops the characters that break the PDF library, such as emoji, and turns every kind of space
-// into a plain one.
+// into a plain one or a no-break one.
 //
 func drawable(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
+		switch {
+		case r == '\u00a0' || r == '\u202f':
+			return '\u00a0'
+		case unicode.IsSpace(r):
 			return ' '
-		}
-
-		if r > 0xFFFF || !unicode.IsPrint(r) {
+		case r > 0xFFFF || !unicode.IsPrint(r):
 			return -1
 		}
 

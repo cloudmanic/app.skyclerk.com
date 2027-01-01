@@ -19,6 +19,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/nbio/st"
@@ -94,7 +96,7 @@ func encodeJPEG(t *testing.T, picture image.Image) []byte {
 //
 // pngFile builds a PNG from its header and its pixels, for kinds that Go can read but not write.
 //
-func pngFile(width int, height int, interlaced byte, pixels []byte) []byte {
+func pngFile(width int, height int, bits byte, interlaced byte, pixels []byte) []byte {
 	var packed bytes.Buffer
 	writer := zlib.NewWriter(&packed)
 	writer.Write(pixels)
@@ -102,7 +104,7 @@ func pngFile(width int, height int, interlaced byte, pixels []byte) []byte {
 
 	header := binary.BigEndian.AppendUint32(nil, uint32(width))
 	header = binary.BigEndian.AppendUint32(header, uint32(height))
-	header = append(header, 8, 6, 0, 0, interlaced)
+	header = append(header, bits, 6, 0, 0, interlaced)
 	file := []byte("\x89PNG\r\n\x1a\n")
 
 	for _, chunk := range []struct {
@@ -136,7 +138,7 @@ func encodeInterlaced(picture *image.NRGBA) []byte {
 		}
 	}
 
-	return pngFile(width, height, 1, pixels)
+	return pngFile(width, height, 8, 1, pixels)
 }
 
 //
@@ -205,10 +207,7 @@ func TestLoadImage01(t *testing.T) {
 		d := newTestDocument("letter")
 		d.DrawImage(img, d.Margin, d.Margin, 160, 48, "L")
 		d.Text("", 10, Ink)
-		finish(t, d, "image-"+c.name)
-
-		file, err := d.Bytes()
-		st.Assert(t, err, nil)
+		file := save(t, d, "image-"+c.name)
 		st.Expect(t, len(imageInPage.FindAll(file, -1)), 1)
 		st.Expect(t, bytes.Contains(file, []byte("/SMask")), !got.(interface{ Opaque() bool }).Opaque())
 	}
@@ -231,8 +230,9 @@ func TestLoadImage02(t *testing.T) {
 		"damaged.png": damaged,
 		"cut.png":     good[:len(good)/2],
 		"cut.jpg":     encodeJPEG(t, gradient(300, 300, color.NRGBA{200, 30, 30, 255}))[:900],
-		"huge.png":    pngFile(20_000, 1_001, 0, nil),
-		"larger.png":  pngFile(1<<31-1, 1<<31-1, 0, nil),
+		"huge.png":    pngFile(20_000, 1_001, 8, 0, nil),
+		"larger.png":  pngFile(1<<31-1, 1<<31-1, 8, 0, nil),
+		"deep.png":    pngFile(10_000, 1_001, 16, 0, nil),
 		"moving.gif":  moving.Bytes(),
 	}
 
@@ -242,7 +242,12 @@ func TestLoadImage02(t *testing.T) {
 		img, err := LoadImage(writePicture(t, name, data))
 
 		if err == nil {
-			t.Errorf("%s was not refused", name)
+			t.Fatalf("%s was not refused", name)
+		}
+
+		// These are refused for their size, before the pixels are read.
+		if name == "huge.png" || name == "deep.png" {
+			st.Expect(t, strings.Contains(err.Error(), " pixels"), true)
 		}
 
 		width, height := d.DrawImage(img, 54, 54, 160, 48, "L")
@@ -312,6 +317,53 @@ func TestLoadImage04(t *testing.T) {
 }
 
 //
+// TestLoadImage05 - a photo that was taken with the camera on its side is turned upright.
+//
+func TestLoadImage05(t *testing.T) {
+	photo := encodeJPEG(t, gradient(60, 20, color.NRGBA{0, 0, 0, 255}))
+
+	// The part of a JPEG in which a camera stores how it was held: 6 is a quarter turn.
+	turn := []byte("\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00")
+	turned := append(append(bytes.Clone(photo[:2]), turn...), photo[2:]...)
+
+	img, err := LoadImage(writePicture(t, "turned.jpg", turned))
+	st.Assert(t, err, nil)
+	st.Expect(t, []int{img.width, img.height}, []int{20, 60})
+
+	// The dark corner goes from the top left to the top right.
+	got, err := png.Decode(bytes.NewReader(img.data))
+	st.Assert(t, err, nil)
+	left, _, _, _ := got.At(0, 59).RGBA()
+	right, _, _, _ := got.At(19, 0).RGBA()
+	st.Expect(t, right < left, true)
+}
+
+//
+// TestShrink01 - a large picture is mixed and not picked from, and needs little memory on the way.
+//
+func TestShrink01(t *testing.T) {
+	stripes := image.NewGray(image.Rect(0, 0, 4000, 4000))
+
+	for i := range stripes.Pix {
+		stripes.Pix[i] = uint8(i % 2 * 255)
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	small := shrink(stripes)
+	runtime.ReadMemStats(&after)
+
+	// In one step it would take 100 MB.
+	st.Expect(t, after.TotalAlloc-before.TotalAlloc < 70<<20, true)
+	st.Expect(t, small.Bounds(), image.Rect(0, 0, 800, 800))
+
+	for _, at := range []image.Point{{100, 100}, {401, 400}, {655, 700}} {
+		gray := small.NRGBAAt(at.X, at.Y).R
+		st.Expect(t, gray > 120 && gray < 136, true)
+	}
+}
+
+//
 // TestDrawImage01 - the shape is kept inside the box, a small picture is not made larger, and the box
 // decides the place.
 //
@@ -345,9 +397,7 @@ func TestDrawImage01(t *testing.T) {
 		st.Expect(t, near(height, c.high), true)
 		st.Expect(t, []float64{afterX, afterY}, []float64{x, y})
 
-		finish(t, d, "draw-image")
-		file, _ := d.Bytes()
-		place := imageInPage.FindSubmatch(file)
+		place := imageInPage.FindSubmatch(save(t, d, "draw-image"))
 		st.Assert(t, len(place), 5)
 		st.Expect(t, near(number(t, place[1]), c.wide), true)
 		st.Expect(t, near(number(t, place[2]), c.high), true)
@@ -374,8 +424,7 @@ func TestDrawImage02(t *testing.T) {
 	d.DrawImage(again, 54, 54, 50, 50, "L")
 	d.DrawImage(other, 154, 54, 50, 50, "L")
 
-	finish(t, d, "draw-image-twice")
-	file, _ := d.Bytes()
+	file := save(t, d, "draw-image-twice")
 	st.Expect(t, len(imageInPage.FindAll(file, -1)), 3)
 	st.Expect(t, bytes.Count(file, []byte("/Subtype /Image")), 2)
 }

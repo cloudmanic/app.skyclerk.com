@@ -13,6 +13,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/go-pdf/fpdf"
@@ -64,11 +65,12 @@ type Document struct {
 	Width  float64 // the width between the margins
 	Bottom float64 // the lowest position for content; the footer is below it
 
-	footer string
-	onPage func()
-	style  string  // the style that Text was given last, because fpdf does not tell it
-	top    float64 // where the content of this page starts
-	file   []byte  // the finished file, because fpdf writes it only once
+	footer  string
+	onPage  func()
+	drawing bool    // true while onPage runs
+	style   string  // the style that Text was given last, because fpdf does not tell it
+	top     float64 // where the content of this page starts
+	file    []byte  // the finished file, because fpdf writes it only once
 }
 
 //
@@ -123,13 +125,19 @@ func (d *Document) OnPage(draw func()) {
 }
 
 //
-// AddPage starts a new page. It hides the one of fpdf, so that no page misses what OnPage draws.
+// AddPage starts a new page. It hides the one of fpdf, so that no page misses what OnPage draws. A page
+// that OnPage itself starts, because its text is too long, does not run it again: that would never end.
 //
 func (d *Document) AddPage() {
+	// The footer of the page that ends here changes the style, and fpdf sets only its own one back.
+	style := d.style
 	d.Fpdf.AddPage()
+	d.style = style
 
-	if d.PageNo() > 1 && d.onPage != nil {
+	if d.PageNo() > 1 && d.onPage != nil && !d.drawing {
+		d.drawing = true
 		d.onPage()
+		d.drawing = false
 	}
 
 	d.top = d.GetY()
@@ -166,8 +174,9 @@ func (d *Document) Rule(color Color, weight float64) {
 }
 
 //
-// Text sets the style ("" or "B"), size and color of the text that follows. It hides the one of fpdf,
-// which draws a text at a position and is still there as d.Fpdf.Text.
+// Text sets the style ("" or "B"), size and color of the text that follows. Use it and not SetFont, or a
+// text that goes on over pages loses its style. It hides the one of fpdf, which draws a text at a position
+// and is still there as d.Fpdf.Text.
 //
 func (d *Document) Text(style string, size float64, color Color) {
 	d.style = style
@@ -183,6 +192,16 @@ func (d *Document) Fill(color Color) {
 }
 
 //
+// GetStringWidth measures a text in the current font. It hides the one of fpdf, which crashes when no
+// font was set yet.
+//
+func (d *Document) GetStringWidth(s string) float64 {
+	d.needFont()
+
+	return d.Fpdf.GetStringWidth(s)
+}
+
+//
 // Fit shortens a text with an ellipsis until it fits the width in the current font. Clean the text first.
 //
 func (d *Document) Fit(s string, width float64) string {
@@ -190,13 +209,13 @@ func (d *Document) Fit(s string, width float64) string {
 		return s
 	}
 
+	// The first length that is too long. A text has no limit, so trying every length could take seconds.
 	runes := []rune(s)
+	tooLong := sort.Search(len(runes), func(n int) bool {
+		return d.GetStringWidth(string(runes[:n])+"…") > width
+	})
 
-	for len(runes) > 0 && d.GetStringWidth(string(runes)+"…") > width {
-		runes = runes[:len(runes)-1]
-	}
-
-	return strings.TrimSpace(string(runes)) + "…"
+	return strings.TrimSpace(string(runes[:max(0, tooLong-1)])) + "…"
 }
 
 //
@@ -228,6 +247,16 @@ func (d *Document) Bytes() ([]byte, error) {
 	d.file = buf.Bytes()
 
 	return d.file, nil
+}
+
+//
+// needFont sets the usual text style when the document has no font yet. New cannot do it, because every
+// change of the font is written into the page.
+//
+func (d *Document) needFont() {
+	if d.GetFontDesc("", "").Ascent == 0 {
+		d.Text("", 10, Ink)
+	}
 }
 
 //

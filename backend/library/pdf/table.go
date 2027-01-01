@@ -13,15 +13,20 @@ const (
 	headingHeight = 16.0
 	headingRule   = 0.8
 	rowRule       = 0.4
+
+	// A flexible column gets at least this, and text is not printed smaller than can be read.
+	leastWidth = 60.0
+	leastSize  = 4.0
 )
 
 // Column describes one column. Columns with Width 0 share the space that is left. When no column has
-// Width 0, all of them grow or shrink together until they fill the page.
+// Width 0, all of them grow or shrink together until they fill the page. When the widths leave too little
+// for the columns with Width 0, for example on a narrower paper, the others shrink together.
 type Column struct {
 	Title string
 	Width float64
 	Align string // "L" (default), "R" or "C"
-	Wrap  bool   // true: more lines. false: one line, and the font shrinks when the text is too wide
+	Wrap  bool   // true: more lines. false: one line; a text that is too wide shrinks, and then gets an ellipsis
 }
 
 // Row is one line of the table.
@@ -122,16 +127,21 @@ func (d *Document) columnWidths(columns []Column) []float64 {
 		}
 	}
 
+	share, scale := 0.0, room/fixed
+
+	if flexible > 0 {
+		least := min(leastWidth, room/float64(len(columns)))
+		share = max((room-fixed)/flexible, least)
+		scale = min(1, (room-share*flexible)/fixed)
+	}
+
 	widths := make([]float64, len(columns))
 
 	for i, column := range columns {
-		switch {
-		case flexible == 0:
-			widths[i] = column.Width * room / fixed
-		case column.Width == 0:
-			widths[i] = (room - fixed) / flexible
-		default:
-			widths[i] = column.Width
+		widths[i] = column.Width * scale
+
+		if column.Width == 0 {
+			widths[i] = share
 		}
 	}
 
@@ -228,6 +238,12 @@ func (d *Document) drawLine(columns []Column, widths []float64, texts []string, 
 	for i, text := range texts {
 		if len(text) > 0 {
 			d.ShrinkToFit(text, widths[i])
+
+			if small, _ := d.GetFontSize(); small < leastSize {
+				d.SetFontSize(leastSize)
+				text = d.Fit(text, widths[i])
+			}
+
 			d.SetX(x)
 			d.CellFormat(widths[i], height, text, "", 0, columns[i].Align, false, 0, "")
 			d.SetFontSize(size)
