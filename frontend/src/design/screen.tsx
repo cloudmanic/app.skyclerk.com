@@ -62,6 +62,8 @@ interface ScreenProps {
   hero?: ReactNode
   /** The buttons at the foot of the screen. Keep the main action here. */
   bottom?: ReactNode
+  /** Lets the buttons at the foot take the whole width while the page is narrow, for a form that has one column there. */
+  bottomFills?: boolean
   children?: ReactNode
 }
 
@@ -132,7 +134,7 @@ function Headline({ title, headline, small }: { title: string; headline?: ReactN
 /**
  * A screen on the page: the hero on top, or beside the page when `placement` is `side` and there is room.
  */
-function PageScreen({ title, headline, trailing, tone = 'hero', width = 'regular', placement = 'top', back, backLabel, hidesHeadline, hero, bottom, children, env }: ScreenProps & { env: ScreenEnv }) {
+function PageScreen({ title, headline, trailing, tone = 'hero', width = 'regular', placement = 'top', back, backLabel, hidesHeadline, hero, bottom, bottomFills, children, env }: ScreenProps & { env: ScreenEnv }) {
   const surface = tone === 'sun' ? 'surface-sun' : 'surface-hero'
   const top = <TopLine back={back} backLabel={backLabel} trailing={trailing} env={env} hasBottom={Boolean(bottom)} />
   const head = hidesHeadline ? <h1 className="sr-only">{title}</h1> : <Headline title={title} headline={headline} />
@@ -166,7 +168,7 @@ function PageScreen({ title, headline, trailing, tone = 'hero', width = 'regular
       {bottom && (
         <Keys>
           <div className={cx('mx-auto w-full px-6 lg:px-10', WIDTHS[width])}>
-            <div className="flex max-w-[560px] gap-2.5">{bottom}</div>
+            <div className={cx('flex gap-2.5', bottomFills ? 'lg:max-w-[560px]' : 'max-w-[560px]')}>{bottom}</div>
           </div>
         </Keys>
       )}

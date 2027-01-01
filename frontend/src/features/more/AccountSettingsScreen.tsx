@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { Eraser, Receipt, Trash2 } from 'lucide-react'
 import { useBilling } from '../../api/billing'
-import { useAccount, useRefreshMe } from '../../api/core'
+import { useAccount, useRefresh, useRefreshMe } from '../../api/core'
 import type { Account } from '../../api/types'
 import { useUsers } from '../../api/users'
 import { Pill } from '../../design/buttons'
@@ -88,6 +88,7 @@ function MemberView({ account }: { account: Account }) {
  */
 function OwnerSettings({ account }: { account: Account }) {
   const overlay = useOverlay()
+  const refresh = useRefresh()
   const refreshMe = useRefreshMe()
   const users = useUsers()
   const billing = useBilling()
@@ -128,7 +129,8 @@ function OwnerSettings({ account }: { account: Account }) {
     setBusy(true)
     try {
       await saveAccount(account, { name, ...money })
-      await refreshMe()
+      // The business profile holds the name too. Its form would save an old copy back.
+      await Promise.all([refreshMe(), refresh('business-profile')])
       overlay.toast('Your account has been updated.')
     } catch (error) {
       const forName = fieldError(error, 'name')

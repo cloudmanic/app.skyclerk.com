@@ -176,7 +176,7 @@ function ProfileForm({ profile }: { profile: BusinessProfile }) {
       const wrong = FIELDS.filter((field) => fieldError(error, field))
       setProblems(Object.fromEntries(wrong.map((field) => [field, fieldError(error, field)])))
       if (wrong.length === 0) setFormProblem(errorMessage(error))
-      else document.getElementById(fieldId(wrong[0]))?.focus()
+      else showField(wrong[0])
     } finally {
       setBusy(false)
     }
@@ -195,6 +195,7 @@ function ProfileForm({ profile }: { profile: BusinessProfile }) {
         width="wide"
         back="/more"
         hero={<p className="t-body mt-2 text-ink2">Your name, address and logo print at the top of every invoice.</p>}
+        bottomFills
         bottom={
           <div className="flex w-full flex-col gap-2.5">
             <FormError>{formProblem}</FormError>
@@ -239,7 +240,8 @@ function ProfileForm({ profile }: { profile: BusinessProfile }) {
                   onClick={() => void pickTimeZone()}
                 />
                 <FieldRow label="Week starts" problem={problems.week_start}>
-                  <WordTabs label="Week starts" look="loop" value={fields.week_start} onChange={(value) => change('week_start', value)} segments={WEEK_STARTS} />
+                  {/* The label is as wide as its column, so the loop starts after it and not in the gap. */}
+                  <WordTabs label="Week starts" look="loop" className="!ml-0" value={fields.week_start} onChange={(value) => change('week_start', value)} segments={WEEK_STARTS} />
                 </FieldRow>
               </FormSection>
             </>
@@ -255,6 +257,15 @@ function ProfileForm({ profile }: { profile: BusinessProfile }) {
  */
 function fieldId(field: keyof BusinessProfileInput): string {
   return `business-${field}`
+}
+
+/**
+ * Gives a field the keyboard, and moves it to the middle of the screen, where the save button does not cover it.
+ */
+function showField(field: keyof BusinessProfileInput) {
+  const control = document.getElementById(fieldId(field))
+  control?.focus({ preventScroll: true })
+  control?.scrollIntoView({ block: 'center' })
 }
 
 /**

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,9 @@ import (
 
 // maxLogoSide is the longest side of a logo in pixels.
 const maxLogoSide = 6000
+
+// maxLogoName is how much of a file name is kept, in bytes. The disk takes 255, and the thumbnail needs some more.
+const maxLogoName = 150
 
 // logoLimits are for the picture that prints at the top of an invoice.
 var logoLimits = uploadLimits{
@@ -221,19 +225,24 @@ func checkLogoPicture(filePath string) (string, error) {
 
 //
 // logoFileName returns the name to store a logo under. Its ending follows the picture itself, because the
-// thumbnail is drawn in the format that the ending names.
+// thumbnail is drawn in the format that the ending names. A name that the disk would refuse is cut.
 //
 func logoFileName(name string, format string) string {
 	name = filepath.Base(name)
 	ending := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ending)
+	known := logoExtensions[format]
 
-	for _, known := range logoExtensions[format] {
-		if strings.EqualFold(ending, known) {
-			return name
-		}
+	if !slices.Contains(known, strings.ToLower(ending)) {
+		ending = known[0]
 	}
 
-	return strings.TrimSuffix(name, ending) + logoExtensions[format][0]
+	if len(stem) > maxLogoName {
+		// The cut can be in the middle of a letter, which then goes too.
+		stem = strings.ToValidUTF8(stem[:maxLogoName], "")
+	}
+
+	return stem + ending
 }
 
 //

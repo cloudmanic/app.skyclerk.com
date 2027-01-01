@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/jinzhu/gorm"
 	"github.com/nbio/st"
 )
 
@@ -71,6 +72,24 @@ func TestUpdateBusinessProfile01(t *testing.T) {
 }
 
 //
+// TestUpdateBusinessProfile02 - the form and the logo each write their own columns only, so neither can undo what
+// another request saves at the same moment.
+//
+func TestUpdateBusinessProfile02(t *testing.T) {
+	db, _, _ := newMemberTestDB(t)
+	failWrites(t, db, "UPDATE OF owner_id, billing_id, locale, currency, starred, logo_file_id ON accounts")
+
+	_, err := db.UpdateBusinessProfile(33, BusinessProfileInput{Name: "New name", TimeZone: "America/Denver", WeekStart: "sunday"})
+	st.Expect(t, err, nil)
+
+	st.Assert(t, db.New().Exec("DROP TRIGGER stop").Error, nil)
+	failWrites(t, db, "UPDATE OF name, address, tax_id, time_zone, week_start, currency ON accounts")
+
+	_, err = db.SetBusinessLogo(33, 5)
+	st.Expect(t, err, nil)
+}
+
+//
 // TestSetFirstTimeZone01 - a stored zone that the server does not know counts as never set.
 //
 func TestSetFirstTimeZone01(t *testing.T) {
@@ -90,6 +109,26 @@ func TestSetFirstTimeZone01(t *testing.T) {
 	profile, err = db.SetFirstTimeZone(33, "Europe/Paris")
 	st.Expect(t, err, nil)
 	st.Expect(t, profile.TimeZone, "America/Denver")
+}
+
+//
+// TestSetFirstTimeZone02 - a zone that somebody chooses after this request looked for one stays.
+//
+func TestSetFirstTimeZone02(t *testing.T) {
+	db, _, _ := newMemberTestDB(t)
+	chosen := false
+
+	db.Callback().Query().After("gorm:query").Register("test:choose_zone", func(scope *gorm.Scope) {
+		if !chosen {
+			chosen = true
+			st.Assert(t, db.New().Exec("UPDATE accounts SET time_zone = 'Europe/Paris' WHERE id = 33").Error, nil)
+		}
+	})
+
+	profile, err := db.SetFirstTimeZone(33, "America/Denver")
+	st.Expect(t, err, nil)
+	st.Expect(t, chosen, true)
+	st.Expect(t, profile.TimeZone, "Europe/Paris")
 }
 
 /* End File */

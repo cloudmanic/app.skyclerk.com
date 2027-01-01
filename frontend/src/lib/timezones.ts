@@ -6,14 +6,26 @@
 
 import type { PickOption } from '../design/overlays'
 
-/** Cities that the browser's list still knows by an older name. */
-const CITY_NAMES: Record<string, string> = {
-  'America/Godthab': 'Nuuk',
-  'Asia/Calcutta': 'Kolkata',
-  'Asia/Katmandu': 'Kathmandu',
-  'Asia/Rangoon': 'Yangon',
-  'Asia/Saigon': 'Ho Chi Minh City',
-  'Europe/Kiev': 'Kyiv',
+/** Zones that got a new name. Many browsers list the old one, and the two are the same zone. */
+const NEW_NAMES: Record<string, string> = {
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Coral_Harbour': 'America/Atikokan',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
 }
 
 /** A time zone in words. */
@@ -40,10 +52,17 @@ export function browserTimeZone(): string {
 }
 
 /**
+ * Returns the name a zone has today.
+ */
+function newName(zone: string): string {
+  return NEW_NAMES[zone] ?? zone
+}
+
+/**
  * Puts a time zone in words for a person who knows cities, not zone names.
  */
 export function describeTimeZone(zone: string, now: Date = new Date()): TimeZoneWords {
-  const city = CITY_NAMES[zone] ?? (zone.split('/').pop() ?? '').replaceAll('_', ' ')
+  const city = (newName(zone).split('/').pop() ?? '').replaceAll('_', ' ')
   try {
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'longGeneric' }).formatToParts(now)
     const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? ''
@@ -58,14 +77,17 @@ export function describeTimeZone(zone: string, now: Date = new Date()): TimeZone
 
 /**
  * The time zones to choose from: the one of this browser first, then the others by city. The chosen zone is
- * added when this browser's list does not have it, so that it can always be seen and kept.
+ * added when this browser's list does not have it, so that it can always be seen and kept. A zone with an old
+ * and a new name is there once, and the search finds it by both.
  */
 export function timeZoneOptions(chosen: string, now: Date = new Date(), own: string = browserTimeZone()): Array<PickOption<string>> {
-  const zones = new Set(Intl.supportedValuesOf('timeZone'))
-  for (const zone of [own, chosen]) if (zone) zones.add(zone)
-  const options = [...zones].map((zone) => {
-    const { city, name, detail } = describeTimeZone(zone, now)
-    return { value: zone, label: city, detail: detail || undefined, keywords: `${name} ${zone} ${zone.replaceAll('_', ' ')}` }
+  const zones = new Map<string, string>()
+  for (const zone of [...Intl.supportedValuesOf('timeZone'), own, chosen]) if (zone) zones.set(newName(zone), zone)
+  const options = [...zones].map(([name, zone]) => {
+    const words = describeTimeZone(zone, now)
+    return { value: zone, label: words.city, detail: words.detail || undefined, keywords: [words.name, zone, name, name.replaceAll('_', ' ')].join(' ') }
   })
-  return options.sort((a, b) => Number(b.value === own) - Number(a.value === own) || a.label.localeCompare(b.label) || a.value.localeCompare(b.value))
+  /** Says whether a choice is the zone of this browser. */
+  const isOwn = (option: PickOption<string>) => Boolean(own) && newName(option.value) === newName(own)
+  return options.sort((a, b) => Number(isOwn(b)) - Number(isOwn(a)) || a.label.localeCompare(b.label) || a.value.localeCompare(b.value))
 }

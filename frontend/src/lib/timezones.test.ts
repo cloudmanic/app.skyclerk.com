@@ -50,6 +50,19 @@ describe('timeZoneOptions', () => {
     ])
   })
 
+  it('has a renamed zone once, as it is stored, and finds it by both names', () => {
+    vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/Denver', 'Asia/Calcutta'])
+    const options = timeZoneOptions('Asia/Kolkata', NOW, 'Asia/Calcutta')
+    expect(options.map((option) => [option.value, option.label])).toEqual([
+      ['Asia/Kolkata', 'Kolkata'],
+      ['America/Denver', 'Denver'],
+    ])
+    const [listed] = timeZoneOptions('America/Denver', NOW, 'Asia/Calcutta')
+    expect(listed).toMatchObject({ value: 'Asia/Calcutta', label: 'Kolkata' })
+    expect(listed.keywords).toContain('Asia/Calcutta')
+    expect(listed.keywords).toContain('Asia/Kolkata')
+  })
+
   it('has every zone once, and none without a name', () => {
     const options = timeZoneOptions('America/Denver', NOW, 'America/Denver')
     expect(new Set(options.map((option) => option.value)).size).toBe(options.length)

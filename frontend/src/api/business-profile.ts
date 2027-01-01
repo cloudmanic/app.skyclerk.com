@@ -15,11 +15,8 @@ import { useAccountQuery, type ReadOptions } from './query'
 /** The biggest logo the server takes: 5 MB. */
 export const MAX_LOGO_BYTES = 5 * 1024 * 1024
 
-/** The kinds of picture a logo can be. */
-const LOGO_TYPES = ['image/png', 'image/jpeg']
-
-/** The same kinds, written for the `accept` of a file input. */
-export const LOGO_ACCEPT = LOGO_TYPES.join(',')
+/** The kinds of picture a logo can be, written for the `accept` of a file input. */
+export const LOGO_ACCEPT = 'image/png,image/jpeg'
 
 /** The part of the profile that the form changes. */
 export interface BusinessProfileInput {
@@ -107,22 +104,15 @@ export async function saveBusinessProfile(input: BusinessProfileInput): Promise<
 }
 
 /**
- * Says why a picture cannot be the logo, or nothing when it can. The server looks inside the file. This only
- * saves sending one that it will refuse.
- */
-function logoProblem(file: File): string | null {
-  if (file.type && !LOGO_TYPES.includes(file.type.toLowerCase())) return 'Choose a PNG or JPEG.'
-  if (file.size > MAX_LOGO_BYTES) return 'A logo can be up to 5 MB.'
-  return null
-}
-
-/**
- * Uploads a picture as the logo and returns the profile with it. A refusal has its reason under the `file`
- * field, also when nothing was sent.
+ * Uploads a picture as the logo and returns the profile with it. A file that is too big is refused before it is
+ * sent, in the words of the server. Only the server can tell what kind of picture it is: a browser goes by the
+ * ending of the name.
  */
 export async function uploadLogo(file: File): Promise<BusinessProfile> {
-  const problem = logoProblem(file)
-  if (problem) throw new ApiError(400, problem, { file: problem })
+  if (file.size > MAX_LOGO_BYTES) {
+    const problem = 'A logo can be up to 5 MB.'
+    throw new ApiError(400, problem, { file: problem })
+  }
   const form = new FormData()
   form.append('file', file)
   const saved = await api.post<BusinessProfile>('/business-profile/logo', form)

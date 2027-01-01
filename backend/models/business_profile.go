@@ -31,6 +31,9 @@ const (
 // websiteHost is a name with at least one dot, such as example.com. Letters of every language are allowed.
 var websiteHost = regexp.MustCompile(`^([\pL\pN]([\pL\pM\pN-]*[\pL\pM\pN])?\.)+\pL([\pL\pM\pN-]*[\pL\pM\pN])?$`)
 
+// websiteScheme is the start of an address that names its scheme, such as https://.
+var websiteScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
+
 // BusinessProfileInput is the part of a business profile that a person can change.
 type BusinessProfileInput struct {
 	Name         string `json:"name"`
@@ -288,7 +291,7 @@ func validateWebsite(website string) error {
 	problem := errors.New("Type a web address, such as example.com.")
 	address := website
 
-	if !strings.Contains(address, "://") {
+	if !websiteScheme.MatchString(address) {
 		address = "https://" + address
 	}
 

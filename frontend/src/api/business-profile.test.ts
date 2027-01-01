@@ -6,7 +6,6 @@
 
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '../lib/api'
 import { setAccountId } from '../lib/session'
 import { signInForTest } from '../test/render'
 import { failFields, json, mockServer } from '../test/server'
@@ -82,18 +81,17 @@ describe('uploadLogo', () => {
     expect((body.get('file') as File).name).toBe('logo.png')
   })
 
-  it.each([
-    ['a picture over 5 MB', picture('logo.png', 'image/png', MAX_LOGO_BYTES + 1), 'A logo can be up to 5 MB.'],
-    ['another kind of picture', picture('logo.gif', 'image/gif'), 'Choose a PNG or JPEG.'],
-  ])('refuses %s without sending it', async (_what, file, message) => {
+  it('refuses a picture over 5 MB without sending it', async () => {
     const server = mockServer()
-    await expect(uploadLogo(file)).rejects.toMatchObject({ message, fields: { file: message } })
+    const message = 'A logo can be up to 5 MB.'
+    await expect(uploadLogo(picture('logo.png', 'image/png', MAX_LOGO_BYTES + 1))).rejects.toMatchObject({ message, fields: { file: message } })
     expect(server.requests).toHaveLength(0)
   })
 
-  it('lets the server decide about a file that the browser cannot name the kind of', async () => {
-    mockServer({ [`POST ${PROFILE}/logo`]: failFields({ file: 'Choose a PNG or JPEG.' }) })
-    await expect(uploadLogo(picture('logo', ''))).rejects.toBeInstanceOf(ApiError)
+  it('lets the server decide what kind of picture it is, as the name can be wrong', async () => {
+    const server = mockServer({ [`POST ${PROFILE}/logo`]: failFields({ file: 'Choose a PNG or JPEG.' }) })
+    await expect(uploadLogo(picture('logo.webp', 'image/webp'))).rejects.toMatchObject({ fields: { file: 'Choose a PNG or JPEG.' } })
+    expect(server.requests).toHaveLength(1)
   })
 })
 

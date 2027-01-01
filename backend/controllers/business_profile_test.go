@@ -260,7 +260,7 @@ func TestUpdateBusinessProfile02(t *testing.T) {
 	for field, values := range map[string][]string{
 		"name":      {strings.Repeat("é", 50)},
 		"email":     {"", "first.last+tag@mail.studio.example"},
-		"website":   {"", "Studio.Example", "https://www.studio.example/", "http://studio.example:8080", "studio.example/work", "bücher.example"},
+		"website":   {"", "Studio.Example", "https://www.studio.example/", "http://studio.example:8080", "studio.example/work", "studio.example/?next=https://other.example", "bücher.example"},
 		"time_zone": {"UTC", "Asia/Kolkata", "America/Argentina/Buenos_Aires"},
 	} {
 		for _, value := range values {
@@ -459,14 +459,27 @@ func TestUploadLogo02(t *testing.T) {
 }
 
 //
+// TestLogoFileName01 - the ending says what the picture is, and a long name is cut between two letters.
+//
+func TestLogoFileName01(t *testing.T) {
+	st.Expect(t, logoFileName("Our Logo.PNG", "png"), "Our Logo.PNG")
+	st.Expect(t, logoFileName("logo.jpeg", "jpeg"), "logo.jpeg")
+	st.Expect(t, logoFileName("logo.v2", "png"), "logo.png")
+	st.Expect(t, logoFileName("../../etc/logo", "jpeg"), "logo.jpg")
+	st.Expect(t, logoFileName(strings.Repeat("é", 200)+".png", "png"), strings.Repeat("é", 75)+".png")
+	st.Expect(t, logoFileName("a"+strings.Repeat("é", 200)+".png", "png"), "a"+strings.Repeat("é", 74)+".png")
+}
+
+//
 // TestUploadLogo03 - a logo at the limit of the PDF toolkit is accepted, and the stored file can be drawn.
 //
 func TestUploadLogo03(t *testing.T) {
 	s := newRoleTest(t)
 	newFakeStore(t)
 
+	// The name is longer than a disk takes.
 	wide := picture(t, "png", 6000, 3333)
-	st.Expect(t, s.upload(s.owner, "logo.png", wide).Code, 200)
+	st.Expect(t, s.upload(s.owner, strings.Repeat("logo", 80)+".png", wide).Code, 200)
 
 	path := filepath.Join(t.TempDir(), "logo.png")
 	st.Assert(t, os.WriteFile(path, wide, 0644), nil)

@@ -297,7 +297,7 @@ kept, because invoices that were sent still print it. What the file is comes fro
 | is not a PNG or JPEG, or is damaged | "Choose a PNG or JPEG." |
 | is over 5 MB (5 × 1024 × 1024 bytes) | "A logo can be up to 5 MB." |
 | is over 6000 pixels wide or high | "That picture is too large. Use one up to 6000 pixels wide." |
-| has more pixels than a PDF can take, which is 20 million | "That picture is too large. Use a smaller one." |
+| has more pixels than a PDF can take: 20 million, or 10 million with 16 bits per color or in CMYK | "That picture is too large. Use a smaller one." |
 
 #### `DELETE /business-profile/logo`
 
