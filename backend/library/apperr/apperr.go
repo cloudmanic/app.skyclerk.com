@@ -28,6 +28,7 @@ const (
 	CodeDuplicate        = "duplicate"
 	CodeClientUuidInUse  = "client_uuid_in_use"
 	CodeOwnerRequired    = "owner_required"
+	CodeTimerRunning     = "timer_running"
 	CodeTooManyRequests  = "too_many_requests"
 	CodeServerError      = "server_error"
 )

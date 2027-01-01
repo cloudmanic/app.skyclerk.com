@@ -151,4 +151,18 @@ func TestClearAccount01(t *testing.T) {
 	st.Expect(t, hasAccess(t, db, 33, admin.Id), true)
 }
 
+//
+// TestClearAccount02 - clearing the books removes the tasks of this business only.
+//
+func TestClearAccount02(t *testing.T) {
+	db := newTaskTestDB(t)
+	addTask(t, db, 33, "Design")
+	addTask(t, db, 34, "Design")
+
+	db.ClearAccount(33)
+
+	st.Expect(t, taskNames(t, db, 33), "")
+	st.Expect(t, taskNames(t, db, 34), "Design")
+}
+
 /* End File */
