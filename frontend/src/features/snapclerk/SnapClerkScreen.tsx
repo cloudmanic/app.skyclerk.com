@@ -21,7 +21,7 @@ import { ReceiptRow } from './ReceiptRow'
 import { SnapClerkWelcome } from './SnapClerkWelcome'
 import { SnapCounter } from './SnapCounter'
 import { receiptState } from './status'
-import { useMedia, WIDE } from './useMedia'
+import { useMedia, WIDE } from '../../lib/useMedia'
 
 /** How often the list is loaded again while a receipt is still being read. */
 export const POLL_MS = 30_000
