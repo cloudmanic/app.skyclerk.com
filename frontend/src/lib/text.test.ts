@@ -5,7 +5,7 @@
 //
 
 import { describe, expect, it } from 'vitest'
-import { decodeEntities, fullName, plural } from './text'
+import { decodeEntities, foldText, fullName, plural } from './text'
 
 describe('decodeEntities', () => {
   it.each([
@@ -78,5 +78,13 @@ describe('plural', () => {
 
   it('groups the digits of a big count', () => {
     expect(plural(1234, 'entry', 'entries')).toBe('1,234 entries')
+  })
+})
+
+describe('foldText', () => {
+  it('drops accents and capitals, and keeps the rest', () => {
+    expect(foldText('São Paulo')).toBe('sao paulo')
+    expect(foldText('ÅNGSTRÖM & Søn 12')).toBe('angstrom & søn 12')
+    expect(foldText('')).toBe('')
   })
 })

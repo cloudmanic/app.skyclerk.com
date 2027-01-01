@@ -19,7 +19,7 @@ import { FILE_RULE, type Refusal } from './receiptFile'
 import { UploadRow } from './UploadRow'
 import { sendLabel, sentWords, type UploadTally } from './uploads'
 import { useFileDrop } from './useFileDrop'
-import { TOUCH, useMedia } from './useMedia'
+import { TOUCH, useMedia } from '../../lib/useMedia'
 import { useReceiptUploads } from './useReceiptUploads'
 
 /**

@@ -10,7 +10,7 @@ import { renderScreen } from '../../test/render'
 import { fail, failFields, json, mockServer, page, type Handler, type Reply } from '../../test/server'
 import { detailsToSend, SnapReceiptSheet } from './SnapReceiptSheet'
 import { pendingReceipt, receiptFile, stubMedia, testFile } from './testing'
-import { TOUCH } from './useMedia'
+import { TOUCH } from '../../lib/useMedia'
 
 const FILES = 'POST /api/v3/1/files'
 const ADD = 'POST /api/v3/1/snapclerk/add-by-file-id'

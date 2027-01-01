@@ -112,6 +112,24 @@ func GetRandomUser(accountId int64) models.User {
 }
 
 //
+// GetRandomAccountMember returns an admin with random rates. To open the account the person also needs a row in
+// acct_to_users. AddUserToAccount writes both.
+//
+func GetRandomAccountMember(accountId int64, userId uint) models.AccountMember {
+	rates := []int64{4500, 7500, 9000, 12500, 15000}
+
+	member := models.AccountMember{
+		AccountId:        uint(accountId),
+		UserId:           userId,
+		Role:             models.RoleAdmin,
+		DefaultRateCents: rates[rand.Intn(len(rates))],
+		CostRateCents:    rates[rand.Intn(len(rates))] / 2,
+	}
+
+	return member
+}
+
+//
 // GetRandomLedger returns a random ledger.
 //
 func GetRandomLedger(accountId int64) models.Ledger {

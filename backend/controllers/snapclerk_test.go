@@ -328,4 +328,41 @@ func buildSnapClerkFileForm(t *testing.T, filePath string, amount float64, conta
 	return body, writer
 }
 
+// booksDB is a database that fails the test when somebody asks it for everybody in a business.
+type booksDB struct {
+	models.Datastore
+	t     *testing.T
+	asked int
+}
+
+//
+// GetUsersByAccount includes people who may not see a receipt.
+//
+func (b *booksDB) GetUsersByAccount(accountId uint) []models.User {
+	b.t.Error("an email about a receipt would go to somebody who only tracks time")
+	return nil
+}
+
+//
+// GetUsersWhoSeeBooks counts how often the right people were asked for.
+//
+func (b *booksDB) GetUsersWhoSeeBooks(accountId uint) []models.User {
+	b.asked++
+	return b.Datastore.GetUsersWhoSeeBooks(accountId)
+}
+
+//
+// TestNoifyReceiptWasReceived01 - the notice, which holds the receipt, goes only to people who may see the books.
+//
+func TestNoifyReceiptWasReceived01(t *testing.T) {
+	db, dbName, _ := models.NewTestDB("")
+	defer models.TestingTearDown(db, dbName)
+
+	books := &booksDB{Datastore: db, t: t}
+	c := &Controller{}
+	c.SetDB(books)
+	c.NoifyReceiptWasReceived(models.SnapClerk{Id: 1, AccountId: 33})
+	st.Expect(t, books.asked, 1)
+}
+
 /* End File */
