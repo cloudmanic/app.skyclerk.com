@@ -37,6 +37,12 @@ type Datastore interface {
 	SetAccountStarred(id uint, starred bool) (Account, error)
 	ValidateOwnerId(acct Account, accountId uint, objId uint, action string) error
 
+	// Business profile
+	GetBusinessProfile(accountId uint) (BusinessProfile, error)
+	UpdateBusinessProfile(accountId uint, input BusinessProfileInput) (BusinessProfile, error)
+	SetFirstTimeZone(accountId uint, zone string) (BusinessProfile, error)
+	SetBusinessLogo(accountId uint, fileId uint) (BusinessProfile, error)
+
 	// Application
 	ValidateClientIdGrantType(clientId string, grantType string) (Application, error)
 

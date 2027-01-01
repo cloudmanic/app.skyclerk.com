@@ -1872,4 +1872,42 @@ func TestUpdateAccount08(t *testing.T) {
 	st.Expect(t, role, models.RoleOwner)
 }
 
+//
+// TestUpdateAccount09 - saving the account leaves the business profile alone, and its reply has none of it.
+//
+func TestUpdateAccount09(t *testing.T) {
+	s := newRoleTest(t)
+	st.Assert(t, s.call(s.owner, "PUT", "/33/business-profile", fullProfile).Code, 200)
+	_, err := s.db.SetBusinessLogo(33, 77)
+	st.Assert(t, err, nil)
+	before := s.account()
+
+	w := s.call(s.owner, "PUT", "/33/account", fmt.Sprintf(`{"name":"Renamed","locale":"de-DE","currency":"EUR","owner_id":%d,"tax_id":"x","time_zone":"UTC"}`, s.owner.Id))
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, w.Body.String(), fmt.Sprintf(`{"id":33,"owner_id":%d,"name":"Renamed","locale":"de-DE","currency":"EUR","starred":false}`, s.owner.Id))
+
+	after := s.account()
+	st.Expect(t, after.Name, "Renamed")
+	before.Name, before.Locale, before.Currency = after.Name, after.Locale, after.Currency
+	before.UpdatedAt = after.UpdatedAt
+	st.Expect(t, after, before)
+}
+
+//
+// TestClearAccount03 - clearing the books deletes the file of the logo, so the profile forgets it and keeps the rest.
+//
+func TestClearAccount03(t *testing.T) {
+	s := newRoleTest(t)
+	newFakeStore(t)
+	st.Assert(t, s.call(s.owner, "PUT", "/33/business-profile", fullProfile).Code, 200)
+	st.Assert(t, s.upload(s.owner, "logo.png", picture(t, "png", 40, 10)).Code, 200)
+
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/clear", "").Code, 204)
+
+	account := s.account()
+	st.Expect(t, account.LogoFileId, uint(0))
+	st.Expect(t, account.TaxId, "EIN 12-3456789")
+	st.Expect(t, account.TimeZone, "America/Denver")
+}
+
 /* End File */

@@ -7,6 +7,7 @@
 package models
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,30 @@ func TestClearAccount01(t *testing.T) {
 	expectMember(t, db, 33, owner.Id, RoleOwner, 0, false)
 	expectMember(t, db, 33, admin.Id, RoleAdmin, 9000, false)
 	st.Expect(t, hasAccess(t, db, 33, admin.Id), true)
+}
+
+//
+// TestBusinessLocation01 - a business has a time zone also when none was set, or when the stored one is unknown.
+//
+func TestBusinessLocation01(t *testing.T) {
+	st.Expect(t, Account{TimeZone: "America/Denver"}.BusinessLocation().String(), "America/Denver")
+	st.Expect(t, Account{}.BusinessLocation().String(), "America/Los_Angeles")
+	st.Expect(t, Account{TimeZone: "Mars/Olympus"}.BusinessLocation().String(), "America/Los_Angeles")
+	st.Expect(t, Account{TimeZone: "Local"}.BusinessLocation().String(), "America/Los_Angeles")
+}
+
+//
+// TestAccountValidate01 - the limit of a name counts characters, so the form of the account takes every name
+// that the business profile takes.
+//
+func TestAccountValidate01(t *testing.T) {
+	db, owner, _ := newMemberTestDB(t)
+
+	account := Account{Id: 33, OwnerId: owner.Id, Locale: "en-US", Currency: "USD", Name: strings.Repeat("é", 50)}
+	st.Expect(t, account.Validate(db, "update", owner.Id, 33, 33), nil)
+
+	account.Name += "é"
+	st.Expect(t, account.Validate(db, "update", owner.Id, 33, 33).Error(), "name: The name is too long..")
 }
 
 /* End File */
