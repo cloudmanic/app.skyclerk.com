@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"app.skyclerk.com/backend/library/helpers"
+	"app.skyclerk.com/backend/library/pdf"
 	"app.skyclerk.com/backend/models"
 	"github.com/go-pdf/fpdf"
 	"github.com/nbio/st"
@@ -161,20 +162,20 @@ func firstDifference(got string, want string) string {
 }
 
 //
-// TestMoneyFormatter01 checks negatives, locales, currencies without decimals and bad settings.
+// TestPercent01 checks shares of income, without income, and ones too large to print. The half in 6.25
+// stays down and the one in 1.15 too, because the value as it is stored is not above the half.
 //
-func TestMoneyFormatter01(t *testing.T) {
-	st.Expect(t, newMoneyFormatter("en-US", "USD").format(1234567.5), "$1,234,567.50")
-	st.Expect(t, newMoneyFormatter("en-US", "USD").format(-42), "($42.00)")
-	st.Expect(t, newMoneyFormatter("de-DE", "EUR").format(1234.5), "€1.234,50")
-	st.Expect(t, newMoneyFormatter("ja-JP", "JPY").format(1234), "¥1,234")
-	st.Expect(t, newMoneyFormatter("", "nope").format(1), "$1.00")
-	st.Expect(t, newMoneyFormatter("rm-CH", "CHF").symbol, "CHF\u00a0")
-	st.Expect(t, newMoneyFormatter("th-TH", "THB").format(1234.5), "THB\u00a01,234.50")
-	st.Expect(t, fontHas(robotoRegular, newMoneyFormatter("ar-EG", "EGP").format(1234567890)), true)
-	st.Expect(t, newMoneyFormatter("en-US", "USD").percent(25, 200), "12.5%")
-	st.Expect(t, newMoneyFormatter("en-US", "USD").percent(25, 0), "–")
-	st.Expect(t, newMoneyFormatter("en-US", "USD").percent(-5000, 10), "(>999%)")
+func TestPercent01(t *testing.T) {
+	usd := pdf.NewMoney("en-US", "USD")
+
+	st.Expect(t, percent(usd, 25, 200), "12.5%")
+	st.Expect(t, percent(usd, 25, 0), "–")
+	st.Expect(t, percent(usd, -25, 200), "(12.5%)")
+	st.Expect(t, percent(usd, -5000, 10), "(>999%)")
+	st.Expect(t, percent(usd, 625, 10000), "6.2%")
+	st.Expect(t, percent(usd, 92, 8000), "1.1%")
+	st.Expect(t, percent(usd, 84, 8000), "1.1%")
+	st.Expect(t, percent(pdf.NewMoney("de-DE", "EUR"), 25, 200), "12,5%")
 }
 
 /* End File */
