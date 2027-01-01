@@ -1,201 +1,238 @@
 //
 // Date: 5/2/2020
-// Author(s): Spicer Matthews (spicer@skyclerk.// COMBAK: )
+// Author(s): Spicer Matthews (spicer@skyclerk.com)
 // Copyright: 2020 Cloudmanic Labs, LLC. All rights reserved.
 //
 
 package stripe
 
 import (
-	"errors"
-	"os"
+	"fmt"
 	"strconv"
+	"time"
 
-	stripe "github.com/stripe/stripe-go"
-
-	"github.com/stripe/stripe-go/customer"
-	"github.com/stripe/stripe-go/sub"
+	stripe "github.com/stripe/stripe-go/v87"
 )
 
-//
-// AddCustomer will add a new customer
-//
+// Customer is what we need to know about someone who pays for Skyclerk.
+type Customer struct {
+	ID      string
+	Email   string
+	Deleted bool
+
+	// Card is empty when there is no card on file.
+	Card Card
+}
+
+// Card is a card on file.
+type Card struct {
+	Brand    string
+	Last4    string
+	ExpMonth int
+	ExpYear  int
+}
+
+// Subscription is what we need to know about a plan that someone pays for.
+type Subscription struct {
+	ID     string
+	ItemID string
+	PlanID string
+
+	// Ended means that Stripe will not charge for it any more.
+	Ended bool
+
+	// The period that is paid for. Both are zero when Stripe does not name one.
+	PeriodStart time.Time
+	PeriodEnd   time.Time
+}
+
+// AddCustomer makes a new customer and returns its id.
 func AddCustomer(first string, last string, email string, accountID int) (string, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return "", errors.New("No STRIPE_SECRET_KEY found in StripeAddCustomer")
-	}
-
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Setup the customer object
-	customerParams := &stripe.CustomerParams{Email: &email}
-	customerParams.AddMetadata("FirstName", first)
-	customerParams.AddMetadata("LastName", last)
-	customerParams.AddMetadata("AccountId", strconv.Itoa(accountID))
-
-	// Create new customer.
-	customer, err := customer.New(customerParams)
+	client, err := Client()
 
 	if err != nil {
 		return "", err
 	}
 
-	// Return the new customer Id
+	ctx, cancel := Context()
+	defer cancel()
+
+	params := &stripe.CustomerCreateParams{Email: stripe.String(email)}
+	params.AddMetadata("FirstName", first)
+	params.AddMetadata("LastName", last)
+	params.AddMetadata("AccountId", strconv.Itoa(accountID))
+
+	customer, err := client.V1Customers.Create(ctx, params)
+
+	if err != nil {
+		return "", err
+	}
+
 	return customer.ID, nil
 }
 
-//
-// GetSubscription get the subscription by id
-//
-func GetSubscription(subID string) (*stripe.Subscription, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return nil, errors.New("No STRIPE_SECRET_KEY found in StripeAddSubscription")
-	}
-
-	// Setup Stripe Key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Get orginal subscription
-	subscription, err := sub.Get(subID, nil)
+// GetCustomer returns a customer with the card on file. A deleted customer is not an error.
+func GetCustomer(custToken string) (Customer, error) {
+	client, err := Client()
 
 	if err != nil {
-		return nil, err
+		return Customer{}, err
 	}
 
-	// Return subscription
-	return subscription, nil
+	ctx, cancel := Context()
+	defer cancel()
+
+	// Stripe leaves the cards out unless we ask for them.
+	params := &stripe.CustomerRetrieveParams{}
+	params.AddExpand("sources")
+
+	row, err := client.V1Customers.Retrieve(ctx, custToken, params)
+
+	if err != nil {
+		return Customer{}, err
+	}
+
+	customer := Customer{ID: row.ID, Email: row.Email, Deleted: row.Deleted}
+
+	if row.Sources != nil && len(row.Sources.Data) > 0 && row.Sources.Data[0].Card != nil {
+		card := row.Sources.Data[0].Card
+		customer.Card = Card{Brand: string(card.Brand), Last4: card.Last4, ExpMonth: int(card.ExpMonth), ExpYear: int(card.ExpYear)}
+	}
+
+	return customer, nil
 }
 
-//
-// AddSubscription - Add a customer subscription.
-// By setting trialFromPlan whatever trial period the plan has will be set.
-// If not the customer will be charged right away.
-//
-func AddSubscription(custId string, plan string, coupon string, trialFromPlan bool) (string, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return "", errors.New("No STRIPE_SECRET_KEY found in StripeAddSubscription")
-	}
-
-	// Setup Stripe Key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Setup the customer object
-	subParams := &stripe.SubscriptionParams{
-		Customer:      stripe.String(custId),
-		TrialFromPlan: stripe.Bool(trialFromPlan),
-		Items: []*stripe.SubscriptionItemsParams{
-			{
-				Plan: stripe.String(plan),
-			},
-		},
-	}
-
-	// Do we have a coupon code?
-	if len(coupon) > 0 {
-		subParams.Coupon = stripe.String(coupon)
-	}
-
-	// Create new subscription.
-	subscription, err := sub.New(subParams)
-
-	if err != nil {
-		return "", err
-	}
-
-	// Return the new subscription Id
-	return subscription.ID, nil
-}
-
-//
-// UpdateSubscription updates a customer subscription
-//
-func UpdateSubscription(subID string, plan string) (string, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return "", errors.New("No STRIPE_SECRET_KEY found in StripeAddSubscription")
-	}
-
-	// Setup Stripe Key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Get orginal subscription
-	subscription, err := sub.Get(subID, nil)
-
-	if err != nil {
-		return "", err
-	}
-
-	// Setup the customer object
-	subParams := &stripe.SubscriptionParams{
-		CancelAtPeriodEnd: stripe.Bool(false),
-		ProrationBehavior: stripe.String(string(stripe.SubscriptionProrationBehaviorCreateProrations)),
-		Items: []*stripe.SubscriptionItemsParams{
-			{
-				ID:   stripe.String(subscription.Items.Data[0].ID),
-				Plan: stripe.String(plan),
-			},
-		},
-	}
-
-	// Update subscription.
-	subscription, err = sub.Update(subID, subParams)
-
-	if err != nil {
-		return "", err
-	}
-
-	// Return the new subscription Id
-	return subscription.ID, nil
-}
-
-//
-// DeleteCustomer - Will delete a  customer.
-//
+// DeleteCustomer deletes a customer. Stripe ends the subscriptions of that customer at once.
 func DeleteCustomer(custToken string) error {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return errors.New("No STRIPE_SECRET_KEY found in StripeDeleteCustomer")
-	}
-
-	// Add Stripe Key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Setup the customer object and Delete
-	params := &stripe.CustomerParams{}
-	_, err := customer.Del(custToken, params)
+	client, err := Client()
 
 	if err != nil {
 		return err
 	}
 
-	// Return happy
-	return nil
+	ctx, cancel := Context()
+	defer cancel()
+
+	_, err = client.V1Customers.Delete(ctx, custToken, nil)
+
+	return err
 }
 
-//
-// GetCustomer get customer from totken.
-//
-func GetCustomer(custToken string) (*stripe.Customer, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return nil, errors.New("No STRIPE_SECRET_KEY found in StripeDeleteCustomer")
-	}
-
-	// Add Stripe Key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Setup the customer object and Delete
-	cust, err := customer.Get(custToken, nil)
+// AddSubscription starts a plan and returns the subscription's id. With trialFromPlan the customer
+// gets the trial that the plan has. Without it the first charge is made right away.
+func AddSubscription(custId string, plan string, coupon string, trialFromPlan bool) (string, error) {
+	client, err := Client()
 
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
-	// Return happy
-	return cust, nil
+	ctx, cancel := Context()
+	defer cancel()
+
+	params := &stripe.SubscriptionCreateParams{
+		Customer:      stripe.String(custId),
+		TrialFromPlan: stripe.Bool(trialFromPlan),
+		Items:         []*stripe.SubscriptionCreateItemParams{{Plan: stripe.String(plan)}},
+
+		// All our subscriptions are classic ones. Stripe's default charges differently for a change of plan.
+		BillingMode: &stripe.SubscriptionCreateBillingModeParams{
+			Type: stripe.String(string(stripe.SubscriptionBillingModeTypeClassic)),
+		},
+	}
+
+	if len(coupon) > 0 {
+		params.Discounts = []*stripe.SubscriptionCreateDiscountParams{{Coupon: stripe.String(coupon)}}
+	}
+
+	subscription, err := client.V1Subscriptions.Create(ctx, params)
+
+	if err != nil {
+		return "", err
+	}
+
+	return subscription.ID, nil
 }
 
-/* End File */
+// GetSubscription returns a subscription. One that has ended can still be read.
+func GetSubscription(subID string) (Subscription, error) {
+	client, err := Client()
+
+	if err != nil {
+		return Subscription{}, err
+	}
+
+	ctx, cancel := Context()
+	defer cancel()
+
+	row, err := client.V1Subscriptions.Retrieve(ctx, subID, nil)
+
+	if err != nil {
+		return Subscription{}, err
+	}
+
+	subscription := Subscription{
+		ID:    row.ID,
+		Ended: row.Status == stripe.SubscriptionStatusCanceled || row.Status == stripe.SubscriptionStatusIncompleteExpired,
+	}
+
+	if row.Items == nil || len(row.Items.Data) == 0 {
+		return subscription, nil
+	}
+
+	item := row.Items.Data[0]
+	subscription.ItemID = item.ID
+	subscription.PeriodStart = toTime(item.CurrentPeriodStart)
+	subscription.PeriodEnd = toTime(item.CurrentPeriodEnd)
+
+	if item.Plan != nil {
+		subscription.PlanID = item.Plan.ID
+	}
+
+	return subscription, nil
+}
+
+// UpdateSubscription moves a subscription to another plan. The next invoice settles the difference for
+// the rest of the period.
+func UpdateSubscription(subID string, plan string) (string, error) {
+	client, err := Client()
+
+	if err != nil {
+		return "", err
+	}
+
+	current, err := GetSubscription(subID)
+
+	if err != nil {
+		return "", err
+	}
+
+	// Without the item's id Stripe would add the new plan beside the old one, and charge for both.
+	if len(current.ItemID) == 0 {
+		return "", fmt.Errorf("the subscription %s has no plan to change", subID)
+	}
+
+	ctx, cancel := Context()
+	defer cancel()
+
+	subscription, err := client.V1Subscriptions.Update(ctx, subID, &stripe.SubscriptionUpdateParams{
+		CancelAtPeriodEnd: stripe.Bool(false),
+		ProrationBehavior: stripe.String("create_prorations"),
+		Items:             []*stripe.SubscriptionUpdateItemParams{{ID: stripe.String(current.ItemID), Plan: stripe.String(plan)}},
+	})
+
+	if err != nil {
+		return "", err
+	}
+
+	return subscription.ID, nil
+}
+
+// toTime turns Stripe's seconds into a time. Nothing stays nothing, and does not become 1970.
+func toTime(seconds int64) time.Time {
+	if seconds == 0 {
+		return time.Time{}
+	}
+
+	return time.Unix(seconds, 0)
+}

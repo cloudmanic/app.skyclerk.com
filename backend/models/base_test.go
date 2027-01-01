@@ -17,6 +17,39 @@ import (
 )
 
 //
+// TestSetDefaults01 - a server without a Stripe key stays without one. Only tests get a made-up key.
+//
+func TestSetDefaults01(t *testing.T) {
+	t.Setenv("APP_ENV", "")
+	t.Setenv("STRIPE_SECRET_KEY", "")
+	t.Setenv("STRIPE_CLIENT_ID", "")
+
+	setDefaults(false)
+	st.Expect(t, os.Getenv("STRIPE_SECRET_KEY"), "")
+	st.Expect(t, os.Getenv("STRIPE_CLIENT_ID"), "ca_test_default")
+
+	setDefaults(true)
+	st.Expect(t, os.Getenv("STRIPE_SECRET_KEY"), "sk_test_default")
+	st.Expect(t, os.Getenv("APP_ENV"), "test")
+}
+
+//
+// TestSetDefaults02 - what the environment says wins, except that a test is always a test.
+//
+func TestSetDefaults02(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("STRIPE_SECRET_KEY", "sk_test_mine")
+
+	setDefaults(false)
+	st.Expect(t, os.Getenv("APP_ENV"), "production")
+	st.Expect(t, os.Getenv("STRIPE_SECRET_KEY"), "sk_test_mine")
+
+	setDefaults(true)
+	st.Expect(t, os.Getenv("APP_ENV"), "test")
+	st.Expect(t, os.Getenv("STRIPE_SECRET_KEY"), "sk_test_mine")
+}
+
+//
 // TestNewDB01 - the settings in the address do not end up in the file name, and a transaction holds the
 // write lock from its start.
 //
