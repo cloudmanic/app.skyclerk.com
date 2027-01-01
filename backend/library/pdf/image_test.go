@@ -297,6 +297,21 @@ func TestLoadImage03(t *testing.T) {
 }
 
 //
+// TestLoadImage04 - the ground of a logo stays transparent and is white below that, also in a large one.
+//
+func TestLoadImage04(t *testing.T) {
+	for _, width := range []int{400, 2000} {
+		img, err := LoadImage(writePicture(t, "logo.png", encodePNG(t, sampleLogo(width, width/4))))
+		st.Assert(t, err, nil)
+
+		got, err := png.Decode(bytes.NewReader(img.data))
+		st.Assert(t, err, nil)
+		st.Expect(t, got.At(0, 0), color.Color(color.NRGBA{255, 255, 255, 0}))
+		st.Expect(t, got.At(img.width-1, img.height/2), color.Color(color.NRGBA{237, 177, 1, 255}))
+	}
+}
+
+//
 // TestDrawImage01 - the shape is kept inside the box, a small picture is not made larger, and the box
 // decides the place.
 //

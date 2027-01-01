@@ -47,6 +47,7 @@ func LoadImage(path string) (Image, error) {
 	}
 
 	small := shrink(picture)
+	whitenTransparent(small)
 
 	var buf bytes.Buffer
 
@@ -148,6 +149,18 @@ func shrink(picture image.Image) *image.NRGBA {
 	height = max(1, (height*maxSide+longest/2)/longest)
 
 	return resize(picture, width, height, draw.CatmullRom)
+}
+
+//
+// whitenTransparent gives the pixels that cannot be seen the color of paper. A viewer that scales the
+// picture mixes their color into the edges, and black would leave a dark line around a logo.
+//
+func whitenTransparent(picture *image.NRGBA) {
+	for i := 0; i < len(picture.Pix); i += 4 {
+		if picture.Pix[i+3] == 0 {
+			copy(picture.Pix[i:], []uint8{255, 255, 255})
+		}
+	}
 }
 
 //

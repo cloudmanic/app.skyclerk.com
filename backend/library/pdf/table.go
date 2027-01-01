@@ -8,12 +8,11 @@ package pdf
 
 // Sizes of a table in points.
 const (
-	columnGap      = 8.0
-	headingSize    = 8.5
-	headingHeight  = 16.0
-	headingRule    = 0.8
-	rowRule        = 0.4
-	roundingMargin = 0.001
+	columnGap     = 8.0
+	headingSize   = 8.5
+	headingHeight = 16.0
+	headingRule   = 0.8
+	rowRule       = 0.4
 )
 
 // Column describes one column. Columns with Width 0 share the space that is left. When no column has
@@ -195,8 +194,9 @@ func (d *Document) drawRow(t Table, widths []float64, row Row, cells [][]string)
 	lines := lineCount(cells)
 
 	for first := 0; first < lines; {
-		// At least one line, so that the row also ends when OnPage leaves no room.
-		room := d.Bottom - d.GetY() - 2*t.Padding + roundingMargin
+		// At least one line, so that the row also ends when OnPage leaves no room. The 0.001 keeps a line
+		// that fits exactly, because the height is a sum of many decimals.
+		room := d.Bottom - d.GetY() - 2*t.Padding + 0.001
 		last := min(lines, first+max(1, int(room/t.LineHeight)))
 
 		d.Text(row.style(), t.FontSize, Ink)
