@@ -9,18 +9,21 @@ package controllers
 import (
 	"bytes"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"app.skyclerk.com/backend/library/fakestripe"
 	"app.skyclerk.com/backend/library/stripe"
 	"app.skyclerk.com/backend/library/test"
 	"app.skyclerk.com/backend/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+	"github.com/tidwall/gjson"
 )
 
 //
@@ -811,383 +814,678 @@ func TestNewAccount01(t *testing.T) {
 }
 
 //
-// TestUpdateAccountStripeToken01 tests add a stripe credit card
+// useFakeStripe sends every Stripe call of a test to a fake Stripe.
+//
+func useFakeStripe(t *testing.T) *fakestripe.Server {
+	fake := fakestripe.New(t)
+	t.Cleanup(stripe.UseServer(fake.URL))
+
+	return fake
+}
+
+// stripeTest is one account with a billing profile, the routes that talk to Stripe, and a fake Stripe.
+type stripeTest struct {
+	t      *testing.T
+	db     *models.DB
+	fake   *fakestripe.Server
+	user   models.User
+	router *gin.Engine
+}
+
+//
+// newStripeTest stores an account whose owner has not paid yet, and points Stripe's library at a fake.
+//
+func newStripeTest(t *testing.T) *stripeTest {
+	t.Setenv("STRIPE_MONTHLY_PLAN", "plan_monthly")
+	t.Setenv("STRIPE_YEARLY_PLAN", "plan_yearly")
+
+	db, dbName, _ := models.NewTestDB("")
+	t.Cleanup(func() { models.TestingTearDown(db, dbName) })
+
+	s := &stripeTest{t: t, db: db, fake: useFakeStripe(t)}
+
+	s.user = test.GetRandomUser(33)
+	db.Save(&s.user)
+
+	billing := test.GetRandomBilling(5, 33)
+	billing.StripeCustomer = ""
+	billing.Status = "Trial"
+	db.Save(&billing)
+
+	account := test.GetRandomAccount(33)
+	account.OwnerId = s.user.Id
+	account.BillingId = 5
+	db.Save(&account)
+	db.Save(&models.AcctToUsers{AccountId: account.Id, UserId: s.user.Id})
+
+	c := &Controller{}
+	c.SetDB(db)
+
+	gin.SetMode("release")
+	gin.DisableConsoleColor()
+
+	s.router = gin.New()
+	s.router.Use(func(c *gin.Context) {
+		c.Set("accountId", 33)
+		c.Set("userId", int(s.user.Id))
+	})
+	s.router.POST("/account/stripe-token", c.NewStripeToken)
+	s.router.PUT("/account/subscription", c.ChangeSubscription)
+	s.router.GET("/account/billing", c.GetBilling)
+	s.router.GET("/account/billing-history", c.GetBillingHistory)
+	s.router.POST("/account/delete", c.DeleteAccount)
+
+	return s
+}
+
+//
+// call sends one request to the API and returns the answer.
+//
+func (s *stripeTest) call(method string, path string, body string) *httptest.ResponseRecorder {
+	req, _ := http.NewRequest(method, path, strings.NewReader(body))
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+
+	return w
+}
+
+//
+// billing reads the billing profile from the database.
+//
+func (s *stripeTest) billing() models.Billing {
+	b := models.Billing{}
+	s.db.New().Find(&b, 5)
+
+	return b
+}
+
+//
+// pay adds a card and starts a plan through the API, and returns the billing profile that results.
+//
+func (s *stripeTest) pay(token string, plan string) models.Billing {
+	w := s.call("POST", "/account/stripe-token", `{ "token": "`+token+`", "plan": "`+plan+`" }`)
+	st.Assert(s.t, w.Code, 204)
+
+	return s.billing()
+}
+
+//
+// history reads the billing history through the API.
+//
+func (s *stripeTest) history() []map[string]interface{} {
+	w := s.call("GET", "/account/billing-history", "")
+	st.Assert(s.t, w.Code, 200)
+
+	rows := []map[string]interface{}{}
+	st.Assert(s.t, json.Unmarshal(w.Body.Bytes(), &rows), nil)
+
+	return rows
+}
+
+//
+// TestUpdateAccountStripeToken01 - the first card makes a customer, puts the card on it and starts the plan.
 //
 func TestUpdateAccountStripeToken01(t *testing.T) {
-	// Skip Stripe tests in test environment
-	if flag.Lookup("test.v") != nil {
-		t.Skip("Skipping test - Stripe integration requires real API keys")
-	}
-	
-	// Start the db connection.
-	db, dbName, _ := models.NewTestDB("")
-	defer models.TestingTearDown(db, dbName)
+	s := newStripeTest(t)
+	b := s.pay("tok_amex", "Monthly")
 
-	// Create controller
-	c := &Controller{}
-	c.SetDB(db)
+	// The billing profile.
+	st.Expect(t, b.PaymentProcessor, "Stripe")
+	st.Expect(t, b.Subscription, "Monthly")
+	st.Expect(t, b.Status, "Active")
+	st.Assert(t, len(b.StripeCustomer) > 0, true)
+	st.Assert(t, len(b.StripeSubscription) > 0, true)
 
-	// Setup test data
-	user := test.GetRandomUser(33)
-	db.Save(&user)
+	// The customer.
+	sent := s.fake.Sent("POST", "/v1/customers")
+	st.Assert(t, len(sent), 1)
+	st.Expect(t, sent[0].Form.Get("email"), s.user.Email)
+	st.Expect(t, sent[0].Form.Get("metadata[FirstName]"), s.user.FirstName)
+	st.Expect(t, sent[0].Form.Get("metadata[LastName]"), s.user.LastName)
+	st.Expect(t, sent[0].Form.Get("metadata[AccountId]"), "33")
 
-	billing1 := test.GetRandomBilling(5, 33)
-	billing1.StripeCustomer = ""
-	db.Save(&billing1)
-	account1 := test.GetRandomAccount(33)
-	account1.OwnerId = user.Id
-	account1.BillingId = 5
-	db.Save(&account1)
-	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: user.Id})
+	// The card.
+	cards, err := stripe.ListAllCreditCards(b.StripeCustomer)
+	st.Expect(t, err, nil)
+	st.Expect(t, len(cards), 1)
 
-	account2 := test.GetRandomAccount(34)
-	account2.OwnerId = user.Id
-	db.Save(&account2)
-	db.Save(&models.AcctToUsers{AccountId: account2.Id, UserId: user.Id})
-
-	// Setup request
-	req, _ := http.NewRequest("POST", "/api/v3/33/account/stripe-token", bytes.NewBuffer([]byte(`{ "token": "tok_amex", "plan": "Monthly" }`)))
-
-	// Setup writer.
-	w := httptest.NewRecorder()
-	gin.SetMode("release")
-	gin.DisableConsoleColor()
-
-	r := gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Set("accountId", 33)
-		c.Set("userId", int(user.Id))
-	})
-	r.POST("/api/v3/33/account/stripe-token", c.NewStripeToken)
-	r.ServeHTTP(w, req)
-
-	// Check database
-	a := models.Billing{}
-	db.New().Find(&a, 5)
-
-	// Test results.
-	st.Expect(t, w.Code, 204)
-	st.Expect(t, a.Id, uint(5))
-	st.Expect(t, a.PaymentProcessor, "Stripe")
-	st.Expect(t, a.Subscription, "Monthly")
-	st.Expect(t, len(a.StripeCustomer) > 0, true)
-	st.Expect(t, len(a.StripeSubscription) > 0, true)
-	st.Expect(t, a.Status, "Active")
-
-	// Get customer from stripe
-	stripeCust, err := stripe.GetCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not get Stripe customer (API key issue?): %v", err)
-		return
-	}
-	st.Expect(t, stripeCust.ID, a.StripeCustomer)
-	st.Expect(t, stripeCust.Email, user.Email)
-
-	// Clean up stripe side.
-	err = stripe.DeleteCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not delete Stripe customer: %v", err)
-	}
+	// The subscription.
+	sent = s.fake.Sent("POST", "/v1/subscriptions")
+	st.Assert(t, len(sent), 1)
+	st.Expect(t, sent[0].Form.Get("customer"), b.StripeCustomer)
+	st.Expect(t, sent[0].Form.Get("items[0][plan]"), "plan_monthly")
+	st.Expect(t, sent[0].Form.Get("trial_from_plan"), "false")
+	st.Expect(t, sent[0].Form.Get("billing_mode[type]"), "classic")
 }
 
 //
-// TestUpdateAccountStripeToken02 tests updating a stripe credit card with a user who already has a subscription
+// TestUpdateAccountStripeToken02 - a second card takes the place of the first. The plan goes on as it was.
 //
 func TestUpdateAccountStripeToken02(t *testing.T) {
-	// Skip Stripe tests in test environment
-	if flag.Lookup("test.v") != nil {
-		t.Skip("Skipping test - Stripe integration requires real API keys")
+	s := newStripeTest(t)
+	before := s.pay("tok_mastercard", "Monthly")
+	old, _ := stripe.ListAllCreditCards(before.StripeCustomer)
+	after := s.pay("tok_amex", "Monthly")
+
+	st.Expect(t, after.StripeCustomer, before.StripeCustomer)
+	st.Expect(t, after.StripeSubscription, before.StripeSubscription)
+	st.Expect(t, after.Status, "Active")
+	st.Expect(t, len(s.fake.Sent("POST", "/v1/customers")), 1)
+	st.Expect(t, len(s.fake.Sent("POST", "/v1/subscriptions")), 1)
+
+	cards, err := stripe.ListAllCreditCards(after.StripeCustomer)
+	st.Expect(t, err, nil)
+	st.Assert(t, len(cards), 1)
+	st.Expect(t, cards[0] == old[0], false)
+}
+
+//
+// TestUpdateAccountStripeToken03 - the yearly plan sends the yearly plan id.
+//
+func TestUpdateAccountStripeToken03(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Yearly")
+
+	st.Expect(t, b.Subscription, "Yearly")
+	st.Expect(t, s.fake.Sent("POST", "/v1/subscriptions")[0].Form.Get("items[0][plan]"), "plan_yearly")
+}
+
+//
+// TestUpdateAccountStripeToken04 - a declined first card leaves nothing behind, and the bank's words reach the owner.
+//
+func TestUpdateAccountStripeToken04(t *testing.T) {
+	s := newStripeTest(t)
+	s.fake.DeclineNextCard("Your card was declined.")
+
+	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_visa", "plan": "Monthly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Your card was declined."}`)
+
+	b := s.billing()
+	st.Expect(t, b.StripeCustomer, "")
+	st.Expect(t, b.StripeSubscription, "")
+	st.Expect(t, b.Status, "Trial")
+	st.Expect(t, len(s.fake.Sent("POST", "/v1/subscriptions")), 0)
+
+	last := s.fake.Requests[len(s.fake.Requests)-1]
+	st.Expect(t, last.Method, "DELETE")
+	customer, err := stripe.GetCustomer(strings.TrimPrefix(last.Path, "/v1/customers/"))
+	st.Expect(t, err, nil)
+	st.Expect(t, customer.Deleted, true)
+
+	// The next try starts over and works.
+	st.Expect(t, s.pay("tok_visa", "Monthly").Status, "Active")
+}
+
+//
+// TestUpdateAccountStripeToken05 - a declined replacement card changes nothing for someone who pays.
+//
+func TestUpdateAccountStripeToken05(t *testing.T) {
+	s := newStripeTest(t)
+	before := s.pay("tok_visa", "Monthly")
+	s.fake.DeclineNextCard("Your card has insufficient funds.")
+
+	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_amex", "plan": "Yearly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Your card has insufficient funds."}`)
+
+	after := s.billing()
+	st.Expect(t, after.StripeCustomer, before.StripeCustomer)
+	st.Expect(t, after.StripeSubscription, before.StripeSubscription)
+	st.Expect(t, after.Subscription, "Monthly")
+	st.Expect(t, after.Status, "Active")
+
+	customer, err := stripe.GetCustomer(before.StripeCustomer)
+	st.Expect(t, err, nil)
+	st.Expect(t, customer.Deleted, false)
+	st.Expect(t, customer.Card.Last4, "4242")
+
+	subscription, err := stripe.GetSubscription(before.StripeSubscription)
+	st.Expect(t, err, nil)
+	st.Expect(t, subscription.Ended, false)
+}
+
+//
+// TestUpdateAccountStripeToken06 - when Stripe breaks off at any step there is an answer, and nobody who pays
+// loses the card that works.
+//
+func TestUpdateAccountStripeToken06(t *testing.T) {
+	// The steps of a first payment.
+	for _, path := range []string{"/v1/customers", "/sources", "/v1/subscriptions"} {
+		s := newStripeTest(t)
+		s.fake.OnRequest = func(r fakestripe.Request) {
+			if r.Method == "POST" && strings.HasSuffix(r.Path, path) {
+				s.fake.DropNext()
+			}
+		}
+
+		w := s.call("POST", "/account/stripe-token", `{ "token": "tok_visa", "plan": "Monthly" }`)
+		st.Expect(t, w.Code, 400)
+		st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contact help@skyclerk.com."}`)
+		st.Expect(t, s.billing().StripeCustomer, "")
+
+		// The customer that we lost track of is not left at Stripe.
+		sent := s.fake.Sent("", "")
+		last := sent[len(sent)-1]
+		st.Expect(t, last.Method == "DELETE", path != "/v1/customers")
 	}
-	
-	// Start the db connection.
-	db, dbName, _ := models.NewTestDB("")
-	defer models.TestingTearDown(db, dbName)
 
-	// Create controller
-	c := &Controller{}
-	c.SetDB(db)
+	// The steps of a replacement: add the new card, list the cards, delete the old one.
+	for _, step := range []string{"POST", "GET", "DELETE"} {
+		s := newStripeTest(t)
+		b := s.pay("tok_visa", "Monthly")
+		s.fake.OnRequest = func(r fakestripe.Request) {
+			if r.Method == step {
+				s.fake.DropNext()
+			}
+		}
 
-	// Setup test data
-	user := test.GetRandomUser(33)
-	db.Save(&user)
+		w := s.call("POST", "/account/stripe-token", `{ "token": "tok_amex", "plan": "Monthly" }`)
+		st.Expect(t, w.Code, 400)
+		st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contact help@skyclerk.com."}`)
 
-	billing1 := test.GetRandomBilling(5, 33)
-	billing1.StripeCustomer = ""
-	billing1.StripeSubscription = ""
-	account1 := test.GetRandomAccount(33)
-	account1.OwnerId = user.Id
-	account1.BillingId = 5
-	db.Save(&account1)
-	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: user.Id})
-
-	account2 := test.GetRandomAccount(34)
-	account2.OwnerId = user.Id
-	db.Save(&account2)
-	db.Save(&models.AcctToUsers{AccountId: account2.Id, UserId: user.Id})
-
-	// Create a customer and subscription
-	custID, _ := stripe.AddCustomer(user.FirstName, user.LastName, user.Email, 33)
-	stripe.AddCreditCardByToken(custID, "tok_mastercard")
-	subID, _ := stripe.AddSubscription(custID, os.Getenv("STRIPE_MONTHLY_PLAN"), "", false)
-	billing1.StripeCustomer = custID
-	billing1.StripeSubscription = subID
-	db.Save(&billing1)
-
-	// Setup request
-	req, _ := http.NewRequest("POST", "/api/v3/33/account/stripe-token", bytes.NewBuffer([]byte(`{ "token": "tok_amex", "plan": "Monthly" }`)))
-
-	// Setup writer.
-	w := httptest.NewRecorder()
-	gin.SetMode("release")
-	gin.DisableConsoleColor()
-
-	r := gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Set("accountId", 33)
-		c.Set("userId", int(user.Id))
-	})
-	r.POST("/api/v3/33/account/stripe-token", c.NewStripeToken)
-	r.ServeHTTP(w, req)
-
-	// Check database
-	a := models.Billing{}
-	db.New().Find(&a, 5)
-
-	// Test results.
-	st.Expect(t, w.Code, 204)
-	st.Expect(t, a.Id, uint(5))
-	st.Expect(t, a.PaymentProcessor, "Stripe")
-	st.Expect(t, len(a.StripeCustomer) > 0, true)
-	st.Expect(t, len(a.StripeSubscription) > 0, true)
-	st.Expect(t, a.Status, "Active")
-
-	// Get customer from stripe
-	stripeCust, err := stripe.GetCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not get Stripe customer (API key issue?): %v", err)
-		return
-	}
-	st.Expect(t, stripeCust.ID, a.StripeCustomer)
-	st.Expect(t, stripeCust.Email, user.Email)
-
-	// Clean up stripe side.
-	err = stripe.DeleteCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not delete Stripe customer: %v", err)
+		// The step was reached. After it the fake works again.
+		st.Expect(t, len(s.fake.Sent(step, "")) > 0, true)
+		s.fake.OnRequest = nil
+		cards, err := stripe.ListAllCreditCards(b.StripeCustomer)
+		st.Expect(t, err, nil)
+		st.Expect(t, len(cards) > 0, true)
+		st.Expect(t, s.billing().StripeSubscription, b.StripeSubscription)
 	}
 }
 
 //
-// TestChangeSubscription01 test to change plans once you already have one.
+// TestUpdateAccountStripeToken07 - any other refusal is not shown, because it is about our request.
+//
+func TestUpdateAccountStripeToken07(t *testing.T) {
+	s := newStripeTest(t)
+
+	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_unknown", "plan": "Monthly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contact help@skyclerk.com."}`)
+}
+
+//
+// TestUpdateAccountStripeToken08 - when only Stripe's answer is lost, the subscription that did start ends again.
+//
+func TestUpdateAccountStripeToken08(t *testing.T) {
+	s := newStripeTest(t)
+	s.fake.OnRequest = func(r fakestripe.Request) {
+		if r.Path == "/v1/subscriptions" {
+			s.fake.DropNextReply()
+		}
+	}
+
+	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_visa", "plan": "Monthly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, s.billing().StripeSubscription, "")
+
+	custID := s.fake.Sent("POST", "/v1/subscriptions")[0].Form.Get("customer")
+	customer, err := stripe.GetCustomer(custID)
+	st.Expect(t, err, nil)
+	st.Expect(t, customer.Deleted, true)
+}
+
+//
+// TestUpdateAccountStripeToken09 - two requests at once start one subscription, and leave one card.
+//
+func TestUpdateAccountStripeToken09(t *testing.T) {
+	s := newStripeTest(t)
+
+	// Slow enough that the second request arrives while the first is still at work.
+	s.fake.OnRequest = func(r fakestripe.Request) { time.Sleep(10 * time.Millisecond) }
+
+	// The first payment, and after it a new card.
+	for i := 0; i < 2; i++ {
+		var wait sync.WaitGroup
+
+		for _, token := range []string{"tok_visa", "tok_amex"} {
+			wait.Add(1)
+
+			go func() {
+				defer wait.Done()
+				st.Expect(t, s.call("POST", "/account/stripe-token", `{ "token": "`+token+`", "plan": "Monthly" }`).Code, 204)
+			}()
+		}
+
+		wait.Wait()
+
+		st.Expect(t, len(s.fake.Sent("POST", "/v1/customers")), 1)
+		st.Expect(t, len(s.fake.Sent("POST", "/v1/subscriptions")), 1)
+
+		cards, err := stripe.ListAllCreditCards(s.billing().StripeCustomer)
+		st.Expect(t, err, nil)
+		st.Expect(t, len(cards), 1)
+	}
+}
+
+//
+// TestStripeNotConfigured01 - without a key the billing endpoints still answer, and nobody is upgraded.
+//
+func TestStripeNotConfigured01(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_1", Customer: b.StripeCustomer, Amount: 600, Currency: "usd", Status: "succeeded", Brand: "visa", Last4: "4242"})
+	before := len(s.fake.Requests)
+	t.Setenv("STRIPE_SECRET_KEY", "")
+
+	w := s.call("POST", "/account/stripe-token", `{ "token": "tok_visa", "plan": "Monthly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contact help@skyclerk.com."}`)
+
+	w = s.call("PUT", "/account/subscription", `{ "plan": "Yearly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, s.billing().Subscription, "Monthly")
+
+	w = s.call("GET", "/account/billing", "")
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "card_brand").String(), "")
+	st.Expect(t, gjson.Get(w.Body.String(), "status").String(), "Active")
+
+	st.Expect(t, len(s.history()), 1)
+	st.Expect(t, s.call("POST", "/account/delete", "").Code, 200)
+	st.Expect(t, len(s.fake.Requests), before)
+}
+
+//
+// TestChangeSubscription01 - another plan moves the item that is there, and charges for the difference.
 //
 func TestChangeSubscription01(t *testing.T) {
-	// Skip Stripe tests in test environment
-	if flag.Lookup("test.v") != nil {
-		t.Skip("Skipping test - Stripe integration requires real API keys")
-	}
-	
-	// Start the db connection.
-	db, dbName, _ := models.NewTestDB("")
-	defer models.TestingTearDown(db, dbName)
+	s := newStripeTest(t)
+	before := s.pay("tok_amex", "Monthly")
 
-	// Create controller
-	c := &Controller{}
-	c.SetDB(db)
+	w := s.call("PUT", "/account/subscription", `{ "plan": "Yearly" }`)
+	after := s.billing()
 
-	// Setup test data
-	user := test.GetRandomUser(33)
-	db.Save(&user)
-
-	billing1 := test.GetRandomBilling(5, 33)
-	billing1.StripeCustomer = ""
-	db.Save(&billing1)
-	account1 := test.GetRandomAccount(33)
-	account1.OwnerId = user.Id
-	account1.BillingId = 5
-	db.Save(&account1)
-	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: user.Id})
-
-	account2 := test.GetRandomAccount(34)
-	account2.OwnerId = user.Id
-	db.Save(&account2)
-	db.Save(&models.AcctToUsers{AccountId: account2.Id, UserId: user.Id})
-
-	// Setup request
-	req, _ := http.NewRequest("POST", "/api/v3/33/account/stripe-token", bytes.NewBuffer([]byte(`{ "token": "tok_amex", "plan": "Monthly" }`)))
-
-	// Setup writer.
-	w := httptest.NewRecorder()
-	gin.SetMode("release")
-	gin.DisableConsoleColor()
-
-	r := gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Set("accountId", 33)
-		c.Set("userId", int(user.Id))
-	})
-	r.POST("/api/v3/33/account/stripe-token", c.NewStripeToken)
-	r.ServeHTTP(w, req)
-
-	// Check database
-	a := models.Billing{}
-	db.New().Find(&a, 5)
-
-	// Test results.
 	st.Expect(t, w.Code, 204)
-	st.Expect(t, a.Id, uint(5))
-	st.Expect(t, a.PaymentProcessor, "Stripe")
-	st.Expect(t, a.Subscription, "Monthly")
-	st.Expect(t, len(a.StripeCustomer) > 0, true)
-	st.Expect(t, len(a.StripeSubscription) > 0, true)
-	st.Expect(t, a.Status, "Active")
+	st.Expect(t, after.Subscription, "Yearly")
+	st.Expect(t, after.Status, "Active")
+	st.Expect(t, after.StripeCustomer, before.StripeCustomer)
+	st.Expect(t, after.StripeSubscription, before.StripeSubscription)
 
-	// Get customer from stripe
-	stripeCust, err := stripe.GetCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not get Stripe customer (API key issue?): %v", err)
-		return
-	}
-	st.Expect(t, stripeCust.ID, a.StripeCustomer)
-	st.Expect(t, stripeCust.Email, user.Email)
+	sent := s.fake.Sent("POST", "/v1/subscriptions/"+before.StripeSubscription)
+	st.Assert(t, len(sent), 1)
+	st.Expect(t, strings.HasPrefix(sent[0].Form.Get("items[0][id]"), "si_"), true)
+	st.Expect(t, sent[0].Form.Get("items[0][plan]"), "plan_yearly")
+	st.Expect(t, sent[0].Form.Get("proration_behavior"), "create_prorations")
+	st.Expect(t, sent[0].Form.Get("cancel_at_period_end"), "false")
 
-	// ---------------- Now that we have a plan setup we should change the plan -------- //
-
-	// Setup request
-	req, _ = http.NewRequest("PUT", "/api/v3/33/account/subscription", bytes.NewBuffer([]byte(`{ "plan": "Yearly" }`)))
-
-	// Setup writer.
-	w = httptest.NewRecorder()
-	gin.SetMode("release")
-	gin.DisableConsoleColor()
-
-	r = gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Set("accountId", 33)
-		c.Set("userId", int(user.Id))
-	})
-	r.PUT("/api/v3/33/account/subscription", c.ChangeSubscription)
-	r.ServeHTTP(w, req)
-
-	// Check database
-	b := models.Billing{}
-	db.New().Find(&b, 5)
-
-	// Test results.
-	st.Expect(t, w.Code, 204)
-	st.Expect(t, b.Id, uint(5))
-	st.Expect(t, a.PaymentProcessor, "Stripe")
-	st.Expect(t, b.Subscription, "Yearly")
-	st.Expect(t, len(b.StripeCustomer) > 0, true)
-	st.Expect(t, len(b.StripeSubscription) > 0, true)
-	st.Expect(t, b.Status, "Active")
-
-	// Get subscrition at stripe
-	sub, _ := stripe.GetSubscription(b.StripeSubscription)
-	st.Expect(t, sub.Plan.ID, os.Getenv("STRIPE_YEARLY_PLAN"))
-
-	// Clean up stripe side.
-	err = stripe.DeleteCustomer(a.StripeCustomer)
-	st.Expect(t, err, nil)
+	// Only a new subscription may name the billing mode. This one keeps the one it has.
+	st.Expect(t, sent[0].Form.Has("billing_mode[type]"), false)
 }
 
 //
-// TestGetBilling01 - test get billing
+// TestChangeSubscription02 - when Stripe does not answer, or the subscription has no plan, the plan stays.
+//
+func TestChangeSubscription02(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+
+	s.fake.DropNext()
+	w := s.call("PUT", "/account/subscription", `{ "plan": "Yearly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Unknown error. Please contact help@skyclerk.com."}`)
+
+	s.fake.ChangeSubscription("", b.StripeSubscription, func(sub *fakestripe.Subscription) { sub.NoItems = true })
+	w = s.call("PUT", "/account/subscription", `{ "plan": "Yearly" }`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, s.billing().Subscription, "Monthly")
+}
+
+//
+// TestGetBilling01 - the billing page shows the period that is paid for and the card on file.
 //
 func TestGetBilling01(t *testing.T) {
-	// Skip Stripe tests in test environment
-	if flag.Lookup("test.v") != nil {
-		t.Skip("Skipping test - Stripe integration requires real API keys")
-	}
-	
-	// Start the db connection.
-	db, dbName, _ := models.NewTestDB("")
-	defer models.TestingTearDown(db, dbName)
+	s := newStripeTest(t)
+	b := s.pay("tok_amex", "Monthly")
 
-	// Create controller
-	c := &Controller{}
-	c.SetDB(db)
-
-	// Setup test data
-	user := test.GetRandomUser(33)
-	db.Save(&user)
-
-	billing1 := test.GetRandomBilling(5, 33)
-	billing1.StripeCustomer = ""
-	db.Save(&billing1)
-	account1 := test.GetRandomAccount(33)
-	account1.OwnerId = user.Id
-	account1.BillingId = 5
-	db.Save(&account1)
-	db.Save(&models.AcctToUsers{AccountId: account1.Id, UserId: user.Id})
-
-	account2 := test.GetRandomAccount(34)
-	account2.OwnerId = user.Id
-	db.Save(&account2)
-	db.Save(&models.AcctToUsers{AccountId: account2.Id, UserId: user.Id})
-
-	// Setup request
-	req, _ := http.NewRequest("POST", "/api/v3/33/account/stripe-token", bytes.NewBuffer([]byte(`{ "token": "tok_amex", "plan": "Monthly" }`)))
-
-	// Setup writer.
-	w := httptest.NewRecorder()
-	gin.SetMode("release")
-	gin.DisableConsoleColor()
-
-	r := gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Set("accountId", 33)
-		c.Set("userId", int(user.Id))
+	s.fake.ChangeSubscription("", b.StripeSubscription, func(sub *fakestripe.Subscription) {
+		sub.PeriodStart, sub.PeriodEnd = 1767268800, 1769947200
 	})
-	r.POST("/api/v3/33/account/stripe-token", c.NewStripeToken)
-	r.ServeHTTP(w, req)
 
-	// Setup request
-	req, _ = http.NewRequest("GET", "/api/v3/33/account/billing", nil)
-
-	// Setup writer.
-	w = httptest.NewRecorder()
-	gin.SetMode("release")
-	gin.DisableConsoleColor()
-
-	r = gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Set("accountId", 33)
-		c.Set("userId", uint(109))
-	})
-	r.GET("/api/v3/33/account/billing", c.GetBilling)
-	r.ServeHTTP(w, req)
-
-	// Grab result and convert to strut
+	w := s.call("GET", "/account/billing", "")
 	result := models.Billing{}
-	err := json.Unmarshal([]byte(w.Body.String()), &result)
+	st.Expect(t, json.Unmarshal(w.Body.Bytes(), &result), nil)
 
-	// Test results
-	st.Expect(t, err, nil)
+	st.Expect(t, w.Code, 200)
 	st.Expect(t, result.Id, uint(5))
 	st.Expect(t, result.PaymentProcessor, "Stripe")
 	st.Expect(t, result.Status, "Active")
 	st.Expect(t, result.Subscription, "Monthly")
-	st.Expect(t, result.StripeCustomer, "")
-	st.Expect(t, result.StripeSubscription, "")
+	st.Expect(t, result.CurrentPeriodStart.Unix(), int64(1767268800))
+	st.Expect(t, result.CurrentPeriodEnd.Unix(), int64(1769947200))
+	st.Expect(t, result.CardBrand, "American Express")
+	st.Expect(t, result.CardLast4, "8431")
+	st.Expect(t, result.CardExpMonth, 8)
+	st.Expect(t, result.CardExpYear, 2030)
 
-	// Check database
-	a := models.Billing{}
-	db.New().Find(&a, 5)
+	// Stripe's own ids stay on the server.
+	st.Expect(t, strings.Contains(w.Body.String(), b.StripeCustomer), false)
+}
 
-	// Get customer from stripe
-	stripeCust, err := stripe.GetCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not get Stripe customer (API key issue?): %v", err)
-		return
+//
+// bareBilling checks that the billing page opens with what we know ourselves, without a card or a period.
+//
+func (s *stripeTest) bareBilling(card string, hasPeriod bool) {
+	w := s.call("GET", "/account/billing", "")
+	result := models.Billing{}
+	st.Assert(s.t, json.Unmarshal(w.Body.Bytes(), &result), nil)
+
+	st.Expect(s.t, w.Code, 200)
+	st.Expect(s.t, result.Id, uint(5))
+	st.Expect(s.t, result.CardLast4, card)
+	st.Expect(s.t, !result.CurrentPeriodStart.IsZero(), hasPeriod)
+	st.Expect(s.t, !result.CurrentPeriodEnd.IsZero(), hasPeriod)
+}
+
+//
+// TestGetBilling02 - whatever is missing at Stripe is empty, and the page still opens.
+//
+func TestGetBilling02(t *testing.T) {
+	// Someone who never paid. Stripe is not asked.
+	s := newStripeTest(t)
+	s.bareBilling("", false)
+	st.Expect(t, len(s.fake.Requests), 0)
+
+	// No card.
+	b := s.pay("tok_visa", "Monthly")
+	cards, _ := stripe.ListAllCreditCards(b.StripeCustomer)
+	st.Expect(t, stripe.DeleteCreditCard(b.StripeCustomer, cards[0]), nil)
+	s.bareBilling("", true)
+
+	// A subscription without a period, without an item, and one that ended.
+	s = newStripeTest(t)
+	b = s.pay("tok_visa", "Monthly")
+	s.fake.ChangeSubscription("", b.StripeSubscription, func(sub *fakestripe.Subscription) { sub.PeriodStart, sub.PeriodEnd = 0, 0 })
+	s.bareBilling("4242", false)
+	s.fake.ChangeSubscription("", b.StripeSubscription, func(sub *fakestripe.Subscription) { sub.NoItems = true })
+	s.bareBilling("4242", false)
+	s.fake.ChangeSubscription("", b.StripeSubscription, func(sub *fakestripe.Subscription) {
+		sub.NoItems, sub.PeriodStart, sub.PeriodEnd, sub.Status = false, 1767268800, 1769947200, "canceled"
+	})
+	s.bareBilling("4242", false)
+
+	// No subscription.
+	b.StripeSubscription = ""
+	s.db.New().Save(&b)
+	s.bareBilling("4242", false)
+
+	// A customer that was deleted at Stripe.
+	s = newStripeTest(t)
+	b = s.pay("tok_visa", "Monthly")
+	st.Expect(t, stripe.DeleteCustomer(b.StripeCustomer), nil)
+	s.bareBilling("", false)
+}
+
+//
+// TestGetBilling03 - the page opens when Stripe does not answer, or answers with an error.
+//
+func TestGetBilling03(t *testing.T) {
+	s := newStripeTest(t)
+	s.pay("tok_visa", "Monthly")
+
+	s.fake.DropNext()
+	s.bareBilling("", false)
+
+	s.fake.FailNext(500, `{"error": {"type": "api_error", "message": "Something went wrong."}}`)
+	s.bareBilling("", false)
+
+	// Only the second call fails.
+	s.fake.OnRequest = func(r fakestripe.Request) {
+		if strings.HasPrefix(r.Path, "/v1/subscriptions/") {
+			s.fake.DropNext()
+		}
 	}
-	st.Expect(t, stripeCust.ID, a.StripeCustomer)
-	st.Expect(t, stripeCust.Email, user.Email)
+	s.bareBilling("4242", false)
+}
 
-	// Clean up stripe side.
-	err = stripe.DeleteCustomer(a.StripeCustomer)
-	if err != nil {
-		t.Logf("Warning: Could not delete Stripe customer: %v", err)
+//
+// TestGetBillingHistory01 - the trial comes first, then each charge, newest first.
+//
+func TestGetBillingHistory01(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+
+	s.fake.AddInvoice("", fakestripe.Invoice{Id: "in_1", Customer: b.StripeCustomer, PDF: "https://pay.stripe.com/1.pdf", PaymentIntent: "pi_1", PeriodStart: 1767268800, PeriodEnd: 1769947200})
+	s.fake.AddInvoice("", fakestripe.Invoice{Id: "in_2", Customer: b.StripeCustomer, PDF: "https://pay.stripe.com/2.pdf", Charge: "ch_2", PeriodStart: 1767268800, PeriodEnd: 1769947200})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_1", Customer: b.StripeCustomer, PaymentIntent: "pi_1", Amount: 600, Currency: "usd", Status: "succeeded", Created: 1767268800, Brand: "visa", Last4: "4242"})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_2", Customer: b.StripeCustomer, Amount: 600, Currency: "usd", Status: "succeeded", Created: 1767355200, Brand: "amex", Last4: "8431"})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_3", Customer: b.StripeCustomer, PaymentIntent: "pi_3", Amount: 800, AmountRefunded: 800, Currency: "usd", Status: "succeeded", Created: 1767441600, Brand: "mastercard", Last4: "4444"})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_other", Customer: "cus_other", Amount: 900, Currency: "usd", Status: "succeeded", Created: 1767441600, Brand: "visa", Last4: "4242"})
+
+	rows := s.history()
+	period := "Subscription " + time.Unix(1767268800, 0).Format("1/2/06") + " - " + time.Unix(1769947200, 0).Format("1/2/06")
+
+	st.Assert(t, len(rows), 4)
+	st.Expect(t, strings.HasPrefix(rows[0]["transaction"].(string), "Trial Period "), true)
+	st.Expect(t, rows[0]["amount"], 0.0)
+
+	// A refund is negative.
+	st.Expect(t, rows[1]["transaction"], "Charge Refund")
+	st.Expect(t, rows[1]["amount"], -8.0)
+	st.Expect(t, rows[1]["payment_method"], "MasterCard ending 4444")
+	st.Expect(t, rows[1]["invoice_url"], "")
+
+	// Found by the charge's own id, as for invoices from before PaymentIntents.
+	st.Expect(t, rows[2]["transaction"], period)
+	st.Expect(t, rows[2]["amount"], 6.0)
+	st.Expect(t, rows[2]["payment_method"], "American Express ending 8431")
+	st.Expect(t, rows[2]["invoice_url"], "https://pay.stripe.com/2.pdf")
+
+	// Found by the PaymentIntent.
+	st.Expect(t, rows[3]["transaction"], period)
+	st.Expect(t, rows[3]["amount"], 6.0)
+	st.Expect(t, rows[3]["payment_method"], "Visa ending 4242")
+	st.Expect(t, rows[3]["invoice_url"], "https://pay.stripe.com/1.pdf")
+}
+
+//
+// TestGetBillingHistory02 - someone who never paid has only the trial.
+//
+func TestGetBillingHistory02(t *testing.T) {
+	s := newStripeTest(t)
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_other", Customer: "cus_other", Amount: 900, Currency: "usd", Status: "succeeded", Brand: "visa", Last4: "4242"})
+
+	rows := s.history()
+	st.Assert(t, len(rows), 1)
+	st.Expect(t, rows[0]["amount"], 0.0)
+}
+
+//
+// TestGetBillingHistory03 - amounts keep their cents, also for a refund.
+//
+func TestGetBillingHistory03(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_1", Customer: b.StripeCustomer, Amount: 650, Currency: "usd", Status: "succeeded", Created: 1767268800, Brand: "visa", Last4: "4242"})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_2", Customer: b.StripeCustomer, Amount: 1999, AmountRefunded: 1999, Currency: "usd", Status: "succeeded", Created: 1767355200, Brand: "visa", Last4: "4242"})
+
+	rows := s.history()
+	st.Assert(t, len(rows), 3)
+	st.Expect(t, rows[1]["amount"], -19.99)
+	st.Expect(t, rows[2]["amount"], 6.5)
+}
+
+//
+// TestGetBillingHistory04 - a charge is listed whatever is missing from it or from its invoice.
+//
+func TestGetBillingHistory04(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+
+	s.fake.AddInvoice("", fakestripe.Invoice{Id: "in_2", Customer: b.StripeCustomer, PDF: "https://pay.stripe.com/2.pdf", PaymentIntent: "pi_2", NoLines: true})
+	s.fake.AddInvoice("", fakestripe.Invoice{Id: "in_unpaid", Customer: b.StripeCustomer, PDF: "https://pay.stripe.com/3.pdf"})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_1", Customer: b.StripeCustomer, Amount: 600, Currency: "usd", Status: "succeeded", Created: 1767268800})
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_2", Customer: b.StripeCustomer, PaymentIntent: "pi_2", Amount: 600, Currency: "usd", Status: "succeeded", Created: 1767355200, Brand: "visa", Last4: "4242"})
+
+	rows := s.history()
+	st.Assert(t, len(rows), 3)
+	st.Expect(t, rows[1]["transaction"], "Charge")
+	st.Expect(t, rows[1]["invoice_url"], "https://pay.stripe.com/2.pdf")
+	st.Expect(t, rows[2]["transaction"], "Charge")
+	st.Expect(t, rows[2]["payment_method"], "")
+	st.Expect(t, rows[2]["invoice_url"], "")
+}
+
+//
+// TestGetBillingHistory05 - all pages of charges are read, and a page that fails is an error, not a shorter list.
+//
+func TestGetBillingHistory05(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+
+	for i := 0; i < 205; i++ {
+		s.fake.AddCharge("", fakestripe.Charge{Id: fmt.Sprintf("ch_%d", i), Customer: b.StripeCustomer, Amount: 600, Currency: "usd", Status: "succeeded", Created: 1767268800 + int64(i), Brand: "visa", Last4: "4242"})
 	}
+
+	st.Expect(t, len(s.history()), 206)
+	st.Expect(t, len(s.fake.Sent("GET", "/v1/charges")), 3)
+
+	s.fake.OnRequest = func(r fakestripe.Request) {
+		if r.Path == "/v1/charges" && r.Form.Has("starting_after") {
+			s.fake.DropNext()
+		}
+	}
+
+	w := s.call("GET", "/account/billing-history", "")
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"Account not found (001)."}`)
+}
+
+//
+// TestGetBillingHistory06 - without the invoices the charges are still worth showing.
+//
+func TestGetBillingHistory06(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+	s.fake.AddCharge("", fakestripe.Charge{Id: "ch_1", Customer: b.StripeCustomer, Amount: 600, Currency: "usd", Status: "succeeded", Brand: "visa", Last4: "4242"})
+	s.fake.OnRequest = func(r fakestripe.Request) {
+		if r.Path == "/v1/invoices" {
+			s.fake.DropNext()
+		}
+	}
+
+	rows := s.history()
+	st.Assert(t, len(rows), 2)
+	st.Expect(t, rows[1]["transaction"], "Charge")
+}
+
+//
+// TestDeleteAccount03 - deleting the account deletes the customer at Stripe, which ends the subscription.
+//
+func TestDeleteAccount03(t *testing.T) {
+	s := newStripeTest(t)
+	b := s.pay("tok_visa", "Monthly")
+
+	w := s.call("POST", "/account/delete", "")
+
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, len(s.fake.Sent("DELETE", "/v1/customers/"+b.StripeCustomer)), 1)
+
+	customer, err := stripe.GetCustomer(b.StripeCustomer)
+	st.Expect(t, err, nil)
+	st.Expect(t, customer.Deleted, true)
 }
 
 //

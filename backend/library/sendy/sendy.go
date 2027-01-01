@@ -56,12 +56,11 @@ func IsUnSubscribed(listId string, email string) (bool, error) {
 		return false, err
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		services.Info(errors.New("SendySubscriberStatus (no 200) - Unable to get subscribe status " + email + " to Sendy Subscriber list. (" + err.Error() + ")"))
-		return false, err
-	}
-
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return false, errors.New("SendySubscriberStatus (no 200) - " + resp.Status)
+	}
 
 	// Read the data we got.
 	body, err := ioutil.ReadAll(resp.Body)
@@ -114,21 +113,22 @@ func Subscribe(listId string, email string, first string, last string, ip string
 	// Send request.
 	resp, err := http.PostForm("https://sendy.cloudmanic.com/subscribe", form)
 
+	// This runs beside a request, where a crash would take the whole server down. A newsletter is not worth that.
 	if err != nil {
 		services.Info(errors.New("SendySubscribe - Unable to subscribe " + email + " to Sendy Subscriber list. (" + err.Error() + ")"))
+		return
 	}
 
+	defer resp.Body.Close()
+
 	if resp.StatusCode != http.StatusOK {
-		services.Info(errors.New("SendySubscribe (no 200) - Unable to subscribe " + email + " to Sendy Subscriber list. (" + err.Error() + ")"))
+		services.Info(errors.New("SendySubscribe (no 200) - Unable to subscribe " + email + " to Sendy Subscriber list. (" + resp.Status + ")"))
 	}
 
 	// If the user was already unsubscripted set it back to unsubbed. We often just want to update a var with the subscriber. The action above will subscribe them.
 	if unsubscribed {
 		Unsubscribe(listId, email)
 	}
-
-	defer resp.Body.Close()
-
 }
 
 //

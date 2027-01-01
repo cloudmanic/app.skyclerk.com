@@ -10,10 +10,12 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"app.skyclerk.com/backend/library/sendy"
 	"app.skyclerk.com/backend/library/stripe"
+	"app.skyclerk.com/backend/services"
 
 	validation "github.com/go-ozzo/ozzo-validation"
 )
@@ -176,7 +178,10 @@ func (t *DB) DeleteAccount(accountID uint) {
 
 		// Remove account at Stripe.
 		if len(billing.StripeCustomer) > 0 {
-			stripe.DeleteCustomer(billing.StripeCustomer)
+			// The account goes either way, so this line is the only trace of a customer who still pays.
+			if err := stripe.DeleteCustomer(billing.StripeCustomer); err != nil {
+				services.Critical(fmt.Errorf("DeleteAccount: Error with Stripe delete customer. AccountId: %d, Customer: %s - %s", accountID, billing.StripeCustomer, err.Error()))
+			}
 		}
 	}
 

@@ -9,6 +9,7 @@
 package controllers
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -20,9 +21,12 @@ import (
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/autotls"
 	"github.com/gin-gonic/gin"
+	validation "github.com/go-ozzo/ozzo-validation"
 	"golang.org/x/crypto/acme/autocert"
 
 	"app.skyclerk.com/backend/controllers/admin"
+	"app.skyclerk.com/backend/library/apperr"
+	"app.skyclerk.com/backend/library/response"
 	"app.skyclerk.com/backend/models"
 	"app.skyclerk.com/backend/services"
 )
@@ -89,6 +93,88 @@ func (t *Controller) ValidateRequest(c *gin.Context, obj ValidateRequest, action
 	}
 
 	return nil
+}
+
+//
+// bindAndValidate reads the JSON body into obj and validates it. It writes the error reply itself and
+// returns false when the handler must stop.
+//
+func (t *Controller) bindAndValidate(c *gin.Context, obj ValidateRequest, action string) bool {
+	if err := c.ShouldBindJSON(obj); err != nil {
+		services.Info(err)
+		response.Fail(c, apperr.BadInput(apperr.CodeInvalidJson, "The body is not valid JSON, or a value in it has the wrong type."))
+		return false
+	}
+
+	// Nobody is signed in on a page for customers, and both are 0 there.
+	userId := uint(c.GetInt("userId"))
+	accountId := uint(c.GetInt("accountId"))
+
+	// The id lets a check for duplicates skip the row that is being changed. Settings have one row per
+	// business, so their address has no id.
+	var id uint
+
+	if value := c.Param("id"); action == "update" && len(value) > 0 {
+		number, err := strconv.ParseUint(value, 10, 32)
+
+		if err != nil {
+			response.Fail(c, apperr.BadInput(apperr.CodeInvalidParameter, "The id in the address must be a whole number."))
+			return false
+		}
+
+		id = uint(number)
+	}
+
+	err := obj.Validate(t.db, action, userId, accountId, id)
+
+	if err == nil {
+		return true
+	}
+
+	var problems validation.Errors
+
+	if errors.As(err, &problems) {
+		err = apperr.Invalid(fieldMessages(problems))
+	}
+
+	response.Fail(c, err)
+
+	return false
+}
+
+//
+// fieldMessages turns the errors of the validation package into one flat list. A problem inside a
+// list of the body gets the whole path as its name, such as "lines.2.description".
+//
+func fieldMessages(problems validation.Errors) map[string]string {
+	messages := map[string]string{}
+
+	for name, problem := range problems {
+		var nested validation.Errors
+		var refusal *apperr.Error
+		inner := map[string]string{}
+
+		if errors.As(problem, &nested) {
+			inner = fieldMessages(nested)
+		} else if errors.As(problem, &refusal) {
+			inner = refusal.Fields
+		}
+
+		if len(inner) == 0 {
+			messages[name] = problem.Error()
+		}
+
+		for innerName, message := range inner {
+			// A check of one field, such as the one for a client_uuid, names that field itself.
+			if innerName == name {
+				messages[name] = message
+			} else {
+				messages[name+"."+innerName] = message
+			}
+		}
+	}
+
+	return messages
 }
 
 //

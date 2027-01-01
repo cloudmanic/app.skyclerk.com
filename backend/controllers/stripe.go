@@ -7,6 +7,7 @@
 package controllers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -15,11 +16,11 @@ import (
 	"app.skyclerk.com/backend/library/cache"
 	"app.skyclerk.com/backend/library/helpers"
 	"app.skyclerk.com/backend/library/slack"
+	"app.skyclerk.com/backend/library/stripe"
+	"app.skyclerk.com/backend/services"
 
 	"github.com/gin-gonic/gin"
-	"github.com/stripe/stripe-go/v71/oauth"
-
-	stripe "github.com/stripe/stripe-go/v71"
+	stripeapi "github.com/stripe/stripe-go/v87"
 )
 
 //
@@ -38,7 +39,9 @@ func (t *Controller) StripeAuthorizeURL(c *gin.Context) {
 	}
 
 	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
+	client, err := stripe.Client()
+
+	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"errors": gin.H{"system": "No Stripe key setup."}})
 		c.AbortWithStatus(401)
 		return
@@ -57,15 +60,15 @@ func (t *Controller) StripeAuthorizeURL(c *gin.Context) {
 	redirectURL := fmt.Sprintf("%s/stripe/auth/callback", os.Getenv("APP_URL"))
 
 	// Build URL to redirect to.
-	url := oauth.AuthorizeURL(&stripe.AuthorizeURLParams{
-		ClientID:      stripe.String(os.Getenv("STRIPE_CLIENT_ID")),
-		State:         stripe.String(randomString),
-		Scope:         stripe.String("read_only"),
-		RedirectURI:   stripe.String(redirectURL),
-		ResponseType:  stripe.String("code"),
-		StripeLanding: stripe.String("login"), // or "register"
-		AlwaysPrompt:  stripe.Bool(true),      // Boolean to indicate that the user should always be asked to connect, even if they're already connected.
-		Express:       stripe.Bool(false),
+	url := client.OAuth.AuthorizeURL(&stripeapi.AuthorizeURLParams{
+		ClientID:      stripeapi.String(os.Getenv("STRIPE_CLIENT_ID")),
+		State:         stripeapi.String(randomString),
+		Scope:         stripeapi.String("read_only"),
+		RedirectURI:   stripeapi.String(redirectURL),
+		ResponseType:  stripeapi.String("code"),
+		StripeLanding: stripeapi.String("login"), // or "register"
+		AlwaysPrompt:  stripeapi.Bool(true),      // Boolean to indicate that the user should always be asked to connect, even if they're already connected.
+		Express:       stripeapi.Bool(false),
 	})
 
 	// Return happy JSON
@@ -108,26 +111,32 @@ func (t *Controller) StripeAuthCallback(c *gin.Context) {
 	}
 
 	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
+	client, err := stripe.Client()
+
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No stripe key"})
 		return
 	}
 
-	// Set the stripe key.
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
 	// Send the authorization code to Stripe's API.
-	params := &stripe.OAuthTokenParams{
-		GrantType: stripe.String("authorization_code"),
+	params := &stripeapi.OAuthTokenParams{
+		GrantType: stripeapi.String("authorization_code"),
 		Code:      &code,
 	}
 
 	// Get token.
-	token, err := oauth.New(params)
+	ctx, cancel := stripe.Context()
+	defer cancel()
+
+	token, err := client.OAuth.Create(ctx, params)
 
 	if err != nil {
-		stripeErr := err.(*stripe.Error)
-		if stripeErr.OAuthError == "invalid_grant" {
+		services.Critical(fmt.Errorf("StripeAuthCallback: Error with Stripe code. AccountId: %d - %s", accountID, err.Error()))
+
+		// Without an answer from Stripe the error is not one of Stripe's own.
+		var stripeErr *stripeapi.Error
+
+		if errors.As(err, &stripeErr) && stripeErr.OAuthError == "invalid_grant" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid authorization code: %s Please contract help@skyclerk.com", code)})
 		} else {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown error. Please contract help@skyclerk.com"})
