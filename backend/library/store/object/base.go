@@ -137,19 +137,30 @@ func DownloadObject(objectPath string) (string, error) {
 		return "", err
 	}
 
+	defer object.Close()
+
 	// Copy file to local local location.
-	localFile, err := os.Create(cacheDir + filepath.Base(objectPath))
+	localPath := cacheDir + filepath.Base(objectPath)
+	localFile, err := os.Create(localPath)
 
 	if err != nil {
 		return "", err
 	}
 
-	if _, err = io.Copy(localFile, object); err != nil {
+	_, err = io.Copy(localFile, object)
+
+	if closeErr := localFile.Close(); err == nil {
+		err = closeErr
+	}
+
+	// The caller gets no path to clean up after an error, and half a file is of no use.
+	if err != nil {
+		os.Remove(localPath)
 		return "", err
 	}
 
 	// Return happy.
-	return cacheDir + filepath.Base(objectPath), nil
+	return localPath, nil
 }
 
 /* End File */

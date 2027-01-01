@@ -12,6 +12,7 @@ import (
 
 	"app.skyclerk.com/backend/cron/account"
 	"app.skyclerk.com/backend/cron/sync"
+	"app.skyclerk.com/backend/library/mailer"
 	"app.skyclerk.com/backend/library/snapclerk"
 	"app.skyclerk.com/backend/models"
 )
@@ -47,6 +48,7 @@ type Job struct {
 func Jobs() []Job {
 	return []Job{
 		{Name: "expire-trials", Every: 50 * time.Minute, Run: withoutResult(account.ExpireTrails)},
+		{Name: "send-emails", Every: 5 * time.Minute, Run: mailer.RetryQueued},
 		{Name: "stripe-import", Every: 30 * time.Minute, Run: withoutResult(sync.StripeSync)},
 		{Name: "read-receipts", Every: 5 * time.Minute, Run: withoutResult(snapclerk.ReadPending)},
 		{Name: "clean-job-runs", Every: 24 * time.Hour, Run: cleanJobRuns},

@@ -139,6 +139,18 @@ type Datastore interface {
 	FinishJobRun(id uint, now time.Time, ok bool, detail string) error
 	GetLastJobRun(job string) (JobRun, bool)
 	DeleteJobRunsBefore(moment time.Time) (int64, error)
+
+	// EmailMessage
+	CreateEmailMessage(m *EmailMessage) error
+	GetEmailMessageById(id uint) (EmailMessage, bool, error)
+	GetReportedEmailMessage(providerMessageId string, id uint) (EmailMessage, bool, error)
+	GetDueEmailMessageIds(now time.Time, limit int) ([]uint, error)
+	ClaimEmailMessage(id uint, attempts int, next time.Time) (bool, error)
+	SetEmailMessageSent(id uint, providerMessageId string, at time.Time) error
+	SetEmailMessageRetry(id uint, reason string, next time.Time) error
+	SetEmailMessageFailed(id uint, reason string) error
+	SetEmailMessageDelivered(id uint, at time.Time) error
+	SetEmailMessageBounced(id uint, at time.Time, reason string) error
 }
 
 /* End File */
