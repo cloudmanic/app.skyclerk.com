@@ -64,6 +64,56 @@ describe('FieldRow', () => {
   })
 })
 
+describe('FieldRow with a label width', () => {
+  /** Returns the classes of the label and of the line under the field. */
+  function drawn(labelWidth?: 'regular' | 'wide', problem?: string) {
+    const { container, unmount } = render(
+      <FieldRow label="Payment terms" hint="From the invoice date." problem={problem} labelWidth={labelWidth}>
+        Net 30
+      </FieldRow>,
+    )
+    const classes = { label: container.querySelector('label')?.className, note: container.querySelector('p')?.className }
+    unmount()
+    return classes
+  }
+
+  it('lines the hint and the problem up with the value at both widths', () => {
+    // 86px of label and the gap of 10px make 96px, which is `pl-24`. Wide is 120 + 10 and 150 + 10.
+    expect(drawn().label).toContain('w-[86px]')
+    expect(drawn().note).toContain('pl-24')
+    for (const problem of [undefined, 'Choose the terms.']) {
+      expect(drawn('wide', problem).label).toContain('w-[120px] md:w-[150px]')
+      expect(drawn('wide', problem).note).toContain('pl-[130px] md:pl-40')
+    }
+  })
+
+  it('changes nothing for a field that does not ask for a width', () => {
+    expect(drawn()).toEqual(drawn('regular'))
+    expect(drawn().label).not.toContain('120px')
+  })
+
+  it('is passed on by every field', () => {
+    render(
+      <>
+        <TextField label="Text" value="" onChange={() => {}} labelWidth="wide" />
+        <NoteField label="Note" value="" onChange={() => {}} labelWidth="wide" />
+        <PickerRow label="Picker" onClick={() => {}} labelWidth="wide" />
+        <DateField label="Day" value="2026-12-30" onChange={() => {}} labelWidth="wide" />
+      </>,
+    )
+    for (const label of ['Text', 'Note', 'Picker', 'Day']) expect(screen.getByText(label)).toHaveClass('md:w-[150px]')
+  })
+
+  it('gives the line under the field an id when the control needs one', () => {
+    render(
+      <FieldRow label="Terms" htmlFor="terms" hint="From the invoice date." noteId="terms-note">
+        <input id="terms" aria-describedby="terms-note" />
+      </FieldRow>,
+    )
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('From the invoice date.')
+  })
+})
+
 describe('TextField', () => {
   it('is a labelled text box that reports what is typed', async () => {
     const onChange = vi.fn()

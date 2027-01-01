@@ -11,6 +11,15 @@ import { formatDayLong, parseDay, toDayString } from '../lib/dates'
 import { PenSign } from './pen'
 import type { MoneyFlow } from './marks'
 
+/** How much room the labels of a form get. Use one width within a group, so that the values line up. */
+export type LabelWidth = 'regular' | 'wide'
+
+/** The width of a label, and the indent that puts the line under a field below its value. */
+const LABEL_WIDTHS: Record<LabelWidth, { label: string; note: string }> = {
+  regular: { label: 'w-[86px]', note: 'pl-24' },
+  wide: { label: 'w-[120px] md:w-[150px]', note: 'pl-[130px] md:pl-40' },
+}
+
 interface FieldRowProps {
   label: string
   /** The id of the control the label belongs to. */
@@ -19,6 +28,9 @@ interface FieldRowProps {
   problem?: string | null
   /** A quiet line of help under the field. */
   hint?: string
+  /** The id to give the line under the field, so that the control can name it as its description. */
+  noteId?: string
+  labelWidth?: LabelWidth
   children: ReactNode
   className?: string
 }
@@ -26,21 +38,26 @@ interface FieldRowProps {
 /**
  * One line of a form: its italic label in front, the value after it. Put fields in a `RuledStack` or a `RowGroup`.
  */
-export function FieldRow({ label, htmlFor, problem, hint, children, className }: FieldRowProps) {
+export function FieldRow({ label, htmlFor, problem, hint, noteId, labelWidth = 'regular', children, className }: FieldRowProps) {
+  const widths = LABEL_WIDTHS[labelWidth]
   return (
     <div className={cx('flex flex-col', className)}>
       <div className="flex min-h-14 items-center gap-2.5">
-        <label htmlFor={htmlFor} className={cx('t-label w-[86px] shrink-0 cursor-default', problem ? 'text-out' : 'text-ink2')}>
+        <label htmlFor={htmlFor} className={cx('t-label shrink-0 cursor-default', widths.label, problem ? 'text-out' : 'text-ink2')}>
           {label}
         </label>
         <div className="flex min-w-0 flex-1 items-center">{children}</div>
       </div>
       {problem && (
-        <p role="alert" className="t-meta pb-[9px] pl-24 text-out">
+        <p role="alert" id={noteId} className={cx('t-meta pb-[9px] text-out', widths.note)}>
           {problem}
         </p>
       )}
-      {hint && !problem && <p className="t-meta pb-[9px] pl-24 text-ink2">{hint}</p>}
+      {hint && !problem && (
+        <p id={noteId} className={cx('t-meta pb-[9px] text-ink2', widths.note)}>
+          {hint}
+        </p>
+      )}
     </div>
   )
 }
@@ -55,14 +72,16 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'on
   kind?: TextKind
   problem?: string | null
   hint?: string
+  labelWidth?: LabelWidth
 }
 
-const INPUT_CLASS = 't-field min-h-[52px] w-full min-w-0 bg-transparent text-ink caret-pen outline-none placeholder:font-sans placeholder:text-[15px] placeholder:font-medium'
+/** The classes of a text box in a form row. Every part that takes typed text in a row uses them. */
+export const INPUT_CLASS = 't-field min-h-[52px] w-full min-w-0 bg-transparent text-ink caret-pen outline-none placeholder:font-sans placeholder:text-[15px] placeholder:font-medium'
 
 /**
  * A line of a form that takes typed text. Passwords get an eye to show what was typed.
  */
-export function TextField({ label, value, onChange, kind = 'text', problem, hint, id, className, ...rest }: TextFieldProps) {
+export function TextField({ label, value, onChange, kind = 'text', problem, hint, labelWidth, id, className, ...rest }: TextFieldProps) {
   const ownId = useId()
   const inputId = id ?? ownId
   const [shows, setShows] = useState(false)
@@ -71,7 +90,7 @@ export function TextField({ label, value, onChange, kind = 'text', problem, hint
   const autoComplete =
     kind === 'email' ? 'email' : kind === 'password' ? 'current-password' : kind === 'new-password' ? 'new-password' : kind === 'tel' ? 'tel' : undefined
   return (
-    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} className={className}>
+    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} labelWidth={labelWidth} className={className}>
       <input
         id={inputId}
         type={type}
@@ -108,12 +127,13 @@ interface NoteFieldProps {
   placeholder?: string
   problem?: string | null
   maxLength?: number
+  labelWidth?: LabelWidth
 }
 
 /**
  * A line of a form that takes a note of several lines and grows with what is typed.
  */
-export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength }: NoteFieldProps) {
+export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength, labelWidth }: NoteFieldProps) {
   const id = useId()
   const area = useRef<HTMLTextAreaElement>(null)
   // A textarea does not grow by itself, so its height follows its content after every change.
@@ -124,7 +144,7 @@ export function NoteField({ label = 'Note', value, onChange, placeholder, proble
     element.style.height = `${Math.min(element.scrollHeight, 220)}px`
   }, [value])
   return (
-    <FieldRow label={label} htmlFor={id} problem={problem}>
+    <FieldRow label={label} htmlFor={id} problem={problem} labelWidth={labelWidth}>
       <textarea
         id={id}
         ref={area}
@@ -255,18 +275,19 @@ interface PickerRowProps {
   /** Something drawn in front of the value, such as a contact's avatar. */
   leading?: ReactNode
   disabled?: boolean
+  labelWidth?: LabelWidth
 }
 
 /**
  * A line of a form whose value is picked from a list. Clicking it opens the picker.
  */
-export function PickerRow({ label, value, placeholder = 'Choose', problem, onClick, leading, disabled }: PickerRowProps) {
+export function PickerRow({ label, value, placeholder = 'Choose', problem, onClick, leading, disabled, labelWidth }: PickerRowProps) {
   const hasValue = value !== undefined && value !== null && value !== ''
   // A value that is drawn, such as a name with a picture, cannot be put into words here, so the row then reads out what it shows.
   const spoken = !hasValue ? placeholder : typeof value === 'string' || typeof value === 'number' ? String(value) : null
   return (
     <button type="button" onClick={onClick} disabled={disabled} className="block w-full text-left hover:opacity-80 active:opacity-55 disabled:opacity-60" aria-label={spoken === null ? undefined : `${label}: ${spoken}`}>
-      <FieldRow label={label} problem={problem}>
+      <FieldRow label={label} problem={problem} labelWidth={labelWidth}>
         <span className="flex min-w-0 flex-1 items-center gap-2.5">
           {hasValue && leading}
           <span className={cx('min-w-0 flex-1 truncate', hasValue ? 't-field text-ink' : 't-body-strong text-pen')}>{hasValue ? value : placeholder}</span>
@@ -285,13 +306,14 @@ interface DateFieldProps {
   problem?: string | null
   min?: string
   max?: string
+  labelWidth?: LabelWidth
 }
 
 /**
  * A line of a form that holds a day. It reads "Thu, Dec 10, 2026" and opens the browser's own calendar,
  * which every phone and computer already knows how to use.
  */
-export function DateField({ label = 'Date', value, onChange, problem, min, max }: DateFieldProps) {
+export function DateField({ label = 'Date', value, onChange, problem, min, max, labelWidth }: DateFieldProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const day = parseDay(value)
@@ -306,7 +328,7 @@ export function DateField({ label = 'Date', value, onChange, problem, min, max }
     }
   }
   return (
-    <FieldRow label={label} htmlFor={id} problem={problem}>
+    <FieldRow label={label} htmlFor={id} problem={problem} labelWidth={labelWidth}>
       <div className="relative flex min-h-[52px] min-w-0 flex-1 items-center gap-2 hover:opacity-80" onClick={open}>
         <span aria-hidden="true" className={cx('min-w-0 flex-1 truncate', day ? 't-field text-ink' : 't-body-strong text-pen')}>
           {day ? formatDayLong(day) : 'Choose a date'}
