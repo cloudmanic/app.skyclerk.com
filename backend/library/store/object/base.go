@@ -8,6 +8,7 @@
 package object
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -137,19 +138,53 @@ func DownloadObject(objectPath string) (string, error) {
 		return "", err
 	}
 
+	defer object.Close()
+
 	// Copy file to local local location.
-	localFile, err := os.Create(cacheDir + filepath.Base(objectPath))
+	localPath := cacheDir + filepath.Base(objectPath)
+	localFile, err := os.Create(localPath)
 
 	if err != nil {
 		return "", err
 	}
 
-	if _, err = io.Copy(localFile, object); err != nil {
+	size, err := io.Copy(localFile, object)
+
+	if closeErr := localFile.Close(); err == nil {
+		err = closeErr
+	}
+
+	if err == nil {
+		err = checkSize(object, size)
+	}
+
+	// The caller gets no path to clean up after an error, and half a file is of no use.
+	if err != nil {
+		os.Remove(localPath)
 		return "", err
 	}
 
 	// Return happy.
-	return cacheDir + filepath.Base(objectPath), nil
+	return localPath, nil
+}
+
+//
+// checkSize returns an error when fewer bytes arrived than the object has. The library takes a connection that
+// breaks off for the end of the file.
+//
+func checkSize(object *minio.Object, size int64) error {
+	info, err := object.Stat()
+
+	if err != nil {
+		return err
+	}
+
+	// It is -1 when the store does not say it.
+	if info.Size >= 0 && size != info.Size {
+		return fmt.Errorf("the download stopped after %d of %d bytes", size, info.Size)
+	}
+
+	return nil
 }
 
 /* End File */

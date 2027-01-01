@@ -7,7 +7,8 @@ Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 # Time and invoicing API
 
 This file describes the endpoints for clients, projects, time and invoices. The older endpoints (ledger,
-contacts, categories, labels, reports) are not described here, and some of them behave differently.
+categories, labels, reports) are not described here, and some of them behave differently. The contact endpoints are
+older too, and are under [Clients](#clients).
 
 An issue or pull request that adds or changes an endpoint changes this file too.
 
@@ -81,7 +82,7 @@ only between groups of three digits, and at most 10 billion.
 | 201 | Created |
 | 204 | Deleted; no body |
 | 400 | The request is wrong: bad JSON, a bad parameter, or a field that fails its check |
-| 401 | Not signed in, or not a member of this business |
+| 401 | Not signed in, or not a member of this business. For a call from another service: a wrong secret |
 | 403 | Signed in, but this role may not do it |
 | 404 | No such row in this business |
 | 409 | The row is in a state that does not allow it: in use, locked, or a duplicate |
@@ -126,6 +127,7 @@ Codes that many endpoints use:
 | 400 | `invalid_amount` | Typed text is not an amount |
 | 400 | `invalid_duration` | Typed text is not a time |
 | 400 | `duration_too_long` | A typed time is more than 1,000 hours |
+| 401 | `unauthorized` | A call from another service has no secret, or a wrong one |
 | 403 | `forbidden` | This role may not do it |
 | 404 | `not_found` | No such row in this business |
 | 409 | `in_use` | Something still refers to the row |
@@ -133,6 +135,7 @@ Codes that many endpoints use:
 | 409 | `duplicate` | The value is already taken |
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 409 | `owner_required` | The change would leave the business without its owner |
+| 409 | `timer_running` | A timer is running on the row. Stop it first |
 | 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
 | 500 | `server_error` | A fault on our side |
 
@@ -216,9 +219,96 @@ it gets a page of the web app, with status 200.
 
 ### Business profile
 
-- `GET PUT /business-profile` — not built yet
-- `POST DELETE /business-profile/logo` — not built yet
-- `POST /business-profile/time-zone` — not built yet
+The facts about the business that print at the top of an invoice, its time zone, and the day its week starts. The time
+zone decides which day is today, and so when an invoice is late.
+
+- `GET /business-profile`
+- `PUT /business-profile`
+- `POST /business-profile/time-zone`
+- `POST /business-profile/logo`
+- `DELETE /business-profile/logo`
+
+Every role may read. The other four are for the owner and admins. All five answer 200 with the whole profile:
+
+```json
+{
+  "name": "Hilltop Studio",
+  "address_line1": "120 Oak Street",
+  "address_line2": "Suite 4",
+  "city": "Portland",
+  "state": "OR",
+  "zip": "97201",
+  "country": "United States",
+  "phone": "503-555-0100",
+  "email": "hello@hilltopstudio.example",
+  "website": "hilltopstudio.example",
+  "tax_id": "EIN 12-3456789",
+  "time_zone": "America/Los_Angeles",
+  "week_start": "monday",
+  "logo": {
+    "file_id": 88,
+    "name": "hilltop-logo.png",
+    "type": "image/png",
+    "size": 48213,
+    "url": "https://..."
+  },
+  "time_zone_is_set": true,
+  "currency": "USD",
+  "updated_at": "2027-01-04T18:20:11Z"
+}
+```
+
+- A fact that nobody filled in is `""`. `logo` is `null` without a logo.
+- `logo.url` is the picture as it was uploaded, not cut to a square. The link works for five minutes. Load the profile
+  again for a new one.
+- `time_zone` is never blank. Until somebody sets it, it is `America/Los_Angeles` and `time_zone_is_set` is `false`.
+- `email` is where clients write to. It is not the email of anybody's login.
+
+#### `PUT /business-profile`
+
+Send every field below. A field that is left out is saved as blank. `logo`, `time_zone_is_set`, `currency` and
+`updated_at` are ignored. Spaces at both ends of a text are removed.
+
+| Field | Rule | Message |
+|---|---|---|
+| `name` | Required, 1 to 50 characters | "The name field is required." |
+| `address_line1`, `address_line2` | Up to 100 | "That is too long. Use up to 100 characters." |
+| `city`, `state`, `country`, `tax_id` | Up to 60 | The same, with 60 |
+| `zip` | Up to 20 | The same, with 20 |
+| `phone` | Up to 40 | The same, with 40 |
+| `email` | Up to 254, blank or an email address | "That email address does not look right." |
+| `website` | Up to 200, blank or a web address, with or without `https://` | "Type a web address, such as example.com." |
+| `time_zone` | Required, a name such as `America/Denver` | "Choose a time zone from the list." |
+| `week_start` | `monday` or `sunday` | "Choose Monday or Sunday." |
+
+#### `POST /business-profile/time-zone`
+
+Send the time zone of the browser or phone: `{"time_zone": "America/Denver"}`. It is saved only when the business has
+none yet. Otherwise nothing changes, and the reply is still 200, with the time zone that is set.
+
+#### `POST /business-profile/logo`
+
+Send the picture as `multipart/form-data` in a field named `file`. It replaces the logo right away. The old file is
+kept, because invoices that were sent still print it. What the file is comes from its bytes, not from its name.
+
+| The file | Message, in `errors.file` |
+|---|---|
+| is missing | "A file is required." |
+| is not a PNG or JPEG, or is damaged | "Choose a PNG or JPEG." |
+| is over 5 MB (5 × 1024 × 1024 bytes) | "A logo can be up to 5 MB." |
+| is over 6000 pixels wide or high | "That picture is too large. Use one up to 6000 pixels wide." |
+| has more pixels than a PDF can take, which is 20 million | "That picture is too large. Use a smaller one." |
+
+#### `DELETE /business-profile/logo`
+
+Takes the logo off the profile. Without a logo it changes nothing and answers 200.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | A field or the file breaks a rule above |
+| 403 | `forbidden` | The caller is a `member` and the call is not `GET` |
 
 ### Members
 
@@ -299,19 +389,328 @@ The owner keeps the role `owner`, and cannot be archived. To hand the business o
 
 ### Clients
 
-- The existing `/contacts` endpoints
-- `GET POST /contacts/:id/people` — not built yet
-- `PUT DELETE /client-people/:id` — not built yet
-- `POST /contacts/:id/archive` — not built yet
-- `POST /contacts/:id/restore` — not built yet
+A client is a contact with `is_client` on. There is no second list: a payment from a customer in the ledger and an
+invoice to that customer belong to the same contact. Somebody marks a contact as a client, or the server does it when
+the contact gets its first person. A contact that the ledger, Snap!Clerk or an import makes is not a client.
+
+A company can have people who receive its invoices. The contact's own email is always the first recipient, so most
+clients need no people.
+
+- `GET POST /contacts`
+- `GET PUT DELETE /contacts/:id`
+- `POST /contacts/:id/archive`
+- `POST /contacts/:id/restore`
+- `GET POST /contacts/:id/people`
+- `PUT DELETE /client-people/:id`
+
+Who: owner and admin, for all of them.
+
+The endpoints that read and save a contact are older than the rules in this file: a contact that does not exist
+answers 400 `{"error": "Contact not found."}`, and a wrong field or wrong JSON answers 400 without a `code`.
+
+#### The client object
+
+```json
+{
+  "id": 14,
+  "account_id": 33,
+  "name": "Acme Studio",
+  "first_name": "",
+  "last_name": "",
+  "display_name": "Acme Studio",
+  "email": "hello@acmestudio.example",
+  "phone": "(503) 555-0188",
+  "fax": "",
+  "website": "acmestudio.example",
+  "address": "22 Mill Road",
+  "address2": "Floor 2",
+  "city": "Portland",
+  "state": "OR",
+  "zip": "97209",
+  "country": "United States",
+  "account_number": "",
+  "twitter": "",
+  "facebook": "",
+  "linkedin": "",
+  "avatar_url": "https://cdn.skyclerk.com/accounts/33/avatars/14.png?Expires=...",
+  "is_client": true,
+  "archived_at": null,
+  "active_project_count": 0,
+  "unbilled_cents": 0,
+  "outstanding_cents": 0,
+  "late_cents": 0,
+  "created_at": "2027-01-04T18:20:11Z",
+  "updated_at": "2027-01-04T18:20:11Z"
+}
+```
+
+- `display_name` is the company name, or else the first and last name. Every `client: {id, name}` uses it.
+- `archived_at` is set for an archived client. A contact that is not a client never has it.
+- `active_project_count` is the number of projects that are not archived. `unbilled_cents` is work that is on no
+  invoice yet, `outstanding_cents` is what is due on open invoices, and `late_cents` is the part of it that is past its
+  due date. They are 0 until projects, time and invoices are built.
+
+#### `GET /contacts`
+
+| Parameter | Default | Values |
+|---|---|---|
+| `kind` | none: every contact, archived clients too | `clients`: clients that are not archived. `archived`: archived clients. `all`: every contact that is not archived, client or not |
+| `order` | `ContactsName` | `ContactsName`, `ContactsId`, `ContactsUpdatedAt`, `display_name`, `clients_first` |
+| `sort` | `ASC` | `ASC`, `DESC` |
+| `search` | none | Text in the company, first or last name. With `kind`, also in the email, and in the names and emails of the people |
+| `updated_since` | none | Only contacts changed at or after this moment |
+| `limit` | 500 | Rows per page. 0 is all of them |
+| `page` | 1 | Page number |
+
+- With `kind`, a row is a client object. Without it, a row is the same object without `display_name` and the four
+  figures.
+- `display_name` and `clients_first` do not look at letter case. In `clients_first`, `sort` turns only the names
+  around; clients always come first.
+- To stay in step, use `order=ContactsUpdatedAt&sort=ASC` with `updated_since` and without `kind`. With a `kind` you do
+  not see that a client was archived.
+- An unknown `kind`, or an `updated_since` that is not a moment, answers 400 `invalid_parameter`. Any other `order` or
+  `sort` than those above answers 404 without a `code`.
+
+Example for a picker: `GET /contacts?kind=all&order=clients_first&search=ac&limit=20`.
+
+#### `GET /contacts/:id`
+
+The reply is the client object, also for a contact that is not a client.
+
+#### `POST /contacts`
+
+```json
+{
+  "name": "Northwind Traders",
+  "email": "ap@northwindtraders.example",
+  "address": "9 Harbor Street",
+  "address2": "",
+  "city": "Astoria",
+  "state": "OR",
+  "zip": "97103",
+  "country": "United States",
+  "is_client": true
+}
+```
+
+A company name, or a first and a last name, is required. `is_client` is `false` when it is left out. The reply is 201
+with the client object.
+
+There is no `client_uuid` here. A repeat after a lost reply answers 400, because the name is in use. Archived clients
+count for that too.
+
+#### `PUT /contacts/:id`
+
+The fields of `POST`. The reply is 200 with the client object.
+
+- `is_client` and `address2` keep their value when they are left out. Every other field is emptied.
+- `fax` and `account_number` are set when a contact is made, and do not change here.
+- `is_client: false` on an archived client also clears `archived_at`. The people of the client stay.
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `in_use` | `is_client` goes from true to false, and the client has projects or invoices. `details` has `projects` and `invoices` |
+
+#### `POST /contacts/:id/archive`
+
+No body. The reply is 200 with the client object. A client that is archived already keeps its date. Everything the
+client has stays, also unbilled time and open invoices.
+
+| Status | Code | When |
+|---|---|---|
+| 404 | `not_found` | No such contact in this business |
+| 409 | `active_projects` | The client has projects that are not archived. `details.projects` has the first 20 by name, as `{id, name}` |
+| 422 | `not_a_client` | `is_client` is false |
+
+#### `POST /contacts/:id/restore`
+
+No body. The reply is 200 with the client object, also when it was not archived. 404 as above. The projects of the
+client stay archived.
+
+#### `DELETE /contacts/:id`
+
+The reply is 204. The people of the client are deleted too.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | none | An entry in the ledger uses the contact. This check comes first |
+| 409 | `in_use` | The client has projects, time or invoices. `details` has `projects`, `time_entries` and `invoices` |
+
+#### `GET /contacts/:id/people`
+
+The parameters of [Lists](#lists). `order` is `name` (default), `id` or `updated_at`, and `sort` is `asc` by default. The
+email takes the place of a name that is blank. `search` looks in the names and the email. It works for any contact.
+
+```json
+[
+  {
+    "id": 61,
+    "contact_id": 14,
+    "first_name": "Nora",
+    "last_name": "Quist",
+    "email": "nora@acmestudio.example",
+    "title": "Accounts payable",
+    "phone": "(503) 555-0190",
+    "invoice_to": true,
+    "client_uuid": null,
+    "created_at": "2027-01-04T18:22:40Z",
+    "updated_at": "2027-01-04T18:22:40Z"
+  }
+]
+```
+
+#### `POST /contacts/:id/people`
+
+```json
+{
+  "first_name": "Nora",
+  "last_name": "Quist",
+  "email": "nora@acmestudio.example",
+  "title": "Accounts payable",
+  "phone": "(503) 555-0190",
+  "invoice_to": true,
+  "client_uuid": "0c0b8f5e-5b0e-4a43-9d0c-6f6f0f0a7c11"
+}
+```
+
+The reply is 201 with the person, or 200 for a repeated `client_uuid`. A name or an email is required.
+
+- `invoice_to` says whether the person receives the invoices. When it is left out, it is `true` for somebody with an
+  email and `false` for somebody without one.
+- The contact becomes a client. An archived client stays archived.
+- A deleted person is really gone, so the same `client_uuid` then makes a new one.
+
+#### `PUT /client-people/:id`
+
+The fields of `POST` without `client_uuid`. All of them are replaced, and here a missing `invoice_to` is `false`. A person
+cannot move to another client. The reply is 200 with the person.
+
+#### `DELETE /client-people/:id`
+
+The reply is 204. It is always allowed: an invoice keeps its own copy of who it was sent to.
+
+Errors for people:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | `first_name`: the names and the email are all blank. `email`: it is not an email address, it is blank while `invoice_to` is true, or somebody else at this client has it, in any letter case. Any field: names, title and phone over 100 characters, email over 255 |
+| 404 | `not_found` | No such client or person in this business |
+| 422 | `too_many_people` | The client has 50 people already |
 
 ### Tasks
 
-- `GET POST /tasks` — not built yet
-- `GET PUT DELETE /tasks/:id` — not built yet
-- `POST /tasks/:id/archive` — not built yet
-- `POST /tasks/:id/restore` — not built yet
+A task is a kind of work, such as Design or Meetings. Each business has one list, and all its projects draw from
+it. Every business starts with six tasks: Consulting, Design, Development, Meetings, Project Management and Admin.
+
+- `GET POST /tasks`
+- `GET PUT DELETE /tasks/:id`
+- `POST /tasks/:id/archive`
+- `POST /tasks/:id/restore`
 - `POST /tasks/:id/add-to-projects` — not built yet
+
+Who: owner and admin, for every call.
+
+#### `GET /tasks`
+
+The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `status` | `active` | `active`, `archived`, `all` |
+| `is_default` | none | `true` or `false` |
+| `order` | `name` | `id`, `name`, `created_at`, `updated_at` |
+| `sort` | `asc` | `asc`, `desc` |
+| `search` | none | Name |
+
+With `updated_since`, also send `status=all`, or you will not see which task was archived.
+
+```json
+[
+  {
+    "id": 22,
+    "name": "Design",
+    "billable_by_default": true,
+    "default_rate_cents": 11000,
+    "is_default": true,
+    "archived_at": null,
+    "active_project_count": 0,
+    "missing_project_count": 0,
+    "time_entry_count": 0,
+    "client_uuid": null,
+    "created_at": "2027-01-04T18:20:11Z",
+    "updated_at": "2027-01-09T09:02:31Z"
+  }
+]
+```
+
+- `billable_by_default` and `default_rate_cents` are what a project starts with when the task is added to it. A
+  change counts from the next time the task is added, and changes no project and no time. A rate of 0 is no rate.
+- `is_default` puts the task on every new project.
+- `active_project_count` is the number of active projects that use the task, and `missing_project_count` the number
+  that do not. A task with a `time_entry_count` above 0 cannot be deleted, only archived. All three are 0 until
+  projects are built.
+
+#### `GET /tasks/:id`
+
+The reply is 200 with one task, archived or not.
+
+#### `POST /tasks`
+
+```json
+{
+  "name": "Copywriting",
+  "billable_by_default": true,
+  "default_rate_cents": 9000,
+  "is_default": false,
+  "client_uuid": "9a7e6c1e-2d5b-4d27-8c39-0a4a6b1b5f20"
+}
+```
+
+Only `name` is required. Without the others, `billable_by_default` is `true`, `default_rate_cents` is 0 and
+`is_default` is `false`. The reply is 201 with the task, or 200 for a repeated `client_uuid`. A new task is on no
+project.
+
+#### `PUT /tasks/:id`
+
+`name`, `billable_by_default`, `default_rate_cents` and `is_default`, all required. The reply is 200 with the task.
+An archived task can be changed too. A new name shows everywhere at once, also on old time.
+
+#### `POST /tasks/:id/archive` and `/restore`
+
+No body. The reply is 200 with the task. A second call changes nothing. Archiving hides the task from every picker
+and from new projects. Restoring brings it back on every project that had it.
+
+#### `DELETE /tasks/:id`
+
+The reply is 204. The row is gone for good, so a repeat of its create makes a new task. A business that deletes all
+of its tasks gets the first six again when the server starts the next time. One that archives them does not.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | The name is blank, longer than 255 characters or already taken, the rate is not between 0 and 100000000, or a field is missing from a `PUT` |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such task in this business |
+| 409 | `in_use` | `DELETE`: the task has time. `details` is `{"time_entries": 42}` |
+| 409 | `timer_running` | Archive: a timer runs on the task. `details` is below |
+| 409 | `task_archived` | `add-to-projects`: the task is archived |
+| 422 | `too_many_tasks` | The business has 500 tasks already, archived ones included |
+
+Spaces at the ends of a name are removed, and double spaces become one. Two names that then differ only in letter
+case are the same. An archived task keeps its name, and the message then says to restore it.
+
+```json
+{
+  "error": "A timer is running on this task. Stop it first.",
+  "code": "timer_running",
+  "details": {
+    "timers": [
+      { "time_entry_id": 811, "user": { "id": 109, "name": "Jane Baker" }, "date": "2027-03-02" }
+    ]
+  }
+}
+```
 
 ### Projects
 
@@ -410,7 +809,96 @@ Here a field that is missing from a `PUT` keeps its value.
 
 - `GET PUT /getting-started` — not built yet
 
+### Scheduled jobs (root)
+
+`POST /cron/tick` runs the scheduled jobs that are due, and wakes the server if it sleeps. Who: anybody with the
+secret, in the header `X-Cron-Secret`. No body.
+
+```json
+{
+  "ran_at": "2027-03-06T15:15:02Z",
+  "jobs": [
+    { "job": "expire-trials", "status": "skipped", "detail": "" },
+    { "job": "stripe-import", "status": "ok", "detail": "" },
+    { "job": "read-receipts", "status": "running", "detail": "" },
+    { "job": "clean-job-runs", "status": "failed", "detail": "See job_runs." }
+  ]
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `ok` | It ran. `detail` may say what it did, in counts |
+| `failed` | It failed. The table `job_runs` has the error, or only the log when the database was busy. The reply is still a 200 |
+| `skipped` | It is not due yet |
+| `running` | It is still busy, or its turn has not come yet. It goes on after the reply |
+
+The reply comes after 50 seconds at the latest.
+
+Errors: 401 `unauthorized` when the header is missing or wrong, or when the server has no secret.
+
+The jobs and the rules for a new one are in `backend/cron/jobs.go`.
+
+### Emails to customers
+
+An email to a customer shows the business as its sender, and a reply goes to the business. It is a row in
+`email_messages`, also when it has several recipients. Endpoints that show an email give its `status`:
+
+| `status` | Meaning |
+|---|---|
+| `queued` | It waits for its first try, or for the next one. `error` has the reason of the last failed try |
+| `sent` | The mail provider accepted it. It stays like this when the provider sends no delivery reports |
+| `failed` | It did not go out, and nobody tries again. `error` says why |
+| `delivered` | It arrived at the mail server of a recipient |
+| `bounced` | At least one recipient did not get it, or marked it as spam. `error` starts with the address |
+
+- An email is tried at most 5 times. After a failed try the next one waits 1 minute, 5 minutes, 30 minutes and then
+  2 hours, and a little longer while the server sleeps. When the provider has blocked all its addresses, it fails at
+  once.
+- An email with several recipients has one status. When it bounced for one of them, the others may have it. When the
+  provider has blocked only some of them, it is `bounced` as soon as the others are sent theirs.
+- `failed` can still become `delivered` or `bounced`, when the answer of the provider was lost. `bounced` is final.
+- When such an answer is lost and no report comes before the next try, the email goes out twice.
+
+A link in an email to somebody who uses Skyclerk names the business: `SITE_URL`, the path, and
+`account=<id of the business>` in the query, such as `/projects/31?account=7`. The web app shows the business that was
+open last, so without it the link could open the wrong one. A link for a customer never has it.
+
+To send an email, use `backend/library/mailer`; the order of the calls is at the top of `mailer.go`. Draw it with
+`emails.CustomerHTML`, and never build its HTML by hand. In a test, `mailer.UseStandIn(t)` takes the place of the mail
+provider and the object store.
+
 ### Calls from other services (root)
 
-- `POST /cron/tick` — not built yet
-- `POST /webhooks/postmark-events` — not built yet
+- `POST /webhooks/postmark-events`
+
+#### `POST /webhooks/postmark-events`
+
+The mail provider says what happened to an email. Who: HTTP basic auth with the user `postmark` and the secret
+`POSTMARK_WEBHOOK_SECRET`. The body has at most 1 MB.
+
+```json
+{
+  "RecordType": "Delivery",
+  "MessageID": "883953f4-6105-42a2-a16a-77a8eac79483",
+  "Recipient": "billing@acmestudio.example",
+  "DeliveredAt": "2027-03-02T17:04:09Z",
+  "Metadata": { "email_message_id": "512" }
+}
+```
+
+| `RecordType` | What happens |
+|---|---|
+| `Delivery` | The email becomes `delivered`, unless it is `bounced` |
+| `Bounce` | It becomes `bounced`. Nothing happens for the `Type` `Transient`, `AutoResponder`, `Subscribe`, `Unsubscribe` and `AddressChange` |
+| `SpamComplaint` | It becomes `bounced` |
+| Anything else | Nothing |
+
+The email is found by `MessageID`, and else by `Metadata.email_message_id`, which is the `id` of our row. The reply is
+200 `{}`, also for an email that we do not know.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_json` | The body is not JSON, or too long |
+| 401 | `unauthorized` | The sign-in is missing or wrong, or the server has no secret |
+| 500 | `server_error` | The database failed. The provider then sends the report again |

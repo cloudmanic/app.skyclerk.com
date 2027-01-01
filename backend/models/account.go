@@ -180,9 +180,12 @@ func (t *DB) ClearAccount(accountId uint) {
 	t.New().Exec("DELETE FROM Ledger WHERE LedgerAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM Files WHERE FilesAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM Contacts WHERE ContactsAccountId = ?", accountId)
+	t.New().Exec("DELETE FROM client_people WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM Categories WHERE CategoriesAccountId = ?", accountId)
+	t.New().Exec("DELETE FROM tasks WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM SnapClerk WHERE SnapClerkAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM connected_accounts WHERE account_id = ?", accountId)
+	t.New().Exec("DELETE FROM email_messages WHERE account_id = ?", accountId)
 
 	// TODO(spicer): delete files at AWS too.
 }

@@ -16,17 +16,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	// These two let the image package read the pictures that a logo can be.
-	_ "image/jpeg"
-	_ "image/png"
-
 	"app.skyclerk.com/backend/library/apperr"
+	"app.skyclerk.com/backend/library/pdf"
 	"app.skyclerk.com/backend/library/response"
 	"app.skyclerk.com/backend/models"
 )
 
-// maxLogoSide is the longest side of a logo in pixels. A small file can hold a huge picture, and opening one
-// takes memory for every pixel.
+// maxLogoSide is the longest side of a logo in pixels.
 const maxLogoSide = 6000
 
 // logoLimits are for the picture that prints at the top of an invoice.
@@ -174,7 +170,7 @@ func (t *Controller) receiveLogo(c *gin.Context) (string, error) {
 	format, err := checkLogoPicture(filePath)
 
 	if err != nil {
-		return filePath, logoProblem(err.Error())
+		return filePath, err
 	}
 
 	// The stored file is named after the one that was sent.
@@ -188,8 +184,8 @@ func (t *Controller) receiveLogo(c *gin.Context) (string, error) {
 }
 
 //
-// checkLogoPicture opens the picture, because a damaged one would leave an empty place on every invoice. It
-// returns "png" or "jpeg".
+// checkLogoPicture refuses a picture that would be missing from an invoice. The PDF toolkit itself decides what
+// can be drawn, so an upload cannot pass here and fail there. It returns "png" or "jpeg".
 //
 func checkLogoPicture(filePath string) (string, error) {
 	file, err := os.Open(filePath)
@@ -200,23 +196,24 @@ func checkLogoPicture(filePath string) (string, error) {
 
 	defer file.Close()
 
-	// The size is at the start of the file, so a picture that is too large is refused before it takes any memory.
 	config, format, err := image.DecodeConfig(file)
 
 	if err != nil || logoExtensions[format] == nil {
-		return "", errors.New(logoLimits.WrongType)
+		return "", logoProblem(logoLimits.WrongType)
 	}
 
 	if config.Width > maxLogoSide || config.Height > maxLogoSide {
-		return "", errors.New("That picture is too large. Use one up to 6000 pixels wide.")
+		return "", logoProblem("That picture is too large. Use one up to 6000 pixels wide.")
 	}
 
-	if _, err := file.Seek(0, 0); err != nil {
-		return "", err
+	_, err = pdf.LoadImage(filePath)
+
+	if errors.Is(err, pdf.ErrTooManyPixels) {
+		return "", logoProblem("That picture is too large. Use a smaller one.")
 	}
 
-	if _, _, err := image.Decode(file); err != nil {
-		return "", errors.New(logoLimits.WrongType)
+	if err != nil {
+		return "", logoProblem(logoLimits.WrongType)
 	}
 
 	return format, nil

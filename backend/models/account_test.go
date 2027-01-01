@@ -139,13 +139,21 @@ func TestDeleteAccount01(t *testing.T) {
 }
 
 //
-// TestClearAccount01 - clearing the books keeps the people, with their roles and rates.
+// TestClearAccount01 - clearing the books keeps the people, with their roles and rates. The emails to the customers
+// go, and those of another business stay.
 //
 func TestClearAccount01(t *testing.T) {
 	db, owner, admin := newMemberTestDB(t)
 	setRate(t, db, 33, admin.Id, 9000)
+	newEmailMessage(t, db, nil)
+	other := newEmailMessage(t, db, func(m *EmailMessage) { m.AccountId = 34 })
 
 	db.ClearAccount(33)
+
+	left := []EmailMessage{}
+	st.Expect(t, db.New().Find(&left).Error, nil)
+	st.Assert(t, len(left), 1)
+	st.Expect(t, left[0].Id, other.Id)
 
 	expectMember(t, db, 33, owner.Id, RoleOwner, 0, false)
 	expectMember(t, db, 33, admin.Id, RoleAdmin, 9000, false)
@@ -174,6 +182,37 @@ func TestAccountValidate01(t *testing.T) {
 
 	account.Name += "é"
 	st.Expect(t, account.Validate(db, "update", owner.Id, 33, 33).Error(), "name: The name is too long..")
+}
+
+//
+// TestClearAccount03 - the people of the clients go too, and those of another business stay.
+//
+func TestClearAccount03(t *testing.T) {
+	db, _, _ := newMemberTestDB(t)
+	acme := addContact(t, db, Contact{Name: "Acme Studio", IsClient: true})
+	strange := addContact(t, db, Contact{AccountId: 34, Name: "Acme Studio", IsClient: true})
+	addClientPerson(t, db, 33, acme.Id, "Nora", "nora@acme.example", true)
+	sue := addClientPerson(t, db, 34, strange.Id, "Sue", "sue@acme.example", true)
+
+	db.ClearAccount(33)
+
+	st.Expect(t, countPeople(t, db), 1)
+	_, err := db.GetClientPersonByAccountAndId(34, sue.Id)
+	st.Expect(t, err, nil)
+}
+
+//
+// TestClearAccount02 - clearing the books removes the tasks of this business only.
+//
+func TestClearAccount02(t *testing.T) {
+	db := newTaskTestDB(t)
+	addTask(t, db, 33, "Design")
+	addTask(t, db, 34, "Design")
+
+	db.ClearAccount(33)
+
+	st.Expect(t, taskNames(t, db, 33), "")
+	st.Expect(t, taskNames(t, db, 34), "Design")
 }
 
 /* End File */

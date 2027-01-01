@@ -146,6 +146,11 @@ func NewDB() (*DB, error) {
 		return nil, err
 	}
 
+	// A business without a task cannot track time.
+	if err := backfillTasks(db); err != nil {
+		return nil, err
+	}
+
 	// Return db connection.
 	return &DB{db}, nil
 }
@@ -190,7 +195,10 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&Label{})
 	db.AutoMigrate(&Ledger{})
 	db.AutoMigrate(&Contact{})
+	db.AutoMigrate(&ClientPerson{})
 	db.AutoMigrate(&Category{})
+	db.AutoMigrate(&Task{})
+	db.Exec(taskNameIndex)
 	db.AutoMigrate(&SnapClerk{})
 	db.AutoMigrate(&Invite{})
 	db.AutoMigrate(&AccountMember{})
@@ -198,6 +206,8 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&ForgotPassword{})
 	db.AutoMigrate(&ConnectedAccounts{})
 	db.AutoMigrate(&Cache{})
+	db.AutoMigrate(&JobRun{})
+	db.AutoMigrate(&EmailMessage{})
 }
 
 /* End File */

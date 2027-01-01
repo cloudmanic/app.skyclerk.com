@@ -181,6 +181,28 @@ func GetRandomContact(accountId int64) models.Contact {
 }
 
 //
+// GetRandomClientPerson returns somebody at a client who receives the invoices.
+//
+func GetRandomClientPerson(accountId int64, contactId uint) models.ClientPerson {
+	first := []string{"Nora", "Leo", "Ana", "Omar", "Priya"}
+	last := []string{"Quist", "Park", "Ruiz", "Haddad", "Nair"}
+	title := []string{"Accounts payable", "Owner", "Office manager"}
+
+	person := models.ClientPerson{
+		AccountId: uint(accountId),
+		ContactId: contactId,
+		FirstName: first[rand.Intn(len(first))],
+		LastName:  last[rand.Intn(len(last))],
+		Email:     helpers.RandStr(16) + "@example.com",
+		Title:     title[rand.Intn(len(title))],
+		Phone:     "(503) 555-0190",
+		InvoiceTo: true,
+	}
+
+	return person
+}
+
+//
 // GetRandomCategory returns a random category.
 //
 func GetRandomCategory(accountId int64) models.Category {
@@ -196,6 +218,24 @@ func GetRandomCategory(accountId int64) models.Category {
 	}
 
 	return category
+}
+
+//
+// GetRandomTask returns a random task. Its name has random letters, because a business has each name only once.
+//
+func GetRandomTask(accountId int64) models.Task {
+	rates := []int64{0, 6500, 9000, 11000, 15000}
+	name := []string{"Copywriting", "Photography", "Research", "Support", "Training"}
+
+	task := models.Task{
+		AccountId:         uint(accountId),
+		Name:              name[rand.Intn(len(name))] + " " + helpers.RandStr(8),
+		BillableByDefault: rand.Intn(2) == 1,
+		DefaultRateCents:  rates[rand.Intn(len(rates))],
+		IsDefault:         rand.Intn(2) == 1,
+	}
+
+	return task
 }
 
 //

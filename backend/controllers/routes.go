@@ -93,6 +93,21 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.POST("/:account/contacts", t.CreateContact)
 		admin.PUT("/:account/contacts/:id", t.UpdateContact)
 		admin.DELETE("/:account/contacts/:id", t.DeleteContact)
+		admin.POST("/:account/contacts/:id/archive", t.ArchiveClient)
+		admin.POST("/:account/contacts/:id/restore", t.RestoreClient)
+		admin.GET("/:account/contacts/:id/people", t.GetClientPeople)
+		admin.POST("/:account/contacts/:id/people", t.CreateClientPerson)
+		admin.PUT("/:account/client-people/:id", t.UpdateClientPerson)
+		admin.DELETE("/:account/client-people/:id", t.DeleteClientPerson)
+
+		// Tasks
+		admin.GET("/:account/tasks", t.GetTasks)
+		admin.GET("/:account/tasks/:id", t.GetTask)
+		admin.POST("/:account/tasks", t.CreateTask)
+		admin.PUT("/:account/tasks/:id", t.UpdateTask)
+		admin.DELETE("/:account/tasks/:id", t.DeleteTask)
+		admin.POST("/:account/tasks/:id/archive", t.ArchiveTask)
+		admin.POST("/:account/tasks/:id/restore", t.RestoreTask)
 
 		// Files
 		admin.POST("/:account/files", t.CreateFile)
@@ -136,6 +151,10 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 	// Webhooks
 	r.POST("/webhooks/fovea", t.DoFoveaWebhook)
 	r.POST("/webhooks/postmark", t.DoPostmarkWebhook)
+	r.POST("/webhooks/postmark-events", t.DoPostmarkEventsWebhook)
+
+	// Scheduled jobs
+	r.POST("/cron/tick", t.CronTick)
 
 	// Support
 	r.POST("/support/contact-us", t.ContactUs)

@@ -26,6 +26,9 @@ const (
 // MaxRateCents is the highest rate for an hour: 1,000,000.00.
 const MaxRateCents = 100000000
 
+// RateLimitMessage is the message for a rate that is not between 0 and MaxRateCents.
+const RateLimitMessage = "The rate must be between 0 and 1,000,000.00."
+
 // AccountMember is the role and the rates of a person in a business. Who may open the business is decided by
 // acct_to_users. An archived person has a row here and none there, so that past work still has a name.
 type AccountMember struct {

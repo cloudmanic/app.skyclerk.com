@@ -29,6 +29,7 @@ import (
 	"github.com/nbio/st"
 	"github.com/tidwall/gjson"
 
+	"app.skyclerk.com/backend/library/pdf"
 	"app.skyclerk.com/backend/library/test"
 	"app.skyclerk.com/backend/models"
 )
@@ -128,13 +129,13 @@ func picture(t *testing.T, format string, width int, height int) []byte {
 }
 
 //
-// hugePNG returns a few bytes that say they are a picture of the given width.
+// hugePNG returns a few bytes that say they are a picture of the given size, with 8 or 16 bits per color.
 //
-func hugePNG(width uint32) []byte {
+func hugePNG(width uint32, height uint32, bits byte) []byte {
 	header := []byte("IHDR")
 	header = binary.BigEndian.AppendUint32(header, width)
-	header = binary.BigEndian.AppendUint32(header, 10)
-	header = append(header, 8, 2, 0, 0, 0)
+	header = binary.BigEndian.AppendUint32(header, height)
+	header = append(header, bits, 2, 0, 0, 0)
 
 	content := append([]byte("\x89PNG\r\n\x1a\n"), 0, 0, 0, 13)
 	content = append(content, header...)
@@ -404,6 +405,8 @@ func TestUploadLogo02(t *testing.T) {
 	sharp := picture(t, "png", 40, 10)
 	padded := func(size int) []byte { return append(append([]byte{}, sharp...), make([]byte, size-len(sharp))...) }
 	wrongType := "Choose a PNG or JPEG."
+	tooWide := "That picture is too large. Use one up to 6000 pixels wide."
+	tooManyPixels := "That picture is too large. Use a smaller one."
 
 	pdf, err := os.ReadFile(test.GetTestFilePath("apple.pdf"))
 	st.Assert(t, err, nil)
@@ -421,7 +424,10 @@ func TestUploadLogo02(t *testing.T) {
 		{"logo.png", []byte("\x89PNG\r\n\x1a\n"), wrongType},
 		{"logo.png", []byte{}, wrongType},
 		{"logo.png", padded(5*1024*1024 + 1), "A logo can be up to 5 MB."},
-		{"logo.png", hugePNG(6001), "That picture is too large. Use one up to 6000 pixels wide."},
+		{"logo.png", hugePNG(6001, 10, 8), tooWide},
+		{"logo.png", hugePNG(10, 6001, 8), tooWide},
+		{"logo.png", hugePNG(6000, 6000, 8), tooManyPixels},
+		{"logo.png", hugePNG(5000, 3000, 16), tooManyPixels},
 	}
 
 	for _, one := range cases {
@@ -450,6 +456,22 @@ func TestUploadLogo02(t *testing.T) {
 
 	// Exactly 5 MB is allowed.
 	st.Expect(t, s.upload(s.owner, "logo.png", padded(5*1024*1024)).Code, 200)
+}
+
+//
+// TestUploadLogo03 - a logo at the limit of the PDF toolkit is accepted, and the stored file can be drawn.
+//
+func TestUploadLogo03(t *testing.T) {
+	s := newRoleTest(t)
+	newFakeStore(t)
+
+	wide := picture(t, "png", 6000, 3333)
+	st.Expect(t, s.upload(s.owner, "logo.png", wide).Code, 200)
+
+	path := filepath.Join(t.TempDir(), "logo.png")
+	st.Assert(t, os.WriteFile(path, wide, 0644), nil)
+	_, err := pdf.LoadImage(path)
+	st.Expect(t, err, nil)
 }
 
 //

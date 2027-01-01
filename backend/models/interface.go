@@ -71,6 +71,7 @@ type Datastore interface {
 	// Contact
 	GenerateAvatarsForAllMissing() error
 	CreateContact(contact *Contact) error
+	FindContact(accountId uint, contactId uint) (Contact, error)
 	ConfirmContactAvatar(contact *Contact) error
 	DeleteContactByAccountAndId(accountId uint, contactId uint) error
 	GetContactByAccountAndId(accountId uint, conId uint) (Contact, error)
@@ -78,6 +79,31 @@ type Datastore interface {
 	GetContactRecentLedgers(accountId uint, contactId uint, limit int) []Ledger
 	ValidateContactNameOrFirstLast(contact Contact, accountId uint, objId uint, action string) error
 	GenerateAvatarsForAllMissingWoker(jobs <-chan generateAvatarsWorkerJob, results chan<- int)
+
+	// Client
+	MarkContactAsClient(accountId uint, contactId uint) error
+	GetContactUse(accountId uint, contactId uint) (ContactUse, error)
+	ArchiveClient(accountId uint, contactId uint) error
+	RestoreClient(accountId uint, contactId uint) error
+	GetInvoiceRecipients(accountId uint, contactId uint) ([]Recipient, error)
+	FillClientFigures(accountId uint, clients []Client) error
+
+	// ClientPerson
+	AddClientPerson(person *ClientPerson) (bool, error)
+	UpdateClientPerson(person *ClientPerson) error
+	DeleteClientPersonByAccountAndId(accountId uint, id uint) error
+	GetClientPersonByAccountAndId(accountId uint, id uint) (ClientPerson, error)
+
+	// Task
+	LoadDefaultTasks(accountId uint) error
+	GetTaskByAccountAndId(accountId uint, id uint) (Task, error)
+	GetDefaultTasks(accountId uint) ([]Task, error)
+	GetTaskUse(accountId uint, id uint) (TaskUse, error)
+	CreateTask(task *Task) (bool, error)
+	UpdateTask(task *Task) error
+	ArchiveTask(accountId uint, id uint) error
+	RestoreTask(accountId uint, id uint) error
+	DeleteTaskByAccountAndId(accountId uint, id uint) error
 
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
@@ -139,6 +165,24 @@ type Datastore interface {
 
 	// ConnectedAccounts
 	GetConnectedAccountsByAccountIDAndConnection(accountID uint, connection string) (ConnectedAccounts, error)
+
+	// Scheduled jobs
+	StartJobRun(job string, now time.Time) (JobRun, error)
+	FinishJobRun(id uint, now time.Time, ok bool, detail string) error
+	GetLastJobRun(job string) (JobRun, bool)
+	DeleteJobRunsBefore(moment time.Time) (int64, error)
+
+	// EmailMessage
+	CreateEmailMessage(m *EmailMessage) error
+	GetEmailMessageById(id uint) (EmailMessage, bool, error)
+	GetReportedEmailMessage(providerMessageId string, id uint) (EmailMessage, bool, error)
+	GetDueEmailMessageIds(now time.Time, limit int) ([]uint, error)
+	ClaimEmailMessage(id uint, attempts int, next time.Time) (bool, error)
+	SetEmailMessageSent(id uint, providerMessageId string, at time.Time) error
+	SetEmailMessageRetry(id uint, reason string, next time.Time) error
+	SetEmailMessageFailed(id uint, reason string) error
+	SetEmailMessageDelivered(id uint, at time.Time) error
+	SetEmailMessageBounced(id uint, at time.Time, reason string) error
 }
 
 /* End File */
