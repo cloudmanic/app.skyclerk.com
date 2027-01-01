@@ -15,6 +15,26 @@ import (
 )
 
 //
+// TestStart01 - what is due runs at the start of the server, and not first when the timer comes.
+//
+func TestStart01(t *testing.T) {
+	job, started, release := slowJob("slow")
+	runner, _ := newTestRunner(t, job)
+
+	// It never returns. Its timer first comes long after this test.
+	go Start(runner.db, runner)
+
+	select {
+	case <-started:
+	case <-time.After(longWait / 2):
+		t.Fatal("the job did not start")
+	}
+
+	release <- true
+	waitUntilFree(t, runner)
+}
+
+//
 // TestNewTimer01 - every minute the timer has the runner start what is due, and every ten seconds it pings the
 // database.
 //
@@ -27,7 +47,7 @@ func TestNewTimer01(t *testing.T) {
 	st.Expect(t, entries[0].Schedule, cron.Every(time.Minute))
 	st.Expect(t, entries[1].Schedule, cron.Every(10*time.Second))
 
-	// A slow job does not hold the timer.
+	// Asking again while a job is busy does not start it again.
 	entries[0].Job.Run()
 	<-started
 	entries[0].Job.Run()

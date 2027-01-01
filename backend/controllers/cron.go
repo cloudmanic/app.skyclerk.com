@@ -20,8 +20,8 @@ import (
 	"app.skyclerk.com/backend/library/response"
 )
 
-// cronTickWait is how long a tick waits for the jobs. The open request keeps the machine awake while they work,
-// and the proxy in front of the server closes a request that is silent for a minute.
+// cronTickWait is how long a tick waits for the jobs that it starts. The open request keeps the machine awake
+// while they work, and the proxy in front of the server closes a request that is silent for a minute.
 const cronTickWait = 50 * time.Second
 
 // JobRunner runs the scheduled jobs that are due.

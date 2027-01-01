@@ -13,6 +13,8 @@ import (
 
 	"github.com/nbio/st"
 
+	"app.skyclerk.com/backend/library/fakestripe"
+	"app.skyclerk.com/backend/library/stripe"
 	"app.skyclerk.com/backend/models"
 )
 
@@ -88,6 +90,28 @@ func TestJobs03(t *testing.T) {
 	}
 
 	st.Expect(t, statuses, []string{StatusSkipped, StatusOk, StatusOk, StatusSkipped})
+}
+
+//
+// TestJobs04 - the Stripe import brings in the charges of a connected account.
+//
+func TestJobs04(t *testing.T) {
+	runner, _ := newTestRunner(t, findJob(t, "stripe-import"))
+
+	fake := fakestripe.New(t)
+	t.Cleanup(stripe.UseServer(fake.URL))
+	fake.AddCustomer("acct_1", fakestripe.Customer{Id: "cus_1", Email: "jane@example.com"})
+	fake.AddCharge("acct_1", fakestripe.Charge{Id: "ch_1", Customer: "cus_1", Amount: 1500, Fee: 74, Currency: "usd", Status: "succeeded", Created: 1487817600})
+
+	connection := models.ConnectedAccounts{AccountID: 33, Connection: "Stripe", StripeUserID: "acct_1", StripeScope: "read_only"}
+	st.Expect(t, runner.db.New().Create(&connection).Error, nil)
+
+	st.Expect(t, runner.RunDue(longWait)[0].Status, StatusOk)
+
+	// The charge and its fee.
+	count := 0
+	st.Expect(t, runner.db.New().Model(&models.Ledger{}).Where("LedgerAccountId = ?", 33).Count(&count).Error, nil)
+	st.Expect(t, count, 2)
 }
 
 //

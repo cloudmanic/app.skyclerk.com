@@ -354,7 +354,7 @@ secret, in the header `X-Cron-Secret`. No body.
 | `status` | Meaning |
 |---|---|
 | `ok` | It ran. `detail` may say what it did, in counts |
-| `failed` | It ran and failed. The table `job_runs` and the log have the error. The reply is still a 200 |
+| `failed` | It failed. The table `job_runs` has the error, or only the log when the database was busy. The reply is still a 200 |
 | `skipped` | It is not due yet |
 | `running` | It is still busy, or its turn has not come yet. It goes on after the reply |
 

@@ -24,6 +24,10 @@ const (
 	StatusRunning = "running" // it was busy already, or it was not ready in time
 )
 
+// stuckAfter is how long a run may take before the log says so. Reading the most receipts that one run takes stays
+// far below it.
+const stuckAfter = 3 * time.Hour
+
 // Result says what happened to one job in one call of RunDue. The detail of a failed job is the error, which
 // is only for us.
 type Result struct {
@@ -101,22 +105,24 @@ func (r *Runner) RunDue(wait time.Duration) []Result {
 func (r *Runner) runIfDue(index int) Result {
 	job := r.jobs[index]
 
+	// Round drops Go's monotonic clock, which stands still while the machine sleeps.
+	now := r.now().Round(0)
+
 	if !r.locks[index].TryLock() {
+		r.warnWhenStuck(job, now)
+
 		return Result{Job: job.Name, Status: StatusRunning}
 	}
 
 	defer r.locks[index].Unlock()
-
-	// Round drops Go's monotonic clock, which stands still while the machine sleeps.
-	now := r.now().Round(0)
 
 	// The interval counts from the start of the last run, also when that run failed or never finished.
 	if last, found := r.db.GetLastJobRun(job.Name); found && last.StartedAt.Add(job.Every).After(now) {
 		return Result{Job: job.Name, Status: StatusSkipped}
 	}
 
-	// The timer comes on whole seconds, give or take a part of one. Without the rounding a job would often miss
-	// the turn on which its interval ends, and wait for the next.
+	// The timer comes just after a whole second, each time a little sooner or later. Without the rounding a job
+	// would often miss the turn on which its interval ends, and wait for the next.
 	run, err := r.db.StartJobRun(job.Name, now.Truncate(time.Second))
 
 	// Without a row nothing would keep the job from starting again at every call.
@@ -136,6 +142,16 @@ func (r *Runner) runIfDue(index int) Result {
 	}
 
 	return result
+}
+
+//
+// warnWhenStuck logs a job that has been busy for very long. Such a job keeps its lock and never runs again until
+// the server restarts, and nothing else would show it.
+//
+func (r *Runner) warnWhenStuck(job Job, now time.Time) {
+	if last, found := r.db.GetLastJobRun(job.Name); found && last.FinishedAt == nil && now.Sub(last.StartedAt) > stuckAfter {
+		services.Critical(fmt.Errorf("job %s has been busy since %s", job.Name, last.StartedAt.Format(time.RFC3339)))
+	}
 }
 
 //

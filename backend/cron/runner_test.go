@@ -8,6 +8,9 @@ package cron
 
 import (
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -145,7 +148,8 @@ func TestRunDue01(t *testing.T) {
 }
 
 //
-// TestRunDue02 - the timer comes a little before or after the whole second. A job does not miss its turn for that.
+// TestRunDue02 - the timer comes just after a whole second, sometimes sooner than the time before. A job does not
+// miss its turn for that.
 //
 func TestRunDue02(t *testing.T) {
 	job, count := fakeJob("send-emails")
@@ -338,6 +342,33 @@ func TestRunDue09(t *testing.T) {
 	result := runner.RunDue(longWait)[0]
 	st.Expect(t, result.Status, "failed")
 	st.Expect(t, *count, 0)
+}
+
+//
+// TestRunDue10 - a job that hangs shows up in the log, because it would stay "running" until a restart. One that
+// only takes long does not.
+//
+func TestRunDue10(t *testing.T) {
+	slow, started, release := slowJob("slow")
+	runner, clock := newTestRunner(t, slow)
+
+	logged := strings.Builder{}
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+
+	runner.RunDue(0)
+	<-started
+
+	clock.Move(stuckAfter)
+	st.Expect(t, runner.RunDue(longWait)[0].Status, "running")
+	st.Expect(t, logged.String(), "")
+
+	clock.Move(time.Second)
+	st.Expect(t, runner.RunDue(longWait)[0].Status, "running")
+	st.Expect(t, strings.Contains(logged.String(), "job slow has been busy since 2027-03-06T15:15:02Z"), true)
+
+	release <- true
+	waitUntilFree(t, runner)
 }
 
 /* End File */
