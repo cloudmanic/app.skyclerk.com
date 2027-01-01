@@ -17,7 +17,7 @@ import (
 )
 
 //
-// NotifyProcessed emails everyone on the account that the receipt is now a ledger entry.
+// NotifyProcessed emails everyone who sees the books that the receipt is now a ledger entry.
 //
 func NotifyProcessed(db models.Datastore, sc models.SnapClerk, ledger models.Ledger) {
 	if sc.AccountId <= 0 {
@@ -25,13 +25,13 @@ func NotifyProcessed(db models.Datastore, sc models.SnapClerk, ledger models.Led
 		return
 	}
 
-	for _, user := range db.GetUsersByAccount(sc.AccountId) {
+	for _, user := range db.GetUsersWhoSeeBooks(sc.AccountId) {
 		send(user.Email, "Your Snap!Clerk Receipt Has Been Processed", emails.GetSnapClerkProcessedHTML(user, ledger), []string{})
 	}
 }
 
 //
-// NotifyRejected emails everyone on the account that the receipt could not be filed. filePath is a
+// NotifyRejected emails everyone who sees the books that the receipt could not be filed. filePath is a
 // local copy of the receipt, which goes with the email so the person can see what was wrong with it.
 //
 func NotifyRejected(db models.Datastore, sc models.SnapClerk, filePath string) {
@@ -46,7 +46,7 @@ func NotifyRejected(db models.Datastore, sc models.SnapClerk, filePath string) {
 		attachments = append(attachments, filePath)
 	}
 
-	for _, user := range db.GetUsersByAccount(sc.AccountId) {
+	for _, user := range db.GetUsersWhoSeeBooks(sc.AccountId) {
 		send(user.Email, "Your Snap!Clerk Receipt Was Rejected", emails.GetSnapClerkRejectedHTML(user), attachments)
 	}
 }

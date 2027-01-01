@@ -191,17 +191,16 @@ func (t *DB) DeleteAccount(accountID uint) {
 
 	// Loop through users delete if needed
 	for _, row := range a2u {
-		u := []AcctToUsers{}
-		t.New().Where("user_id = ?", row.UserId).Find(&u)
-
-		if len(u) == 1 {
-			t.New().Exec("DELETE FROM users WHERE id = ?", row.UserId)
-			t.New().Exec("DELETE FROM sessions WHERE user_id = ?", row.UserId)
-		}
+		// Somebody archived in another business keeps their login too, because their past work there needs a name.
+		t.New().Exec(`DELETE FROM users WHERE id = ?
+			AND NOT EXISTS (SELECT 1 FROM acct_to_users WHERE user_id = users.id AND account_id != ?)
+			AND NOT EXISTS (SELECT 1 FROM account_members WHERE user_id = users.id AND account_id != ?)`, row.UserId, accountID, accountID)
+		t.New().Exec("DELETE FROM sessions WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?)", row.UserId, row.UserId)
 	}
 
 	// Clear database tables.
 	t.New().Exec("DELETE FROM acct_to_users WHERE account_id = ?", accountID)
+	t.New().Exec("DELETE FROM account_members WHERE account_id = ?", accountID)
 	t.New().Exec("DELETE FROM accounts WHERE id = ?", accountID)
 
 	// Clear at sendy users (only if we have a valid owner email)

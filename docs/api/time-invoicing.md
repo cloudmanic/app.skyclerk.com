@@ -132,6 +132,7 @@ Codes that many endpoints use:
 | 409 | `locked` | The row is locked |
 | 409 | `duplicate` | The value is already taken |
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
+| 409 | `owner_required` | The change would leave the business without its owner |
 | 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
 | 500 | `server_error` | A fault on our side |
 
@@ -177,7 +178,8 @@ Filters with the value zero or false work: `billable=false` means "only what is 
 | `admin` | Everything except that |
 | `member` | Track and change their own time. Sees no money and nobody else's time |
 
-Each endpoint below says who may call it. Everyone else gets 403 `forbidden`.
+Each endpoint below says who may call it. Everyone else gets 403 `forbidden`. A client finds its own role in
+`GET /members`, in the row with `is_me: true`.
 
 ## Rules for people who add endpoints
 
@@ -201,6 +203,10 @@ Each endpoint below says who may call it. Everyone else gets 403 `forbidden`.
    another service or answer the client.
 10. Columns: money and durations are `int64`, a day is `day.Day` with `type:TEXT`, never `DATE`. Calculate with
     `library/money` and `library/duration`. Round each entry first, and then add.
+11. Check the role. A new handler starts with `if !t.requireRole(c, models.RoleAdmin) { return }`, or its route is
+    registered on the group `admin` in `backend/controllers/routes.go`. A route on `apiV1` without a check is open to
+    every role, and then it hides amounts and other people's time from a member. Add each route to the table in
+    `backend/controllers/roles_test.go`; the test fails when one is missing.
 
 ## Endpoints
 
@@ -216,9 +222,80 @@ it gets a page of the web app, with status 200.
 
 ### Members
 
-- `GET /members` — not built yet
-- `PUT /members/:id` — not built yet
+A member is a person in the business, with a role and two rates for an hour: `default_rate_cents` is what a client
+pays, `cost_rate_cents` is what the business pays. A person who leaves is archived and not deleted, so their past
+work keeps a name. People join through sign-up or `POST /users/invite`, which takes an optional `role` (`admin` or
+`member`; without it, `admin`).
+
+- `GET /members`
+- `PUT /members/:id`
 - `POST /members/:id/reprice` — not built yet
+
+#### `GET /members`
+
+Who: every role. The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `status` | `active` | `active`, `archived`, `all` |
+| `order` | `name` | `id`, `name`, `role`, `created_at`, `updated_at` |
+| `sort` | `asc` | `asc`, `desc` |
+| `search` | none | Name or email |
+
+`role` sorts owner, admin, member. With `updated_since`, also send `status=all`, or you will not see who was archived.
+
+```json
+[
+  {
+    "id": 12,
+    "user_id": 109,
+    "name": "Jane Baker",
+    "first_name": "Jane",
+    "last_name": "Baker",
+    "email": "jane@hilltopstudio.example",
+    "role": "owner",
+    "default_rate_cents": 12500,
+    "cost_rate_cents": 0,
+    "archived_at": null,
+    "is_me": true,
+    "created_at": "2027-01-04T18:20:11Z",
+    "updated_at": "2027-01-04T18:20:11Z"
+  }
+]
+```
+
+- `name` is the first and last name, or the email when both are blank.
+- A rate of 0 is not set. A rate of `null` is one you may not see: a `member` gets `null` for both rates on every
+  row, also their own.
+- `archived_at` is set for a person who has left. Write "(archived)" after the name yourself.
+- `updated_at` is about the role, the rates and the archive date. It does not move when a person changes their own
+  name or email.
+
+#### `PUT /members/:id`
+
+Who: owner and admin. `:id` is the `id` of the row, not the `user_id`. All four fields are required:
+
+```json
+{
+  "role": "member",
+  "default_rate_cents": 9500,
+  "cost_rate_cents": 4500,
+  "archived": false
+}
+```
+
+The reply is 200 with the member, as in the list. `archived: true` ends the person's access at once, also your own.
+`archived: false` lets them back in with the role and the rates you send. A new rate changes no time entry.
+
+The owner keeps the role `owner`, and cannot be archived. To hand the business over, send the new `owner_id` to
+`PUT /account`. The old owner becomes an `admin`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | A field is missing, `role` is not `admin` or `member`, or a rate is not between 0 and 100000000 |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such member in this business, or their login no longer exists |
+| 409 | `owner_required` | The owner would get another role or be archived |
 
 ### Clients
 

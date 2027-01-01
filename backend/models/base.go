@@ -141,6 +141,11 @@ func NewDB() (*DB, error) {
 	// Run migrations
 	doMigrations(db)
 
+	// Without these rows people would have the wrong role, so the server must not start.
+	if err := backfillAccountMembers(db); err != nil {
+		return nil, err
+	}
+
 	// Return db connection.
 	return &DB{db}, nil
 }
@@ -188,6 +193,7 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&Category{})
 	db.AutoMigrate(&SnapClerk{})
 	db.AutoMigrate(&Invite{})
+	db.AutoMigrate(&AccountMember{})
 	db.AutoMigrate(&Billing{})
 	db.AutoMigrate(&ForgotPassword{})
 	db.AutoMigrate(&ConnectedAccounts{})

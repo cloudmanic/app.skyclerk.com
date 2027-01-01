@@ -134,7 +134,12 @@ func (t *Controller) DoRegister(c *gin.Context) {
 			Name:         name,
 			LastActivity: time.Now(),
 		}
-		t.db.New().Save(&acct)
+
+		if err := t.createAccount(&acct); err != nil {
+			services.Critical(err)
+			c.JSON(http.StatusBadRequest, gin.H{"error": registerStandardErrorMsg})
+			return
+		}
 
 		// Days to expire
 		daysToExpire := helpers.StringToInt(os.Getenv("TRIAL_DAY_COUNT"))
@@ -160,16 +165,21 @@ func (t *Controller) DoRegister(c *gin.Context) {
 		// We know there is no error because this is checked above.
 		acct, _ = t.db.GetAccountById(invite.AccountId)
 
-		// Delete invite.
-		t.db.New().Delete(&invite)
-	}
+		// Use up the invite only when the person really gets in.
+		err = t.db.Transaction(func(tx models.Datastore) error {
+			if _, err := tx.AddUserToAccount(acct.Id, user.Id, invite.Role); err != nil {
+				return err
+			}
 
-	// Add the account look up.
-	au := models.AcctToUsers{
-		AccountId: acct.Id,
-		UserId:    user.Id,
+			return tx.New().Delete(&invite).Error
+		})
+
+		if err != nil {
+			services.Critical(err)
+			c.JSON(http.StatusBadRequest, gin.H{"error": registerStandardErrorMsg})
+			return
+		}
 	}
-	t.db.New().Save(&au)
 
 	// JSON Response
 	type Response struct {
