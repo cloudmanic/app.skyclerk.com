@@ -137,12 +137,15 @@ func RoundForCurrency(cents int64, currency string) int64 {
 }
 
 //
-// MinorUnits turns cents into the number that a card processor expects.
+// MinorUnits turns cents into the number that a card processor expects. It rounds first, because the
+// processor refuses a part of a unit in ISK and UGX, although it takes them in hundredths.
 //
 func MinorUnits(cents int64, currency string) int64 {
+	cents = RoundForCurrency(cents, currency)
+
 	switch {
 	case wholeUnits[unitFor(currency).String()]:
-		return fraction(cents, big.NewInt(1), 100)
+		return cents / 100
 	case Scale(currency) == 3:
 		return cents * 10
 	}
@@ -297,7 +300,7 @@ func narrowSymbol(unit currency.Unit) string {
 
 //
 // fraction returns cents × factor ÷ divisor, rounded once. A result that does not fit becomes the
-// nearest one that does, so a check against MaxCents still refuses it.
+// nearest one that does, so that MaxCents can still refuse it. Check before adding: a sum can overflow.
 //
 func fraction(cents int64, factor *big.Int, divisor int64) int64 {
 	result := divide(new(big.Int).Mul(big.NewInt(cents), factor), big.NewInt(divisor))

@@ -31,8 +31,8 @@ var (
 )
 
 //
-// Parse reads a duration that a person typed, such as "1:30", "1.5" or "90m", and returns seconds. Text
-// that can mean two things is refused, because a wrong guess ends up on an invoice.
+// Parse reads a duration that a person typed, such as "1:30", "1.5" or "90m", and returns seconds. It
+// refuses "1:5", which can be 1:05 or 1:50, because a wrong guess ends up on an invoice.
 //
 func Parse(s string) (int64, error) {
 	text := strings.ToLower(strings.TrimSpace(s))

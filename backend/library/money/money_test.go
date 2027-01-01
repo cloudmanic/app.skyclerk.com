@@ -153,6 +153,7 @@ func TestPercent01(t *testing.T) {
 		{10000, 8.87494, 887},
 		{1000000, 8.87505, 88751},
 		{1000000, 8.87504999, 88750},
+		{100000000, 8.87505, 8875100},
 		{5, 10, 1},
 		{-5, 10, -1},
 		{4, 10, 0},
@@ -222,7 +223,7 @@ func TestCurrency01(t *testing.T) {
 		{"KWD", 3, 123450, 123450, 1234500},
 
 		// Shown without decimals, but the processor takes them in hundredths.
-		{"ISK", 0, 123400, 123400, 123400},
+		{"ISK", 0, 123440, 123400, 123400},
 		{"UGX", 0, 123400, 123400, 123400},
 		{"IDR", 0, 123400, 123400, 123400},
 	}
@@ -234,7 +235,11 @@ func TestCurrency01(t *testing.T) {
 		st.Expect(t, FromMinorUnits(MinorUnits(row.rounded, row.currency), row.currency), row.rounded)
 	}
 
-	st.Expect(t, FromMinorUnits(1234, "JPY"), int64(123400))
+	for _, code := range []string{"BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"} {
+		st.Expect(t, MinorUnits(123400, code), int64(1234))
+		st.Expect(t, FromMinorUnits(1234, code), int64(123400))
+	}
+
 	st.Expect(t, FromMinorUnits(123450, "USD"), int64(123450))
 	st.Expect(t, FromMinorUnits(1235, "KWD"), int64(124))
 	st.Expect(t, FromMinorUnits(-1235, "KWD"), int64(-124))
@@ -260,6 +265,10 @@ func TestFormatter01(t *testing.T) {
 	st.Expect(t, NewFormatter("rm-CH", "CHF").Format(1000), "CHF\u00a010.00")
 	st.Expect(t, NewFormatter("en-US", "KWD").FormatAccounting(-1050), "(KWD\u00a010.500)")
 	st.Expect(t, NewFormatter("ar-EG", "EGP").Format(123456789000), "E£1,234,567,890.00")
+
+	// These two would print Arabic digits.
+	st.Expect(t, NewFormatter("ar", "USD").Format(123450), "$1,234.50")
+	st.Expect(t, NewFormatter("ur-IN", "USD").Format(123450), "$1,234.50")
 
 	// A part of a yen rounds as RoundForCurrency does, and what shows as zero has no minus sign.
 	st.Expect(t, NewFormatter("ja-JP", "JPY").Format(123450), "¥1,235")

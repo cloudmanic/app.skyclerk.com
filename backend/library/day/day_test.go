@@ -195,6 +195,7 @@ func TestMonthBounds01(t *testing.T) {
 		"2027-02-28": {"2027-02-01", "2027-02-28"},
 		"2027-12-31": {"2027-12-01", "2027-12-31"},
 		"2027-04-01": {"2027-04-01", "2027-04-30"},
+		"9999-12-15": {"9999-12-01", "9999-12-31"},
 	}
 
 	for d, bounds := range cases {
@@ -219,6 +220,9 @@ func TestStart01(t *testing.T) {
 		{"2027-03-15", "America/Los_Angeles", "2027-03-15T00:00:00-07:00"},
 		{"2027-03-02", "Pacific/Auckland", "2027-03-02T00:00:00+13:00"},
 		{"2027-03-02", "Pacific/Kiritimati", "2027-03-02T00:00:00+14:00"},
+
+		// The clock changes later on this day, which is still the day before in UTC.
+		{"2027-09-26", "Pacific/Auckland", "2027-09-26T00:00:00+12:00"},
 
 		// Midnight does not exist: the clock goes from 23:59:59 to 1:00.
 		{"2024-09-08", "America/Santiago", "2024-09-08T01:00:00-03:00"},

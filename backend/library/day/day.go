@@ -178,9 +178,9 @@ func (d Day) MonthBounds() (first Day, last Day) {
 		return "", ""
 	}
 
-	first = d.AddDays(1 - date.Day())
+	start := date.AddDate(0, 0, 1-date.Day())
 
-	return first, first.AddMonths(1).AddDays(-1)
+	return fromTime(start), fromTime(start.AddDate(0, 1, -1))
 }
 
 //

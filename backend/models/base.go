@@ -9,6 +9,8 @@
 package models
 
 import (
+	"database/sql"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -126,6 +128,8 @@ func NewDB() (*DB, error) {
 		return nil, err
 	}
 
+	requireTransaction(db)
+
 	// Run migrations
 	doMigrations(db)
 
@@ -140,6 +144,24 @@ func NewDB() (*DB, error) {
 //
 func sqliteDSN(path string) string {
 	return path + "?_txlock=immediate&_busy_timeout=5000"
+}
+
+//
+// requireTransaction makes GORM stop a create, a save or a delete for which it got no transaction, because
+// another writer held the lock for too long. GORM itself goes on without one, and a row could then be saved
+// while the rows that belong to it are not.
+//
+func requireTransaction(db *gorm.DB) {
+	check := func(scope *gorm.Scope) {
+		if _, ok := scope.SQLDB().(*sql.DB); ok {
+			scope.Err(errors.New("the database is busy, so nothing was saved"))
+			scope.SkipLeft()
+		}
+	}
+
+	db.Callback().Create().After("gorm:begin_transaction").Register("skyclerk:require_transaction", check)
+	db.Callback().Update().After("gorm:begin_transaction").Register("skyclerk:require_transaction", check)
+	db.Callback().Delete().After("gorm:begin_transaction").Register("skyclerk:require_transaction", check)
 }
 
 // doMigrations - Run our migrations

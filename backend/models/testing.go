@@ -72,6 +72,8 @@ func NewTestDB(dbName string) (*DB, string, error) {
 		log.Fatal(err)
 	}
 
+	requireTransaction(db)
+
 	// Run doMigrations
 	doMigrations(db)
 

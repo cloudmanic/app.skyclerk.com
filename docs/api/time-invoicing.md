@@ -66,9 +66,9 @@ A time:
 | `90m`, `90 m`, `90min` | Whole minutes |
 | `1h 30m`, `1h30m`, `1h30` | Hours and minutes. Minutes go up to 59 |
 
-Capital letters work too. Refused are a negative time, seconds (`1:30:00`, `45s`) and everything that can be read
-in two ways, such as `1:5`. The longest time is 1,000 hours. `backend/library/duration/testdata/parse.json` has
-many examples, and a client can use it for its own tests.
+Capital letters work too. Refused are a negative time, seconds (`1:30:00`, `45s`) and `1:5`, which can be 1:05 or
+1:50. The longest time is 1,000 hours. `backend/library/duration/testdata/parse.json` has many examples, and a
+client can use it for its own tests.
 
 An amount is `1234.5`, `1,234.50`, `$1,234.50` or `-12.00`: at most two decimals, a point as decimal sign, commas
 only between groups of three digits, and at most 10 billion.

@@ -248,4 +248,22 @@ func TestTransaction05(t *testing.T) {
 	st.Expect(t, ran, false)
 }
 
+//
+// TestTransaction06 - a commit that fails is an error, so nobody hears that something was saved when it was not.
+//
+func TestTransaction06(t *testing.T) {
+	db, done := newTxTestDB()
+	defer done()
+
+	err := db.Transaction(func(tx Datastore) error {
+		st.Expect(t, addTxRow(tx, 1), nil)
+
+		// Ends the transaction behind its back, so that there is nothing left to commit.
+		return tx.New().Exec("ROLLBACK").Error
+	})
+
+	st.Reject(t, err, nil)
+	expectTxRows(t, db, 0, 0)
+}
+
 /* End File */
