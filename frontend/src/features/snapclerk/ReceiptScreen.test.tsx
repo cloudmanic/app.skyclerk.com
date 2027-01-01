@@ -10,7 +10,7 @@ import { renderScreen } from '../../test/render'
 import { fail, mockServer, page } from '../../test/server'
 import { ReceiptScreen } from './ReceiptScreen'
 import { freezeToday, pendingReceipt, processedReceipt, receiptFile, rejectedReceipt, stubMedia } from './testing'
-import { WIDE } from './useMedia'
+import { WIDE } from '../../lib/useMedia'
 
 const LIST = 'GET /api/v3/1/snapclerk'
 

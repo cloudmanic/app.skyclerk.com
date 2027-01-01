@@ -398,3 +398,40 @@ describe('Modal', () => {
     expect(screen.getByRole('dialog')).toHaveClass('w-full')
   })
 })
+
+describe('Tab in a modal with radio buttons', () => {
+  /** Draws a modal that ends with a group of two answers. */
+  function draw(chosen: 'one' | 'two' | null) {
+    render(
+      <Modal label="Edit entry">
+        <button type="button">First</button>
+        {['one', 'two'].map((value) => (
+          <input key={value} type="radio" name="rate" aria-label={value} checked={value === chosen} onChange={() => {}} />
+        ))}
+      </Modal>,
+    )
+  }
+
+  it('goes from the chosen answer to the first control, as the answers are one stop together', async () => {
+    draw('one')
+    screen.getByRole('radio', { name: 'one' }).focus()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus()
+  })
+
+  it('goes back from the first control to the chosen answer', async () => {
+    draw('one')
+    screen.getByRole('button', { name: 'First' }).focus()
+    await userEvent.tab({ shift: true })
+    expect(screen.getByRole('radio', { name: 'one' })).toHaveFocus()
+  })
+
+  it('goes on from any answer when none is chosen', async () => {
+    draw(null)
+    for (const name of ['one', 'two']) {
+      screen.getByRole('radio', { name }).focus()
+      await userEvent.tab()
+      expect(screen.getByRole('button', { name: 'First' })).toHaveFocus()
+    }
+  })
+})

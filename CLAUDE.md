@@ -64,6 +64,10 @@ npm run lint       # oxlint
 - `backend/library/snapclerk/` has Claude read each uploaded receipt and file it in the ledger; the prompt and the tools the model gets are in `reader.go`
 - It runs only when `ANTHROPIC_API_KEY` is set, and never in tests; tests use a stand-in API server (`newFakeAPI` in `reader_test.go`)
 
+### Scheduled jobs
+- A job is one entry in `Jobs()` and one function; the rules a job must follow are above `Job` in `backend/cron/jobs.go`
+- Never start timed work another way: production sleeps without traffic, and only the runner is woken (`.github/workflows/cron-tick.yml` calls `POST /cron/tick`)
+
 ### API Conventions
 - Multi-tenant: URLs include account ID: `/api/v3/{accountId}/...`
 - Authentication: Bearer token in Authorization header

@@ -12,7 +12,7 @@ import { fail, json, mockServer, page, type Handler } from '../../test/server'
 import { ReceiptScreen } from './ReceiptScreen'
 import { POLL_MS, SnapClerkScreen } from './SnapClerkScreen'
 import { freezeToday, pendingReceipt, processedReceipt, rejectedReceipt, stubMedia } from './testing'
-import { WIDE } from './useMedia'
+import { WIDE } from '../../lib/useMedia'
 
 const LIST = 'GET /api/v3/1/snapclerk'
 const USAGE = 'GET /api/v3/1/snapclerk/usage'

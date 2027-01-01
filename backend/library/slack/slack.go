@@ -49,6 +49,12 @@ func Notify(channel string, msg string) (string, error) {
 
 		// Creatre POST request
 		req, err := http.NewRequest("POST", os.Getenv("SLACK_HOOK"), bytes.NewBuffer(jsonStr))
+
+		if err != nil {
+			services.Critical(errors.New(err.Error() + "Notify - Unable to send slack notice : " + msg + "."))
+			return "", err
+		}
+
 		req.Header.Set("Content-Type", "application/json")
 
 		// Send request.
@@ -60,15 +66,16 @@ func Notify(channel string, msg string) (string, error) {
 			return "", err
 		}
 
+		defer resp.Body.Close()
+
 		if resp.StatusCode != http.StatusOK {
-			services.Critical(errors.New(err.Error() + "Notify (no 200) - Unable to send slack notice : " + msg + "."))
+			err = errors.New("Notify (no 200) - " + resp.Status)
+			services.Critical(errors.New(err.Error() + " - Unable to send slack notice : " + msg + "."))
 			return "", err
 		}
 
 		// Get the body.
 		body, _ := ioutil.ReadAll(resp.Body)
-
-		resp.Body.Close()
 
 		// Return happy.
 		return string(body), err

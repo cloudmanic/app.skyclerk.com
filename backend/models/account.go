@@ -143,6 +143,7 @@ func (t *DB) ClearAccount(accountId uint) {
 	t.New().Exec("DELETE FROM Files WHERE FilesAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM Contacts WHERE ContactsAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM Categories WHERE CategoriesAccountId = ?", accountId)
+	t.New().Exec("DELETE FROM tasks WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM SnapClerk WHERE SnapClerkAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM connected_accounts WHERE account_id = ?", accountId)
 
@@ -185,23 +186,23 @@ func (t *DB) DeleteAccount(accountID uint) {
 		}
 	}
 
-	// Clear users not used else where.
-	a2u := []AcctToUsers{}
-	t.New().Where("account_id = ?", accountID).Find(&a2u)
+	// Clear users not used else where. An archived person is only in account_members. A login without any business
+	// would be of no use, and would block a new sign-up with the same email.
+	people := []struct{ UserId uint }{}
+	t.New().Raw("SELECT user_id FROM acct_to_users WHERE account_id = ? UNION SELECT user_id FROM account_members WHERE account_id = ?", accountID, accountID).Scan(&people)
 
 	// Loop through users delete if needed
-	for _, row := range a2u {
-		u := []AcctToUsers{}
-		t.New().Where("user_id = ?", row.UserId).Find(&u)
-
-		if len(u) == 1 {
-			t.New().Exec("DELETE FROM users WHERE id = ?", row.UserId)
-			t.New().Exec("DELETE FROM sessions WHERE user_id = ?", row.UserId)
-		}
+	for _, row := range people {
+		// Somebody archived in another business keeps their login too, because their past work there needs a name.
+		t.New().Exec(`DELETE FROM users WHERE id = ?
+			AND NOT EXISTS (SELECT 1 FROM acct_to_users WHERE user_id = users.id AND account_id != ?)
+			AND NOT EXISTS (SELECT 1 FROM account_members WHERE user_id = users.id AND account_id != ?)`, row.UserId, accountID, accountID)
+		t.New().Exec("DELETE FROM sessions WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?)", row.UserId, row.UserId)
 	}
 
 	// Clear database tables.
 	t.New().Exec("DELETE FROM acct_to_users WHERE account_id = ?", accountID)
+	t.New().Exec("DELETE FROM account_members WHERE account_id = ?", accountID)
 	t.New().Exec("DELETE FROM accounts WHERE id = ?", accountID)
 
 	// Clear at sendy users (only if we have a valid owner email)

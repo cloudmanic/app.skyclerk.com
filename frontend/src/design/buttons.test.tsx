@@ -6,10 +6,24 @@
 
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type FormEvent } from 'react'
+import { createRef, useState, type FormEvent } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../test/render'
 import { IconButton, LoadMore, Pill, pillClass, PillLink, TextButton, TextLink, WordTabs } from './buttons'
+
+describe('a ref on a button', () => {
+  it('reaches the button itself, so that a menu can hang on it', () => {
+    const refs = [createRef<HTMLButtonElement>(), createRef<HTMLButtonElement>(), createRef<HTMLButtonElement>()]
+    render(
+      <>
+        <Pill ref={refs[0]}>Actions</Pill>
+        <IconButton ref={refs[1]} icon={<svg />} label="More" />
+        <TextButton ref={refs[2]}>Change</TextButton>
+      </>,
+    )
+    expect(refs.map((ref) => ref.current)).toEqual(['Actions', 'More', 'Change'].map((name) => screen.getByRole('button', { name })))
+  })
+})
 
 describe('Pill', () => {
   it('is a button with its words that runs its action', async () => {

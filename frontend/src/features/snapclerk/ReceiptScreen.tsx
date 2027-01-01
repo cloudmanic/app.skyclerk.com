@@ -12,7 +12,7 @@ import { errorMessage } from '../../lib/api'
 import { hasNextKey, ReceiptFacts, ReceiptHead, ReceiptNextKey } from './ReceiptDetail'
 import { ReceiptPane } from './ReceiptPane'
 import { ReceiptPaper } from './ReceiptPaper'
-import { useMedia, WIDE } from './useMedia'
+import { useMedia, WIDE } from '../../lib/useMedia'
 import { useReceipt } from './useReceipt'
 
 /**

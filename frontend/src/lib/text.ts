@@ -32,3 +32,10 @@ export function fullName(first: string | null | undefined, last: string | null |
 export function plural(count: number, one: string, many: string = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
 }
+
+/**
+ * Returns text without its accents and capitals, so that a search for "sao" finds "São Paulo".
+ */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}

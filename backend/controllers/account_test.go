@@ -1735,4 +1735,172 @@ func TestStarAccount04(t *testing.T) {
 	st.Expect(t, w.Body.String(), `{"error":"Account not found."}`)
 }
 
+//
+// TestUpdateAccount07 - handing the business over changes both records, and the old owner stays as an admin.
+//
+func TestUpdateAccount07(t *testing.T) {
+	s := newRoleTest(t)
+	s.setRates(s.owner, 12500, 0)
+
+	// update sends the business with a new name and the given owner.
+	update := func(user models.User, name string, owner models.User) *httptest.ResponseRecorder {
+		return s.call(user, "PUT", "/33/account", fmt.Sprintf(`{"name":"%s","locale":"de-DE","currency":"EUR","owner_id":%d}`, name, owner.Id))
+	}
+
+	// expectOwner checks that both records name the same owner.
+	expectOwner := func(name string, owner models.User, other models.User) {
+		account, err := s.db.GetAccountById(33)
+		st.Expect(t, err, nil)
+		st.Expect(t, account.Name, name)
+		st.Expect(t, account.OwnerId, owner.Id)
+
+		role, err := s.db.GetMemberRole(33, owner.Id)
+		st.Expect(t, err, nil)
+		st.Expect(t, role, models.RoleOwner)
+
+		role, err = s.db.GetMemberRole(33, other.Id)
+		st.Expect(t, err, nil)
+		st.Expect(t, role, models.RoleAdmin)
+	}
+
+	// Without a new owner only the business changes.
+	st.Expect(t, update(s.owner, "First", s.owner).Code, 200)
+	expectOwner("First", s.owner, s.admin)
+
+	// When the hand-over fails, the name does not change either.
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE UPDATE ON account_members BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+	st.Expect(t, update(s.owner, "Second", s.admin).Code, 500)
+	expectOwner("First", s.owner, s.admin)
+	st.Assert(t, s.db.New().Exec("DROP TRIGGER stop").Error, nil)
+
+	w := update(s.owner, "Third", s.admin)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "owner_id").Uint(), uint64(s.admin.Id))
+	st.Expect(t, gjson.Get(w.Body.String(), "currency").String(), "EUR")
+	st.Expect(t, gjson.Get(w.Body.String(), "locale").String(), "de-DE")
+	expectOwner("Third", s.admin, s.owner)
+
+	member, err := s.db.GetAccountMember(33, s.owner.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.DefaultRateCents, int64(12500))
+
+	// The old owner can now be removed, and then cannot become the owner again.
+	st.Expect(t, update(s.owner, "Fourth", s.owner).Body.String(), ownerOnlyReply)
+	st.Expect(t, s.call(s.admin, "DELETE", fmt.Sprintf("/33/users/%d", s.owner.Id), "").Code, 204)
+	st.Expect(t, update(s.admin, "Fifth", s.owner).Body.String(), `{"errors":{"owner_id":"Invalid owner_id was posted."}}`)
+}
+
+//
+// TestNewAccount02 - an admin who adds a business owns it, and stays an admin of the first one.
+//
+func TestNewAccount02(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.admin, "POST", "/33/account/new", `{"name":"Second Studio"}`)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "owner_id").Uint(), uint64(s.admin.Id))
+
+	id := uint(gjson.Get(w.Body.String(), "id").Uint())
+	member, err := s.db.GetAccountMember(id, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleOwner)
+	st.Expect(t, s.call(s.admin, "GET", fmt.Sprintf("/%d/ping", id), "").Code, 200)
+
+	member, err = s.db.GetAccountMember(33, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleAdmin)
+}
+
+//
+// TestNewAccount03 - when its owner cannot be let in, there is no new business either.
+//
+func TestNewAccount03(t *testing.T) {
+	s := newRoleTest(t)
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE INSERT ON account_members BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/new", `{"name":"Second Studio"}`).Code, 500)
+
+	count := 0
+	st.Expect(t, s.db.New().Model(&models.Account{}).Count(&count).Error, nil)
+	st.Expect(t, count, 1)
+}
+
+//
+// TestNewAccount04 - a new business starts with six tasks.
+//
+func TestNewAccount04(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.owner, "POST", "/33/account/new", `{"name":"Second Studio"}`)
+	st.Expect(t, w.Code, 200)
+	s.expectFirstTasks(uint(gjson.Get(w.Body.String(), "id").Uint()))
+}
+
+//
+// TestClearAccount03 - a business that is cleared starts with six tasks again, and keeps none of its own. Other
+// businesses keep theirs. A fault with the tasks does not stop the clearing.
+//
+func TestClearAccount03(t *testing.T) {
+	s := newRoleTest(t)
+	s.business(34, s.owner)
+	st.Assert(t, s.db.LoadDefaultTasks(33), nil)
+	s.addTask(`{"name":"Gardening"}`)
+	st.Expect(t, s.call(s.owner, "POST", "/34/tasks", `{"name":"Photography"}`).Code, 201)
+
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/clear", "").Code, 204)
+	s.expectFirstTasks(33)
+	st.Expect(t, s.taskList(s.owner, 34, "status=all"), "Photography")
+
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/clear", "").Code, 204)
+	st.Expect(t, s.taskList(s.owner, 33, "status=all"), "")
+}
+
+// handingOverDB is a database in which another request hands the business over while this one is being checked.
+type handingOverDB struct {
+	models.Datastore
+	newOwnerId uint
+}
+
+//
+// ValidateOwnerId runs between the moment the business is read and the moment it is saved.
+//
+func (h *handingOverDB) ValidateOwnerId(acct models.Account, accountId uint, objId uint, action string) error {
+	if err := h.Datastore.TransferOwnership(accountId, h.newOwnerId); err != nil {
+		return err
+	}
+
+	return h.Datastore.ValidateOwnerId(acct, accountId, objId, action)
+}
+
+//
+// TestUpdateAccount08 - saving the name does not bring back the owner of a moment ago.
+//
+func TestUpdateAccount08(t *testing.T) {
+	s := newRoleTest(t)
+	c := &Controller{}
+	c.SetDB(&handingOverDB{Datastore: s.db, newOwnerId: s.admin.Id})
+
+	r := gin.New()
+	r.Use(func(g *gin.Context) {
+		g.Set("accountId", 33)
+		g.Set("userId", int(s.owner.Id))
+	})
+	r.PUT("/account", c.UpdateAccount)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("PUT", "/account", strings.NewReader(fmt.Sprintf(`{"name":"Renamed","locale":"en-US","currency":"USD","owner_id":%d}`, s.owner.Id)))
+	r.ServeHTTP(w, req)
+	st.Expect(t, w.Code, 200)
+
+	account, err := s.db.GetAccountById(33)
+	st.Expect(t, err, nil)
+	st.Expect(t, account.Name, "Renamed")
+	st.Expect(t, account.OwnerId, s.admin.Id)
+
+	role, err := s.db.GetMemberRole(33, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, role, models.RoleOwner)
+}
+
 /* End File */

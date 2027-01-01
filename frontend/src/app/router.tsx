@@ -67,6 +67,9 @@ export const routes: RouteObject[] = [
       // Emails and bookmarks made before these addresses changed must still arrive.
       { path: 'forget-password', element: <Moved to="/forgot-password" /> },
       { path: 'register/index.html', element: <Moved to="/register" /> },
+      // Only a pull request's sandbox shows the design parts. The setting is read here and not in `config`, so that the
+      // build for production leaves the whole page out.
+      ...(import.meta.env.VITE_PARTS_SHEET === 'true' ? [{ path: 'parts', lazy: screen(() => import('../features/parts/PartsScreen'), (m) => m.PartsScreen) }] : []),
       {
         Component: RequireSignIn,
         children: [
