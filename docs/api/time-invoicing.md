@@ -82,7 +82,7 @@ only between groups of three digits, and at most 10 billion.
 | 201 | Created |
 | 204 | Deleted; no body |
 | 400 | The request is wrong: bad JSON, a bad parameter, or a field that fails its check |
-| 401 | Not signed in, or not a member of this business |
+| 401 | Not signed in, or not a member of this business. For a call from another service: a wrong secret |
 | 403 | Signed in, but this role may not do it |
 | 404 | No such row in this business |
 | 409 | The row is in a state that does not allow it: in use, locked, or a duplicate |
@@ -127,6 +127,7 @@ Codes that many endpoints use:
 | 400 | `invalid_amount` | Typed text is not an amount |
 | 400 | `invalid_duration` | Typed text is not a time |
 | 400 | `duration_too_long` | A typed time is more than 1,000 hours |
+| 401 | `unauthorized` | A call from another service has no secret, or a wrong one |
 | 403 | `forbidden` | This role may not do it |
 | 404 | `not_found` | No such row in this business |
 | 409 | `in_use` | Something still refers to the row |
@@ -134,6 +135,7 @@ Codes that many endpoints use:
 | 409 | `duplicate` | The value is already taken |
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 409 | `owner_required` | The change would leave the business without its owner |
+| 409 | `timer_running` | A timer is running on the row. Stop it first |
 | 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
 | 500 | `server_error` | A fault on our side |
 
@@ -510,11 +512,118 @@ Errors for people:
 
 ### Tasks
 
-- `GET POST /tasks` — not built yet
-- `GET PUT DELETE /tasks/:id` — not built yet
-- `POST /tasks/:id/archive` — not built yet
-- `POST /tasks/:id/restore` — not built yet
+A task is a kind of work, such as Design or Meetings. Each business has one list, and all its projects draw from
+it. Every business starts with six tasks: Consulting, Design, Development, Meetings, Project Management and Admin.
+
+- `GET POST /tasks`
+- `GET PUT DELETE /tasks/:id`
+- `POST /tasks/:id/archive`
+- `POST /tasks/:id/restore`
 - `POST /tasks/:id/add-to-projects` — not built yet
+
+Who: owner and admin, for every call.
+
+#### `GET /tasks`
+
+The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `status` | `active` | `active`, `archived`, `all` |
+| `is_default` | none | `true` or `false` |
+| `order` | `name` | `id`, `name`, `created_at`, `updated_at` |
+| `sort` | `asc` | `asc`, `desc` |
+| `search` | none | Name |
+
+With `updated_since`, also send `status=all`, or you will not see which task was archived.
+
+```json
+[
+  {
+    "id": 22,
+    "name": "Design",
+    "billable_by_default": true,
+    "default_rate_cents": 11000,
+    "is_default": true,
+    "archived_at": null,
+    "active_project_count": 0,
+    "missing_project_count": 0,
+    "time_entry_count": 0,
+    "client_uuid": null,
+    "created_at": "2027-01-04T18:20:11Z",
+    "updated_at": "2027-01-09T09:02:31Z"
+  }
+]
+```
+
+- `billable_by_default` and `default_rate_cents` are what a project starts with when the task is added to it. A
+  change counts from the next time the task is added, and changes no project and no time. A rate of 0 is no rate.
+- `is_default` puts the task on every new project.
+- `active_project_count` is the number of active projects that use the task, and `missing_project_count` the number
+  that do not. A task with a `time_entry_count` above 0 cannot be deleted, only archived. All three are 0 until
+  projects are built.
+
+#### `GET /tasks/:id`
+
+The reply is 200 with one task, archived or not.
+
+#### `POST /tasks`
+
+```json
+{
+  "name": "Copywriting",
+  "billable_by_default": true,
+  "default_rate_cents": 9000,
+  "is_default": false,
+  "client_uuid": "9a7e6c1e-2d5b-4d27-8c39-0a4a6b1b5f20"
+}
+```
+
+Only `name` is required. Without the others, `billable_by_default` is `true`, `default_rate_cents` is 0 and
+`is_default` is `false`. The reply is 201 with the task, or 200 for a repeated `client_uuid`. A new task is on no
+project.
+
+#### `PUT /tasks/:id`
+
+`name`, `billable_by_default`, `default_rate_cents` and `is_default`, all required. The reply is 200 with the task.
+An archived task can be changed too. A new name shows everywhere at once, also on old time.
+
+#### `POST /tasks/:id/archive` and `/restore`
+
+No body. The reply is 200 with the task. A second call changes nothing. Archiving hides the task from every picker
+and from new projects. Restoring brings it back on every project that had it.
+
+#### `DELETE /tasks/:id`
+
+The reply is 204. The row is gone for good, so a repeat of its create makes a new task. A business that deletes all
+of its tasks gets the first six again when the server starts the next time. One that archives them does not.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | The name is blank, longer than 255 characters or already taken, the rate is not between 0 and 100000000, or a field is missing from a `PUT` |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such task in this business |
+| 409 | `in_use` | `DELETE`: the task has time. `details` is `{"time_entries": 42}` |
+| 409 | `timer_running` | Archive: a timer runs on the task. `details` is below |
+| 409 | `task_archived` | `add-to-projects`: the task is archived |
+| 422 | `too_many_tasks` | The business has 500 tasks already, archived ones included |
+
+Spaces at the ends of a name are removed, and double spaces become one. Two names that then differ only in letter
+case are the same. An archived task keeps its name, and the message then says to restore it.
+
+```json
+{
+  "error": "A timer is running on this task. Stop it first.",
+  "code": "timer_running",
+  "details": {
+    "timers": [
+      { "time_entry_id": 811, "user": { "id": 109, "name": "Jane Baker" }, "date": "2027-03-02" }
+    ]
+  }
+}
+```
 
 ### Projects
 
@@ -613,7 +722,36 @@ Here a field that is missing from a `PUT` keeps its value.
 
 - `GET PUT /getting-started` — not built yet
 
+### Scheduled jobs (root)
+
+`POST /cron/tick` runs the scheduled jobs that are due, and wakes the server if it sleeps. Who: anybody with the
+secret, in the header `X-Cron-Secret`. No body.
+
+```json
+{
+  "ran_at": "2027-03-06T15:15:02Z",
+  "jobs": [
+    { "job": "expire-trials", "status": "skipped", "detail": "" },
+    { "job": "stripe-import", "status": "ok", "detail": "" },
+    { "job": "read-receipts", "status": "running", "detail": "" },
+    { "job": "clean-job-runs", "status": "failed", "detail": "See job_runs." }
+  ]
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `ok` | It ran. `detail` may say what it did, in counts |
+| `failed` | It failed. The table `job_runs` has the error, or only the log when the database was busy. The reply is still a 200 |
+| `skipped` | It is not due yet |
+| `running` | It is still busy, or its turn has not come yet. It goes on after the reply |
+
+The reply comes after 50 seconds at the latest.
+
+Errors: 401 `unauthorized` when the header is missing or wrong, or when the server has no secret.
+
+The jobs and the rules for a new one are in `backend/cron/jobs.go`.
+
 ### Calls from other services (root)
 
-- `POST /cron/tick` — not built yet
 - `POST /webhooks/postmark-events` — not built yet

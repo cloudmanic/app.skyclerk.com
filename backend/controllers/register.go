@@ -162,6 +162,11 @@ func (t *Controller) DoRegister(c *gin.Context) {
 
 		// Load default categories.
 		t.db.LoadDefaultCategories(acct.Id)
+
+		// The next start adds the tasks when this fails, so it does not stop the request.
+		if err := t.db.LoadDefaultTasks(acct.Id); err != nil {
+			services.Critical(err)
+		}
 	} else {
 		// We know there is no error because this is checked above.
 		acct, _ = t.db.GetAccountById(invite.AccountId)

@@ -184,6 +184,11 @@ func (t *Controller) ClearAccount(c *gin.Context) {
 	// Put default categories back in.
 	t.db.LoadDefaultCategories(account.Id)
 
+	// The next start adds the tasks when this fails, so it does not stop the request.
+	if err := t.db.LoadDefaultTasks(account.Id); err != nil {
+		services.Critical(err)
+	}
+
 	// Return happy.
 	c.JSON(http.StatusNoContent, nil)
 }
@@ -304,6 +309,11 @@ func (t *Controller) NewAccount(c *gin.Context) {
 
 	// Put default categories in.
 	t.db.LoadDefaultCategories(acct.Id)
+
+	// The next start adds the tasks when this fails, so it does not stop the request.
+	if err := t.db.LoadDefaultTasks(acct.Id); err != nil {
+		services.Critical(err)
+	}
 
 	// Get the new account.
 	a, err := t.db.GetAccountById(acct.Id)

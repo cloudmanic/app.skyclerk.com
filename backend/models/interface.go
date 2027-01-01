@@ -88,6 +88,17 @@ type Datastore interface {
 	DeleteClientPersonByAccountAndId(accountId uint, id uint) error
 	GetClientPersonByAccountAndId(accountId uint, id uint) (ClientPerson, error)
 
+	// Task
+	LoadDefaultTasks(accountId uint) error
+	GetTaskByAccountAndId(accountId uint, id uint) (Task, error)
+	GetDefaultTasks(accountId uint) ([]Task, error)
+	GetTaskUse(accountId uint, id uint) (TaskUse, error)
+	CreateTask(task *Task) (bool, error)
+	UpdateTask(task *Task) error
+	ArchiveTask(accountId uint, id uint) error
+	RestoreTask(accountId uint, id uint) error
+	DeleteTaskByAccountAndId(accountId uint, id uint) error
+
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
 	DeleteLabelByAccountAndId(accountId uint, labelId uint) error
@@ -148,6 +159,12 @@ type Datastore interface {
 
 	// ConnectedAccounts
 	GetConnectedAccountsByAccountIDAndConnection(accountID uint, connection string) (ConnectedAccounts, error)
+
+	// Scheduled jobs
+	StartJobRun(job string, now time.Time) (JobRun, error)
+	FinishJobRun(id uint, now time.Time, ok bool, detail string) error
+	GetLastJobRun(job string) (JobRun, bool)
+	DeleteJobRunsBefore(moment time.Time) (int64, error)
 }
 
 /* End File */

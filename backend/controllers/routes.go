@@ -93,6 +93,15 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.PUT("/:account/client-people/:id", t.UpdateClientPerson)
 		admin.DELETE("/:account/client-people/:id", t.DeleteClientPerson)
 
+		// Tasks
+		admin.GET("/:account/tasks", t.GetTasks)
+		admin.GET("/:account/tasks/:id", t.GetTask)
+		admin.POST("/:account/tasks", t.CreateTask)
+		admin.PUT("/:account/tasks/:id", t.UpdateTask)
+		admin.DELETE("/:account/tasks/:id", t.DeleteTask)
+		admin.POST("/:account/tasks/:id/archive", t.ArchiveTask)
+		admin.POST("/:account/tasks/:id/restore", t.RestoreTask)
+
 		// Files
 		admin.POST("/:account/files", t.CreateFile)
 
@@ -135,6 +144,9 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 	// Webhooks
 	r.POST("/webhooks/fovea", t.DoFoveaWebhook)
 	r.POST("/webhooks/postmark", t.DoPostmarkWebhook)
+
+	// Scheduled jobs
+	r.POST("/cron/tick", t.CronTick)
 
 	// Support
 	r.POST("/support/contact-us", t.ContactUs)

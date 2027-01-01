@@ -895,4 +895,23 @@ func TestDoRegister16(t *testing.T) {
 	st.Expect(t, left[0].Role, models.RoleAdmin)
 }
 
+// TestDoRegister17 - a new business starts with six tasks. Somebody who joins with an invitation adds none to the
+// business they join.
+func TestDoRegister17(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.register("jane@wells.com", "")
+	st.Expect(t, w.Code, 200)
+	s.expectFirstTasks(uint(gjson.Get(w.Body.String(), "account_id").Uint()))
+
+	st.Expect(t, s.call(s.admin, "POST", "/33/users/invite", `{"first_name":"Sam","last_name":"Ortiz","email":"sam@ortiz.com"}`).Code, 204)
+	invite := models.Invite{}
+	st.Assert(t, s.db.New().First(&invite).Error, nil)
+
+	w = s.register("sam@ortiz.com", invite.Token)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "account_id").Int(), int64(33))
+	st.Expect(t, s.taskList(s.owner, 33, "status=all"), "")
+}
+
 /* End File */

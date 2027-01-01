@@ -152,9 +152,9 @@ func TestClearAccount01(t *testing.T) {
 }
 
 //
-// TestClearAccount02 - the people of the clients go too, and those of another business stay.
+// TestClearAccount03 - the people of the clients go too, and those of another business stay.
 //
-func TestClearAccount02(t *testing.T) {
+func TestClearAccount03(t *testing.T) {
 	db, _, _ := newMemberTestDB(t)
 	acme := addContact(t, db, Contact{Name: "Acme Studio", IsClient: true})
 	strange := addContact(t, db, Contact{AccountId: 34, Name: "Acme Studio", IsClient: true})
@@ -166,6 +166,20 @@ func TestClearAccount02(t *testing.T) {
 	st.Expect(t, countPeople(t, db), 1)
 	_, err := db.GetClientPersonByAccountAndId(34, sue.Id)
 	st.Expect(t, err, nil)
+}
+
+//
+// TestClearAccount02 - clearing the books removes the tasks of this business only.
+//
+func TestClearAccount02(t *testing.T) {
+	db := newTaskTestDB(t)
+	addTask(t, db, 33, "Design")
+	addTask(t, db, 34, "Design")
+
+	db.ClearAccount(33)
+
+	st.Expect(t, taskNames(t, db, 33), "")
+	st.Expect(t, taskNames(t, db, 34), "Design")
 }
 
 /* End File */

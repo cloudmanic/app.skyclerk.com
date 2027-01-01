@@ -110,7 +110,7 @@ func (m *memberInput) Validate(db models.Datastore, action string, userId uint, 
 //
 func validateRate(cents *int64) error {
 	if cents != nil && (*cents < 0 || *cents > models.MaxRateCents) {
-		return errors.New("The rate must be between 0 and 1,000,000.00.")
+		return errors.New(models.RateLimitMessage)
 	}
 
 	return nil
