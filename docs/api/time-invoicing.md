@@ -441,6 +441,64 @@ Errors: 401 `unauthorized` when the header is missing or wrong, or when the serv
 
 The jobs and the rules for a new one are in `backend/cron/jobs.go`.
 
+### Emails to customers
+
+An email to a customer shows the business as its sender, and a reply goes to the business. It is a row in
+`email_messages`, also when it has several recipients. Endpoints that show an email give its `status`:
+
+| `status` | Meaning |
+|---|---|
+| `queued` | It waits for its first try, or for the next one. `error` has the reason of the last failed try |
+| `sent` | The mail provider accepted it. It stays like this when the provider sends no delivery reports |
+| `failed` | It did not go out, and nobody tries again. `error` says why |
+| `delivered` | It arrived at the mail server of a recipient |
+| `bounced` | At least one recipient did not get it, or marked it as spam. `error` starts with the address |
+
+- An email is tried at most 5 times. After a failed try the next one waits 1 minute, 5 minutes, 30 minutes and then
+  2 hours, and a little longer while the server sleeps. An address that the provider has blocked fails at once.
+- An email with several recipients has one status. When it bounced for one of them, the others may have it.
+- `failed` can still become `delivered` or `bounced`, when the answer of the provider was lost. `bounced` is final.
+- When such an answer is lost and no report comes before the next try, the email goes out twice.
+
+A link in an email to somebody who uses Skyclerk names the business: `SITE_URL`, the path, and
+`account=<id of the business>` in the query, such as `/projects/31?account=7`. The web app shows the business that was
+open last, so without it the link could open the wrong one. A link for a customer never has it.
+
+To send an email, use `backend/library/mailer`; the order of the calls is at the top of `mailer.go`. Draw it with
+`emails.CustomerHTML`, and never build its HTML by hand. In a test, `mailer.UseStandIn(t)` takes the place of the mail
+provider and the object store.
+
 ### Calls from other services (root)
 
-- `POST /webhooks/postmark-events` — not built yet
+- `POST /webhooks/postmark-events`
+
+#### `POST /webhooks/postmark-events`
+
+The mail provider says what happened to an email. Who: HTTP basic auth with the user `postmark` and the secret
+`POSTMARK_WEBHOOK_SECRET`. The body has at most 1 MB.
+
+```json
+{
+  "RecordType": "Delivery",
+  "MessageID": "883953f4-6105-42a2-a16a-77a8eac79483",
+  "Recipient": "billing@acmestudio.example",
+  "DeliveredAt": "2027-03-02T17:04:09Z",
+  "Metadata": { "email_message_id": "512" }
+}
+```
+
+| `RecordType` | What happens |
+|---|---|
+| `Delivery` | The email becomes `delivered`, unless it is `bounced` |
+| `Bounce` | It becomes `bounced`. Nothing happens for the `Type` `Transient`, `AutoResponder`, `Subscribe`, `Unsubscribe` and `AddressChange` |
+| `SpamComplaint` | It becomes `bounced` |
+| Anything else | Nothing |
+
+The email is found by `MessageID`, and else by `Metadata.email_message_id`, which is the `id` of our row. The reply is
+200 `{}`, also for an email that we do not know.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_json` | The body is not JSON, or too long |
+| 401 | `unauthorized` | The sign-in is missing or wrong, or the server has no secret |
+| 500 | `server_error` | The database failed. The provider then sends the report again |

@@ -138,13 +138,21 @@ func TestDeleteAccount01(t *testing.T) {
 }
 
 //
-// TestClearAccount01 - clearing the books keeps the people, with their roles and rates.
+// TestClearAccount01 - clearing the books keeps the people, with their roles and rates. The emails to the customers
+// go, and those of another business stay.
 //
 func TestClearAccount01(t *testing.T) {
 	db, owner, admin := newMemberTestDB(t)
 	setRate(t, db, 33, admin.Id, 9000)
+	newEmailMessage(t, db, nil)
+	other := newEmailMessage(t, db, func(m *EmailMessage) { m.AccountId = 34 })
 
 	db.ClearAccount(33)
+
+	left := []EmailMessage{}
+	st.Expect(t, db.New().Find(&left).Error, nil)
+	st.Assert(t, len(left), 1)
+	st.Expect(t, left[0].Id, other.Id)
 
 	expectMember(t, db, 33, owner.Id, RoleOwner, 0, false)
 	expectMember(t, db, 33, admin.Id, RoleAdmin, 9000, false)

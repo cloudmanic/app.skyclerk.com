@@ -14,6 +14,7 @@ import (
 	"github.com/nbio/st"
 
 	"app.skyclerk.com/backend/library/fakestripe"
+	"app.skyclerk.com/backend/library/mailer"
 	"app.skyclerk.com/backend/library/stripe"
 	"app.skyclerk.com/backend/models"
 )
@@ -59,6 +60,7 @@ func TestJobs01(t *testing.T) {
 //
 func TestJobs02(t *testing.T) {
 	st.Expect(t, findJob(t, "expire-trials").Every, 50*time.Minute)
+	st.Expect(t, findJob(t, "send-emails").Every, 5*time.Minute)
 	st.Expect(t, findJob(t, "stripe-import").Every, 30*time.Minute)
 	st.Expect(t, findJob(t, "read-receipts").Every, 5*time.Minute)
 	st.Expect(t, findJob(t, "clean-job-runs").Every, 24*time.Hour)
@@ -81,7 +83,7 @@ func TestJobs03(t *testing.T) {
 	st.Expect(t, runner.db.New().First(&trial, trial.Id).Error, nil)
 	st.Expect(t, trial.Status, "Expired")
 
-	// Half an hour later the import and the receipts are due again, and the other two are not.
+	// Half an hour later the emails, the import and the receipts are due again, and the other two are not.
 	clock.Move(30 * time.Minute)
 	statuses := []string{}
 
@@ -89,7 +91,7 @@ func TestJobs03(t *testing.T) {
 		statuses = append(statuses, result.Status)
 	}
 
-	st.Expect(t, statuses, []string{StatusSkipped, StatusOk, StatusOk, StatusSkipped})
+	st.Expect(t, statuses, []string{StatusSkipped, StatusOk, StatusOk, StatusOk, StatusSkipped})
 }
 
 //
@@ -112,6 +114,20 @@ func TestJobs04(t *testing.T) {
 	count := 0
 	st.Expect(t, runner.db.New().Model(&models.Ledger{}).Where("LedgerAccountId = ?", 33).Count(&count).Error, nil)
 	st.Expect(t, count, 2)
+}
+
+//
+// TestJobs05 - the job sends an email that waits, and says how many in job_runs.
+//
+func TestJobs05(t *testing.T) {
+	runner, clock := newTestRunner(t, findJob(t, "send-emails"))
+	mail := mailer.UseStandIn(t)
+
+	message := models.EmailMessage{AccountId: 33, To: "ana@acme.example", Subject: "Invoice", Attachments: "[]", Headers: "{}", Status: models.EmailQueued, NextAttemptAt: clock.Now()}
+	st.Assert(t, runner.db.CreateEmailMessage(&message), nil)
+
+	st.Expect(t, runner.RunDue(longWait), []Result{{Job: "send-emails", Status: "ok", Detail: "sent 1"}})
+	st.Expect(t, len(mail.Sent()), 1)
 }
 
 //

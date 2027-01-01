@@ -102,43 +102,43 @@ type ProviderError struct {
 	Message string
 }
 
-// FRAME:
+//
 // Error returns the reason in the words of the provider, and the code to look it up.
-// FRAME:
+//
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("%s (code %d)", e.Message, e.Code)
 }
 
-// FRAME:
+//
 // IsPermanent says whether trying again is useless, such as for an address that is blocked.
-// FRAME:
+//
 func IsPermanent(err error) bool {
 	var refusal *ProviderError
 
 	return errors.As(err, &refusal) && (refusal.Code == postmarkInvalidRequest || refusal.Code == postmarkInactiveReceiver)
 }
 
-// FRAME:
+//
 // SetNoBccEmail - Don't send with a BCC email.
 // This is a little hacky. But there are only a few
 // times when we want to do this. Mainly when emailing support.
 // A Message has its own switch for this, NoInternalBCC.
-// FRAME:
+//
 func SetNoBccEmail() {
 	withoutBcc.Add(1)
 }
 
-// FRAME:
+//
 // SetBccEmail - Send with a BCC email. Call it once for each SetNoBccEmail.
-// FRAME:
+//
 func SetBccEmail() {
 	withoutBcc.Add(-1)
 }
 
-// FRAME:
+//
 // Send emails one person in the name of Skyclerk. Attachments are local file paths. Most callers do not
 // wait for it, so it logs the error itself.
-// FRAME:
+//
 func Send(to string, replyTo string, subject string, html string, attachments []string) error {
 	_, err := SendMessage(ownMessage(to, replyTo, subject, html, attachments))
 
@@ -149,18 +149,18 @@ func Send(to string, replyTo string, subject string, html string, attachments []
 	return err
 }
 
-// FRAME:
+//
 // ownMessage builds the message for an email from Skyclerk to one of its own users.
-// FRAME:
+//
 func ownMessage(to string, replyTo string, subject string, html string, attachments []string) Message {
 	return Message{To: []string{to}, ReplyTo: replyTo, Subject: subject, HTML: html, Attachments: attachments}
 }
 
-// FRAME:
+//
 // SendMessage sends one message and waits for the provider's answer. In tests it sends nothing.
-// FRAME:
+//
 // It does not log an error, because the text of one can hold the address of a customer.
-// FRAME:
+//
 func SendMessage(m Message) (Result, error) {
 	if flag.Lookup("test.v") != nil {
 		return Result{}, nil
@@ -169,10 +169,10 @@ func SendMessage(m Message) (Result, error) {
 	return sendWithDriver(m)
 }
 
-// FRAME:
+//
 // sendWithDriver sends a message in the way that MAIL_DRIVER names. SMTP is for a mail catcher in development
 // and in the previews.
-// FRAME:
+//
 func sendWithDriver(m Message) (Result, error) {
 	text, err := html2text.FromString(m.HTML, html2text.Options{})
 
@@ -194,9 +194,9 @@ func sendWithDriver(m Message) (Result, error) {
 	return Result{}, errors.New("no mail driver found")
 }
 
-// FRAME:
+//
 // withDefaults fills in the sender name and the reply address that were left blank.
-// FRAME:
+//
 func withDefaults(m Message) Message {
 	if m.FromName == "" {
 		m.FromName = defaultFromName
@@ -209,24 +209,24 @@ func withDefaults(m Message) Message {
 	return m
 }
 
-// FRAME:
+//
 // hasHiddenCopy says whether Skyclerk's own mailbox gets a copy of this message.
-// FRAME:
+//
 func hasHiddenCopy(m Message) bool {
 	return !m.NoInternalBCC && withoutBcc.Load() <= 0
 }
 
-// FRAME:
+//
 // formatFrom writes the sender. A business name can hold a comma, a quote or a letter such as é, which a plain
 // join would turn into a broken header.
-// FRAME:
+//
 func formatFrom(name string) string {
 	return (&mail.Address{Name: name, Address: fromEmail}).String()
 }
 
-// FRAME:
+//
 // newPostmarkClient returns a client with the keys of the server.
-// FRAME:
+//
 func newPostmarkClient() *postmark.Client {
 	client := postmark.NewClient(os.Getenv("POSTMARK_SERVER_KEY"), os.Getenv("POSTMARK_ACCOUNT_KEY"))
 	client.HTTPClient = &http.Client{Timeout: sendTimeout}
@@ -234,9 +234,9 @@ func newPostmarkClient() *postmark.Client {
 	return client
 }
 
-// FRAME:
+//
 // sendPostmark sends via postmark.
-// FRAME:
+//
 func sendPostmark(client *postmark.Client, m Message, text string) (Result, error) {
 	message, err := buildPostmark(m, text)
 
@@ -262,9 +262,9 @@ func sendPostmark(client *postmark.Client, m Message, text string) (Result, erro
 	return Result{ProviderMessageID: reply.MessageID}, nil
 }
 
-// FRAME:
+//
 // buildPostmark makes the request for Postmark.
-// FRAME:
+//
 func buildPostmark(m Message, text string) (postmark.Email, error) {
 	m = withDefaults(m)
 
@@ -311,9 +311,9 @@ func buildPostmark(m Message, text string) (postmark.Email, error) {
 	return message, nil
 }
 
-// FRAME:
+//
 // headerNames returns the names of the extra headers in a fixed order, so that a retry sends the same message.
-// FRAME:
+//
 func headerNames(m Message) []string {
 	names := []string{}
 
@@ -326,10 +326,10 @@ func headerNames(m Message) []string {
 	return names
 }
 
-// FRAME:
+//
 // attachmentType returns the kind of a file. Text has no mark that gives it away, so for a CSV file the end of its
 // name decides. Postmark refuses an attachment without a type.
-// FRAME:
+//
 func attachmentType(path string) (string, error) {
 	contentType, _, err := files.FileContentTypeWithError(path)
 
@@ -344,9 +344,9 @@ func attachmentType(path string) (string, error) {
 	return "application/octet-stream", nil
 }
 
-// FRAME:
+//
 // newMailgunClient returns a client with the key of the server.
-// FRAME:
+//
 func newMailgunClient() mailgun.Mailgun {
 	client := mailgun.NewMailgun(os.Getenv("MAILGUN_DOMAIN"), os.Getenv("MAILGUN_API_KEY"), "")
 	client.SetClient(&http.Client{Timeout: sendTimeout})
@@ -354,9 +354,9 @@ func newMailgunClient() mailgun.Mailgun {
 	return client
 }
 
-// FRAME:
+//
 // sendMailgun sends via Mailgun. Its client opens the attachments itself, and stops when one is missing.
-// FRAME:
+//
 func sendMailgun(client mailgun.Mailgun, m Message, text string) (Result, error) {
 	_, id, err := client.Send(buildMailgun(m, text))
 
@@ -367,9 +367,9 @@ func sendMailgun(client mailgun.Mailgun, m Message, text string) (Result, error)
 	return Result{ProviderMessageID: id}, nil
 }
 
-// FRAME:
+//
 // buildMailgun makes the message for Mailgun.
-// FRAME:
+//
 func buildMailgun(m Message, text string) *mailgun.Message {
 	m = withDefaults(m)
 
@@ -397,18 +397,18 @@ func buildMailgun(m Message, text string) *mailgun.Message {
 	return message
 }
 
-// FRAME:
+//
 // newSMTPDialer returns a connection to the mail server of the settings, not opened yet.
-// FRAME:
+//
 func newSMTPDialer() *gomail.Dialer {
 	port, _ := strconv.Atoi(os.Getenv("MAIL_PORT"))
 
 	return gomail.NewDialer(os.Getenv("MAIL_HOST"), port, os.Getenv("MAIL_USERNAME"), os.Getenv("MAIL_PASSWORD"))
 }
 
-// FRAME:
+//
 // sendSMTP sends to a mail server.
-// FRAME:
+//
 func sendSMTP(dialer *gomail.Dialer, m Message, text string) (Result, error) {
 	// The library opens the files while it talks to the server. When one is missing it then still ends the
 	// message, so the server would deliver half an email.
@@ -425,9 +425,9 @@ func sendSMTP(dialer *gomail.Dialer, m Message, text string) (Result, error) {
 	return Result{}, dialer.DialAndSend(buildSMTP(m, text))
 }
 
-// FRAME:
+//
 // buildSMTP makes the message for a mail server.
-// FRAME:
+//
 func buildSMTP(m Message, text string) *gomail.Message {
 	m = withDefaults(m)
 	message := gomail.NewMessage()

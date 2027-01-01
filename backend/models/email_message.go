@@ -63,9 +63,9 @@ type EmailAttachment struct {
 	Size       int64  `json:"size"`
 }
 
-// FRAME:
+//
 // SplitEmailAddresses turns the text of To or Cc into a list. Blank gives an empty list.
-// FRAME:
+//
 func SplitEmailAddresses(text string) []string {
 	if text == "" {
 		return []string{}
@@ -74,19 +74,19 @@ func SplitEmailAddresses(text string) []string {
 	return strings.Split(text, ",")
 }
 
-// FRAME:
+//
 // CreateEmailMessage stores a new email. The time of the next attempt is stored in UTC, because SQLite compares
 // times as text.
-// FRAME:
+//
 func (t *DB) CreateEmailMessage(m *EmailMessage) error {
 	m.NextAttemptAt = m.NextAttemptAt.UTC()
 
 	return t.New().Create(m).Error
 }
 
-// FRAME:
+//
 // IsDuplicateEmailMessage says whether an insert failed because the dedupe_key is taken.
-// FRAME:
+//
 func IsDuplicateEmailMessage(err error) bool {
 	var failure sqlite3.Error
 
@@ -95,17 +95,17 @@ func IsDuplicateEmailMessage(err error) bool {
 		strings.Contains(failure.Error(), "dedupe_key")
 }
 
-// FRAME:
+//
 // GetEmailMessageById returns an email, and false when there is none with this id.
-// FRAME:
+//
 func (t *DB) GetEmailMessageById(id uint) (EmailMessage, bool, error) {
 	return oneEmailMessage(t.New().Where("id = ?", id))
 }
 
-// FRAME:
+//
 // GetReportedEmailMessage finds the email that a report of the mail provider is about. The id is our own, which
 // travels with the email. It helps when the answer of the provider never reached us, so that its id is not stored.
-// FRAME:
+//
 func (t *DB) GetReportedEmailMessage(providerMessageId string, id uint) (EmailMessage, bool, error) {
 	// Blank is the value of every email that was not sent yet.
 	if providerMessageId != "" {
@@ -119,9 +119,9 @@ func (t *DB) GetReportedEmailMessage(providerMessageId string, id uint) (EmailMe
 	return t.GetEmailMessageById(id)
 }
 
-// FRAME:
+//
 // oneEmailMessage loads the email of a query, and returns false when there is none.
-// FRAME:
+//
 func oneEmailMessage(query *gorm.DB) (EmailMessage, bool, error) {
 	m := EmailMessage{}
 	result := query.First(&m)
@@ -133,9 +133,9 @@ func oneEmailMessage(query *gorm.DB) (EmailMessage, bool, error) {
 	return m, result.Error == nil, result.Error
 }
 
-// FRAME:
+//
 // GetDueEmailMessageIds returns the queued emails whose time has come, the one that waits longest first.
-// FRAME:
+//
 func (t *DB) GetDueEmailMessageIds(now time.Time, limit int) ([]uint, error) {
 	ids := []uint{}
 
@@ -148,10 +148,10 @@ func (t *DB) GetDueEmailMessageIds(now time.Time, limit int) ([]uint, error) {
 	return ids, err
 }
 
-// FRAME:
+//
 // ClaimEmailMessage counts an attempt before it is made, and returns false when somebody else was first. attempts is
 // the number that the caller saw. When the server stops during the attempt, nobody tries again before next.
-// FRAME:
+//
 func (t *DB) ClaimEmailMessage(id uint, attempts int, next time.Time) (bool, error) {
 	result := t.New().Model(&EmailMessage{}).
 		Where("id = ? AND status = ? AND attempts = ?", id, EmailQueued, attempts).
@@ -160,10 +160,10 @@ func (t *DB) ClaimEmailMessage(id uint, attempts int, next time.Time) (bool, err
 	return result.RowsAffected == 1, result.Error
 }
 
-// FRAME:
+//
 // SetEmailMessageSent stores that the provider accepted an email. A report can be faster than the answer of the
 // provider, and then its status and its error stay.
-// FRAME:
+//
 func (t *DB) SetEmailMessageSent(id uint, providerMessageId string, at time.Time) error {
 	return t.New().Model(&EmailMessage{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"provider_message_id": providerMessageId,
@@ -173,9 +173,9 @@ func (t *DB) SetEmailMessageSent(id uint, providerMessageId string, at time.Time
 	}).Error
 }
 
-// FRAME:
+//
 // SetEmailMessageRetry stores why an attempt failed, and when the next one may start.
-// FRAME:
+//
 func (t *DB) SetEmailMessageRetry(id uint, reason string, next time.Time) error {
 	return t.New().Model(&EmailMessage{}).Where("id = ? AND status = ?", id, EmailQueued).Updates(map[string]interface{}{
 		"error":           reason,
@@ -183,9 +183,9 @@ func (t *DB) SetEmailMessageRetry(id uint, reason string, next time.Time) error 
 	}).Error
 }
 
-// FRAME:
+//
 // SetEmailMessageFailed stores that nobody tries to send an email again.
-// FRAME:
+//
 func (t *DB) SetEmailMessageFailed(id uint, reason string) error {
 	return t.New().Model(&EmailMessage{}).Where("id = ? AND status = ?", id, EmailQueued).Updates(map[string]interface{}{
 		"error":  reason,
@@ -193,10 +193,10 @@ func (t *DB) SetEmailMessageFailed(id uint, reason string) error {
 	}).Error
 }
 
-// FRAME:
+//
 // SetEmailMessageDelivered stores that an email arrived. An email that bounced for one recipient stays bounced when
 // it arrives at another.
-// FRAME:
+//
 func (t *DB) SetEmailMessageDelivered(id uint, at time.Time) error {
 	return t.New().Model(&EmailMessage{}).Where("id = ? AND status <> ?", id, EmailBounced).Updates(map[string]interface{}{
 		"error":        "",
@@ -205,9 +205,9 @@ func (t *DB) SetEmailMessageDelivered(id uint, at time.Time) error {
 	}).Error
 }
 
-// FRAME:
+//
 // SetEmailMessageBounced stores that a recipient did not get an email. The reason names the address.
-// FRAME:
+//
 func (t *DB) SetEmailMessageBounced(id uint, at time.Time, reason string) error {
 	return t.New().Model(&EmailMessage{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"error":      reason,
