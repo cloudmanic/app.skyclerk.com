@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -217,6 +217,96 @@ describe('Menu', () => {
     expect(onOther).toHaveBeenCalledTimes(1)
   })
 
+  it('closes on a press on a disabled button, which never becomes a click, and lets the next press through', async () => {
+    const onOther = vi.fn()
+    render(
+      <>
+        <Menu label="More for Website refresh" items={projectItems()} />
+        <button type="button" disabled>
+          Save
+        </button>
+        <button type="button" onClick={onOther}>
+          Cancel
+        </button>
+      </>,
+    )
+    await userEvent.click(button())
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.pointerUp(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onOther).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the late click of a finger from the page, but not one that comes long after', async () => {
+    const { onOther } = setUp()
+    const other = screen.getByRole('button', { name: 'Under it' })
+    vi.useFakeTimers()
+    fireEvent.click(button())
+    fireEvent.pointerDown(other)
+    fireEvent.pointerUp(other)
+    vi.advanceTimersByTime(300)
+    fireEvent.click(other)
+    expect(onOther).not.toHaveBeenCalled()
+
+    fireEvent.click(button())
+    fireEvent.pointerDown(other)
+    fireEvent.pointerUp(other)
+    vi.advanceTimersByTime(501)
+    fireEvent.click(other)
+    expect(onOther).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on a press with the middle button, which then opens no link', async () => {
+    setUp()
+    const other = screen.getByRole('button', { name: 'Under it' })
+    await userEvent.click(button())
+    fireEvent.pointerDown(other, { button: 1 })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(fireEvent(other, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(false)
+  })
+
+  it('closes on a right press, and leaves the menu of the browser alone', async () => {
+    setUp()
+    const other = screen.getByRole('button', { name: 'Under it' })
+    await userEvent.click(button())
+    fireEvent.pointerDown(other, { button: 2 })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(fireEvent.contextMenu(other)).toBe(true)
+  })
+
+  it('closes on the click of a screen reader, which has no press before it', async () => {
+    const { onOther } = setUp()
+    await userEvent.click(button())
+    fireEvent.click(screen.getByRole('button', { name: 'Under it' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(onOther).not.toHaveBeenCalled()
+  })
+
+  it('does not let a press on its own button move the keyboard, as Safari would take it away and open the menu again', async () => {
+    setUp()
+    expect(fireEvent.mouseDown(button())).toBe(true)
+    await userEvent.click(button())
+    expect(fireEvent.mouseDown(button())).toBe(false)
+    expect(item('Edit')).toHaveFocus()
+    fireEvent.click(button())
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('moves when the keyboard of a phone takes a part of the window', () => {
+    const sight = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, height: 700 })
+    vi.stubGlobal('visualViewport', sight)
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(700)
+    setUp()
+    vi.spyOn(button(), 'getBoundingClientRect').mockReturnValue({ left: 300, right: 338, top: 400, bottom: 438, width: 38 } as DOMRect)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(180)
+    fireEvent.click(button())
+    expect(screen.getByRole('menu')).toHaveStyle({ top: '442px', bottom: 'auto' })
+    sight.height = 450
+    act(() => void sight.dispatchEvent(new Event('resize')))
+    expect(screen.getByRole('menu')).toHaveStyle({ top: 'auto', bottom: '304px' })
+  })
+
   it('closes on a press on the veil of a sheet, and leaves the sheet open', async () => {
     const onClose = vi.fn()
     render(
@@ -340,6 +430,12 @@ describe('placeBy', () => {
   it('stays 8 pixels inside the window on both sides', () => {
     expect(placeBy(control(60, 100), box, view, 'end').left).toBe(8)
     expect(placeBy(control(998, 100), box, view, 'end').left).toBe(782)
+  })
+
+  it('counts only the part of the window that can be seen', () => {
+    const seen = { top: 50, bottom: 350 }
+    expect(placeBy(control(900, 250), box, { ...view, seen }, 'end')).toEqual({ left: 690, bottom: 354, maxHeight: 188 })
+    expect(placeBy(control(900, 60), box, { ...view, seen }, 'end')).toEqual({ left: 690, top: 102, maxHeight: 240 })
   })
 
   it('makes a list as wide as its value', () => {

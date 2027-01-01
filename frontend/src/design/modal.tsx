@@ -17,6 +17,26 @@ const stack: symbol[] = []
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/**
+ * Returns the name that ties a radio button to its group, or null for any other control.
+ */
+function groupOf(item: Element | null): string | null {
+  return item instanceof HTMLInputElement && item.type === 'radio' && item.name ? item.name : null
+}
+
+/**
+ * Leaves one radio button of each group, as Tab stops at a group once: the one that has the keyboard, or else the
+ * chosen one, or else the first.
+ */
+function oneStopPerGroup(items: HTMLElement[]): HTMLElement[] {
+  return items.filter((item) => {
+    const name = groupOf(item)
+    if (!name) return true
+    const group = items.filter((other) => groupOf(other) === name) as HTMLInputElement[]
+    return item === (group.find((radio) => radio === document.activeElement) ?? group.find((radio) => radio.checked) ?? group[0])
+  })
+}
+
 interface ModalProps {
   /** What the modal is, for screen readers. */
   label: string
@@ -53,7 +73,7 @@ export function Modal({ label, onClose, placement = 'center', children, classNam
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'Tab' || stack[stack.length - 1] !== id || !element) return
       // The items of an open menu take the keyboard but are not stops of Tab, so they do not count as the last control.
-      const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.tabIndex >= 0 && (item.offsetParent !== null || item === document.activeElement))
+      const items = oneStopPerGroup([...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.tabIndex >= 0 && (item.offsetParent !== null || item === document.activeElement)))
       if (items.length === 0) {
         event.preventDefault()
         return

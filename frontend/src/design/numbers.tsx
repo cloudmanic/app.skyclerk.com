@@ -62,8 +62,8 @@ interface Reading {
 const BLANK: Reading = { value: null, problem: null }
 
 /**
- * Reads typed or pasted text as a number, by the rules of `parseAmount`. Currency signs, percent signs and
- * spaces are dropped. Any other letter makes it unreadable: "1.5k" must not quietly become 1.5. Returns null
+ * Reads typed or pasted text as a number, by the rules of `parseAmount`. Currency signs, percent signs, spaces and
+ * the unseen marks that Arabic puts before a minus are dropped. Any other letter makes it unreadable: "1.5k" must not quietly become 1.5. Returns null
  * for a blank text and NaN for one that is not a number.
  */
 function readNumber(text: string, format: MoneyFormat): number | null {
@@ -73,7 +73,7 @@ function readNumber(text: string, format: MoneyFormat): number | null {
     .replace(/\p{L}{0,2}\p{Sc}/gu, '')
     .replaceAll(currencySymbol(format), '')
     .replaceAll(format.currency || DEFAULT_MONEY_FORMAT.currency, '')
-    .replace(/[\s%]/g, '')
+    .replace(/[\s%\p{Cf}]/gu, '')
   const found = /^([-\u2212\u2013+]?)([\d.,'\u2019]+)$/.exec(digits)
   if (!found) return Number.NaN
   const size = parseAmount(found[2], format.locale)

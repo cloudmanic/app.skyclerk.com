@@ -8,6 +8,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { CURRENCIES } from '../features/more/currencies'
 import { MoneyFormatContext, type MoneyFormat } from '../lib/money'
 import { MoneyField, NumberField, PercentField, type MoneyFieldProps, type NumberFieldProps, type PercentFieldProps } from './numbers'
 
@@ -263,6 +264,33 @@ describe('MoneyField', () => {
     render(<Held start={100}>{money({ disabled: true, labelWidth: 'wide' })}</Held>)
     expect(box()).toBeDisabled()
     expect(screen.getByText('Rate')).toHaveClass('md:w-[150px]')
+  })
+})
+
+describe('every currency on offer', () => {
+  /** Leaves a field without typing, and returns what it then shows and what is wrong with it. */
+  function pass(field: HeldProps['children'], start: number, format: MoneyFormat) {
+    const { unmount } = render(
+      <Held start={start} format={format}>
+        {field}
+      </Held>,
+    )
+    const before = (box() as HTMLInputElement).value
+    fireEvent.blur(box())
+    const after = { text: (box() as HTMLInputElement).value, problem: screen.queryByRole('alert')?.textContent ?? null }
+    unmount()
+    return { before, ...after }
+  }
+
+  it.each(CURRENCIES.map(({ code, locale }) => [code, locale]))('reads back what it writes in %s', (currency, locale) => {
+    const format = { currency, locale }
+    for (const [field, value] of [
+      [money({ allowsNegative: true }), -123450],
+      [number({ decimals: 3 }), 1.125],
+    ] as const) {
+      const { before, text, problem } = pass(field, value, format)
+      expect({ text, problem }).toEqual({ text: before, problem: null })
+    }
   })
 })
 

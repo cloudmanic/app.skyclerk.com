@@ -105,11 +105,12 @@ export function splitMoney(text: string): MoneyParts {
 }
 
 /**
- * Returns the character a locale writes before the cents: "." in the United States, "," in most of Europe.
+ * Returns the character a locale writes before the cents: "." in the United States, "," in most of Europe. It is the
+ * mark that goes with the digits 0 to 9. Arabic digits have another one, which `parseAmount` cannot read.
  */
 export function decimalSeparator(locale: string): string {
   try {
-    return new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.'
+    return new Intl.NumberFormat(locale, { numberingSystem: 'latn' }).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.'
   } catch {
     return '.'
   }

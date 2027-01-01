@@ -187,6 +187,12 @@ describe('DataTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Unbilled' })).toHaveStyle({ width: '120px' })
   })
 
+  it('lets a column with a width of its own be narrower than words need', () => {
+    draw({ columns: [{ id: 'dot', title: 'State', hidesTitle: true, width: '40px', cell: () => <i data-testid="dot" /> }, { id: 'name', title: 'Project', cell: (project) => project.name }] })
+    expect(screen.getAllByTestId('dot')[0].closest('td')?.firstElementChild?.className).not.toContain('min-w-[')
+    expect(screen.getByRole('cell', { name: 'Brand guide' }).firstElementChild).toHaveClass('min-w-24')
+  })
+
   it('scrolls inside its own box only while it is too wide', () => {
     let measure = () => {}
     let width = 500

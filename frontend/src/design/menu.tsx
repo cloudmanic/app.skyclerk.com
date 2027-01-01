@@ -19,6 +19,9 @@ const GAP = 4
 /** How long after it opens a popover follows its text box instead of closing when the page moves. */
 const KEYBOARD_RISES_MS = 600
 
+/** How long after a finger is lifted its click can still come. */
+const CLICK_COMES_MS = 500
+
 /** Where a popover goes: fixed to the window, with the room it may take. */
 export interface Place {
   left: number
@@ -32,16 +35,17 @@ export interface Place {
 
 /**
  * Works out where a popover goes: under its control, or above it when there is no room below and more above.
- * `end` lines up the right edges, as a menu does; `fill` takes the width of the control, as a list does.
+ * `end` lines up the right edges, as a menu does; `fill` takes the width of the control, as a list does. `seen` is
+ * the part of the window that the keyboard of a phone leaves free.
  */
 export function placeBy(
   control: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width'>,
   box: { width: number; height: number },
-  view: { width: number; height: number },
+  view: { width: number; height: number; seen?: { top: number; bottom: number } },
   align: 'end' | 'fill',
 ): Place {
-  const below = view.height - EDGE - control.bottom - GAP
-  const above = control.top - GAP - EDGE
+  const below = (view.seen?.bottom ?? view.height) - EDGE - control.bottom - GAP
+  const above = control.top - GAP - EDGE - (view.seen?.top ?? 0)
   const opensUp = box.height > below && above > below
   const across =
     align === 'fill' ? { left: control.left, width: control.width } : { left: Math.max(EDGE, Math.min(control.right, view.width - EDGE) - box.width) }
@@ -131,18 +135,24 @@ export function Popover({ box, anchor, align, onClose, rows, takesTyping, classN
     }
 
     /**
-     * Keeps a press outside from reaching what is under it. The box stays until the press is over: a click
-     * that came after it was gone would land on the page.
+     * Closes on the first sign of a press outside, as a press on a disabled button never becomes a click. A click
+     * without a press before it comes from a screen reader.
      */
     function onPress(event: Event) {
       if (!isOutside(event)) return
-      if (event.type === 'contextmenu') {
-        close()
-        return
-      }
       event.preventDefault()
       event.stopPropagation()
-      if (event.type === 'click') close()
+      if (event.type === 'pointerdown') swallowPress()
+      close()
+    }
+
+    /**
+     * Leaves the keyboard where it is when the control is pressed, so that the press closes the box by its click. Safari
+     * would take the keyboard away from a pressed button, which closes the box early, and the click would open it again.
+     */
+    function onControlPress(event: Event) {
+      const target = event.target as Node
+      if (anchor.current?.contains(target) && !(target instanceof HTMLInputElement)) event.preventDefault()
     }
 
     /** Closes before a sheet decides where Tab goes, so that the sheet sees the keyboard back on the control. */
@@ -157,16 +167,29 @@ export function Popover({ box, anchor, align, onClose, rows, takesTyping, classN
       else close()
     }
 
-    const presses = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu']
-    for (const name of presses) window.addEventListener(name, onPress, true)
+    /** Moves the box when the keyboard of a phone comes up, which changes the part of the window that can be seen. */
+    function onSight() {
+      if (box.current && anchor.current) settle(box.current, anchor.current, align, rows)
+    }
+
+    const sight = window.visualViewport
+    window.addEventListener('pointerdown', onPress, true)
+    window.addEventListener('click', onPress, true)
+    window.addEventListener('mousedown', onControlPress, true)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('scroll', onMove, true)
     window.addEventListener('resize', onMove)
+    sight?.addEventListener('resize', onSight)
+    sight?.addEventListener('scroll', onSight)
     return () => {
-      for (const name of presses) window.removeEventListener(name, onPress, true)
+      window.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('click', onPress, true)
+      window.removeEventListener('mousedown', onControlPress, true)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onMove, true)
       window.removeEventListener('resize', onMove)
+      sight?.removeEventListener('resize', onSight)
+      sight?.removeEventListener('scroll', onSight)
     }
   }, [box, anchor, align, rows, takesTyping])
 
@@ -189,6 +212,43 @@ export function Popover({ box, anchor, align, onClose, rows, takesTyping, classN
 }
 
 /**
+ * Keeps the rest of a press from the page, after its start has closed a popover. It ends with the click, or without one
+ * a moment after the press, so that the next press counts.
+ */
+function swallowPress() {
+  const rest = ['mousedown', 'pointerup', 'mouseup', 'click', 'auxclick']
+  const ends = ['pointerdown', 'pointercancel', 'contextmenu']
+  let wait: number | undefined
+
+  /** Lets everything through again. */
+  function stop() {
+    window.clearTimeout(wait)
+    for (const name of rest) window.removeEventListener(name, swallow, true)
+    for (const name of ends) window.removeEventListener(name, stop, true)
+  }
+
+  /** Stops one event of the press. */
+  function swallow(event: Event) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.type === 'click' || event.type === 'auxclick') stop()
+    else if (event.type === 'pointerup') wait = window.setTimeout(stop, CLICK_COMES_MS)
+  }
+
+  for (const name of rest) window.addEventListener(name, swallow, true)
+  for (const name of ends) window.addEventListener(name, stop, true)
+}
+
+/**
+ * Returns the part of the window that can be seen, when a keyboard covers some of it. A page that is zoomed in shows
+ * only a small part too, and there the whole window counts.
+ */
+function seenPart(): { top: number; bottom: number } | undefined {
+  const sight = window.visualViewport
+  return sight && sight.scale === 1 ? { top: sight.offsetTop, bottom: sight.offsetTop + sight.height } : undefined
+}
+
+/**
  * Says whether the browser can draw an element above the page by itself.
  */
 function canPop(): boolean {
@@ -204,7 +264,7 @@ function settle(element: HTMLElement, control: HTMLElement, align: 'end' | 'fill
   const first = rows === undefined ? undefined : element.querySelectorAll<HTMLElement>('[role="option"]')[rows]
   const edges = element.offsetHeight - element.clientHeight
   const height = first ? first.offsetTop + edges : element.offsetHeight
-  const view = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight }
+  const view = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight, seen: seenPart() }
   const place = placeBy(control.getBoundingClientRect(), { width: element.offsetWidth, height }, view, align)
   element.style.left = `${place.left}px`
   element.style.top = place.top === undefined ? 'auto' : `${place.top}px`
@@ -333,10 +393,9 @@ export function Menu({ label, items, size = 'small', trigger }: MenuProps) {
           aria-label={label}
           onKeyDown={onMenuKey}
           // The keyboard can leave by other ways than Tab, as when a screen moves it. Only one menu is ever open because of
-          // this. A press on the button takes the keyboard too, and the button then closes the menu itself.
+          // this.
           onBlur={(event) => {
-            const next = event.relatedTarget
-            if (next && !event.currentTarget.contains(next) && next !== button.current) setOpensAt(null)
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpensAt(null)
           }}
           className="max-w-[calc(100vw-16px)] min-w-[210px]"
         >

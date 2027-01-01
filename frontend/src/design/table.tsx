@@ -74,9 +74,10 @@ function cellClass<Row>(column: Column<Row>, isFirst: boolean): string {
  * Lets a column of text get narrower than its longest line, so that a long name is cut short or wrapped and the
  * figures beside it keep their room. Figures must never be cut, so a right-hand column is left as it is.
  */
-function TextCell({ isFirst, children }: { isFirst: boolean; children: ReactNode }) {
+function TextCell({ isFirst, hasWidth, children }: { isFirst: boolean; hasWidth: boolean; children: ReactNode }) {
   return (
-    <div className={cx('grid grid-cols-[minmax(0,1fr)]', isFirst ? 'min-w-[120px]' : 'min-w-24')}>
+    // A column with a width of its own, as for a dot or a checkbox, can be narrower than words need.
+    <div className={cx('grid grid-cols-[minmax(0,1fr)]', !hasWidth && (isFirst ? 'min-w-[120px]' : 'min-w-24'))}>
       <div className="min-w-0">{children}</div>
     </div>
   )
@@ -196,7 +197,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, 
                       isPressable && !isFirst && ABOVE_ROW,
                     )}
                   >
-                    {isRight ? content : <TextCell isFirst={isFirst}>{content}</TextCell>}
+                    {isRight ? content : <TextCell isFirst={isFirst} hasWidth={column.width !== undefined}>{content}</TextCell>}
                   </td>
                 )
               })}

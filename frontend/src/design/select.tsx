@@ -180,10 +180,12 @@ export function SelectField<Value extends string | number>({
         {searchable ? (
           <div
             className="flex items-center gap-2.5"
-            onClick={() => {
+            onClick={(event) => {
               if (disabled) return
               input.current?.focus({ preventScroll: true })
               if (!isOpen) open()
+              // A press on the text moves the cursor. A press beside it, as on the arrow, closes the list again.
+              else if (event.target !== input.current) close()
             }}
           >
             <input

@@ -142,6 +142,10 @@ describe('decimalSeparator', () => {
     expect(decimalSeparator('de-DE')).toBe(',')
     expect(decimalSeparator('not a locale')).toBe('.')
   })
+
+  it('gives a mark that an amount can be read back with, in a locale with digits of its own', () => {
+    for (const locale of ['ar-EG', 'fa-IR', 'ps-AF']) expect(parseAmount(`12${decimalSeparator(locale)}50`, locale)).toBe(12.5)
+  })
 })
 
 describe('parseAmount', () => {

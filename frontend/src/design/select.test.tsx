@@ -182,6 +182,15 @@ describe('SelectField', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('does not let a press on an open value move the keyboard, as Safari would take it away and open the list again', async () => {
+    render(<Held label="Terms" start={30} options={TERMS} />)
+    expect(fireEvent.mouseDown(box())).toBe(true)
+    await userEvent.click(box())
+    expect(fireEvent.mouseDown(box())).toBe(false)
+    fireEvent.click(box())
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
   it('closes when the page scrolls', async () => {
     render(<Held label="Terms" start={30} options={TERMS} />)
     await userEvent.click(box())
@@ -268,6 +277,24 @@ describe('SelectField with search', () => {
     expect(box()).toHaveFocus()
     await userEvent.keyboard('sao')
     expect(box()).toHaveValue('sao')
+  })
+
+  it('closes by its arrow, also while a person types, and not by a press on the text', async () => {
+    render(<Held label="City" start="at" options={PLACES} searchable />)
+    await userEvent.click(box())
+    await userEvent.keyboard('sao')
+    expect(fireEvent.mouseDown(box())).toBe(true)
+    await userEvent.click(box())
+    expect(box()).toHaveValue('sao')
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+
+    const arrow = document.querySelector('.lucide-chevron-down') as Element
+    await userEvent.click(arrow)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box()).toHaveValue('Austria')
+    expect(box()).toHaveFocus()
+    await userEvent.click(arrow)
+    expect(screen.getAllByRole('option')).toHaveLength(3)
   })
 
   it('goes blank again when it is left and nothing was ever chosen', async () => {
