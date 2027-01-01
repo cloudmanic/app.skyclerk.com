@@ -42,7 +42,7 @@ func (t *Controller) SetJobRunner(runner JobRunner) {
 // still while the machine sleeps.
 //
 func (t *Controller) CronTick(c *gin.Context) {
-	if !isCronSecret(c.GetHeader("X-Cron-Secret")) {
+	if !isSecret("CRON_SECRET", c.GetHeader("X-Cron-Secret")) {
 		response.Fail(c, apperr.Unauthorized("Not allowed."))
 		return
 	}
@@ -61,20 +61,23 @@ func (t *Controller) CronTick(c *gin.Context) {
 }
 
 //
-// isCronSecret says whether the value is the secret of the server. Without a secret on the server nothing is.
-// The sums have the same length for every value, so the time this takes tells nothing about the secret.
+// isSecret says whether the value is the secret that the server has in this setting. Without a secret on the server
+// nothing is.
 //
-func isCronSecret(value string) bool {
-	secret := os.Getenv("CRON_SECRET")
+func isSecret(setting string, value string) bool {
+	secret := os.Getenv(setting)
 
-	if len(secret) == 0 {
-		return false
-	}
+	return len(secret) > 0 && sameText(secret, value)
+}
 
-	want := sha256.Sum256([]byte(secret))
-	got := sha256.Sum256([]byte(value))
+//
+// sameText compares two texts in a time that tells nothing about them. The sums have the same length for every value.
+//
+func sameText(one string, other string) bool {
+	oneSum := sha256.Sum256([]byte(one))
+	otherSum := sha256.Sum256([]byte(other))
 
-	return subtle.ConstantTimeCompare(want[:], got[:]) == 1
+	return subtle.ConstantTimeCompare(oneSum[:], otherSum[:]) == 1
 }
 
 /* End File */

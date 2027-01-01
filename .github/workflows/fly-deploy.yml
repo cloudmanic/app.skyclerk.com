@@ -58,9 +58,10 @@ jobs:
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          POSTMARK_WEBHOOK_SECRET: ${{ secrets.POSTMARK_WEBHOOK_SECRET }}
         run: |
-          test -n "$TURNSTILE_SITE_KEY" && test -n "$TURNSTILE_SECRET_KEY" && test -n "$ANTHROPIC_API_KEY" && test -n "$CRON_SECRET"
-          printf 'TURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\nANTHROPIC_API_KEY=%s\nCRON_SECRET=%s\n' "$TURNSTILE_SITE_KEY" "$TURNSTILE_SECRET_KEY" "$ANTHROPIC_API_KEY" "$CRON_SECRET" | flyctl secrets import --stage -a app-skyclerk-com
+          test -n "$TURNSTILE_SITE_KEY" && test -n "$TURNSTILE_SECRET_KEY" && test -n "$ANTHROPIC_API_KEY" && test -n "$CRON_SECRET" && test -n "$POSTMARK_WEBHOOK_SECRET"
+          printf 'TURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\nANTHROPIC_API_KEY=%s\nCRON_SECRET=%s\nPOSTMARK_WEBHOOK_SECRET=%s\n' "$TURNSTILE_SITE_KEY" "$TURNSTILE_SECRET_KEY" "$ANTHROPIC_API_KEY" "$CRON_SECRET" "$POSTMARK_WEBHOOK_SECRET" | flyctl secrets import --stage -a app-skyclerk-com
       - run: flyctl deploy --remote-only
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

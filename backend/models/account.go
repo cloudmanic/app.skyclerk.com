@@ -147,6 +147,7 @@ func (t *DB) ClearAccount(accountId uint) {
 	t.New().Exec("DELETE FROM tasks WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM SnapClerk WHERE SnapClerkAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM connected_accounts WHERE account_id = ?", accountId)
+	t.New().Exec("DELETE FROM email_messages WHERE account_id = ?", accountId)
 
 	// TODO(spicer): delete files at AWS too.
 }
