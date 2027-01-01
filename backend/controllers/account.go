@@ -358,7 +358,10 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 
 	if err != nil {
 		services.Critical(fmt.Errorf("Error with Stripe new card. AccountId: %d - %s", accountID, err.Error()))
-		t.undoNewCustomer(accountID, custID, isNew)
+		if isNew {
+			dropNewCustomer(accountID, custID)
+		}
+
 		c.JSON(http.StatusBadRequest, gin.H{"error": stripeMessage(err)})
 		return
 	}
@@ -404,7 +407,10 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 
 		if err != nil {
 			services.Critical(errors.New(fmt.Sprintf("Error with Stripe new subscription. AccountId: %d - %s", accountID, err.Error())))
-			t.undoNewCustomer(accountID, custID, isNew)
+			if isNew {
+				dropNewCustomer(accountID, custID)
+			}
+
 			c.JSON(http.StatusBadRequest, gin.H{"error": stripeMessage(err)})
 			return
 		}
@@ -428,15 +434,10 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 }
 
 //
-// undoNewCustomer deletes the customer that a failed request made. We keep no note of that customer, so a
-// subscription that Stripe did start would be charged without anyone here knowing. A customer from before
-// this request is left alone.
+// dropNewCustomer deletes a customer that a failed request made. We keep no note of that customer, so a
+// subscription that Stripe did start would be charged without anyone here knowing.
 //
-func (t *Controller) undoNewCustomer(accountID uint, custID string, isNew bool) {
-	if !isNew {
-		return
-	}
-
+func dropNewCustomer(accountID uint, custID string) {
 	if err := stripe.DeleteCustomer(custID); err != nil {
 		services.Critical(fmt.Errorf("Error with Stripe delete customer. AccountId: %d, Customer: %s - %s", accountID, custID, err.Error()))
 	}
