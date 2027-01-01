@@ -7,8 +7,12 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/cx'
+import { useLayer } from './layers'
 
-/** The open modals, oldest first. Only the last one answers the Escape key and holds the keyboard. */
+/**
+ * The open modals, oldest first. The last one holds the keyboard, even while a menu is open above it, and the
+ * page behind cannot scroll until all are closed.
+ */
 const stack: symbol[] = []
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -30,11 +34,7 @@ interface ModalProps {
  */
 export function Modal({ label, onClose, placement = 'center', children, className }: ModalProps) {
   const box = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-  // The Escape handler is set up once, so it reads the newest `onClose` from here.
-  useEffect(() => {
-    close.current = onClose
-  })
+  useLayer(true, () => onClose?.())
 
   useEffect(() => {
     const id = Symbol('modal')
@@ -49,16 +49,11 @@ export function Modal({ label, onClose, placement = 'center', children, classNam
     if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: true })
     document.documentElement.style.overflow = 'hidden'
 
-    /** Handles Escape and keeps Tab inside the top modal. */
+    /** Keeps Tab inside the top modal. */
     function onKey(event: KeyboardEvent) {
-      if (stack[stack.length - 1] !== id || !element) return
-      if (event.key === 'Escape' && close.current) {
-        event.stopPropagation()
-        close.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.offsetParent !== null || item === document.activeElement)
+      if (event.key !== 'Tab' || stack[stack.length - 1] !== id || !element) return
+      // The items of an open menu take the keyboard but are not stops of Tab, so they do not count as the last control.
+      const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.tabIndex >= 0 && (item.offsetParent !== null || item === document.activeElement))
       if (items.length === 0) {
         event.preventDefault()
         return

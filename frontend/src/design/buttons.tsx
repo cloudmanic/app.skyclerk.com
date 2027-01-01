@@ -4,7 +4,7 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, RefAttributes } from 'react'
 import { Link, type LinkProps } from 'react-router'
 import { cx } from '../lib/cx'
 import { Looped, Marked, PenArrow } from './pen'
@@ -70,7 +70,7 @@ function PillBody({ variant = 'plain', icon, busy, children }: PillLook & { chil
   )
 }
 
-type PillProps = PillLook & ButtonHTMLAttributes<HTMLButtonElement>
+type PillProps = PillLook & ButtonHTMLAttributes<HTMLButtonElement> & RefAttributes<HTMLButtonElement>
 
 /**
  * The look's button: a pill. The main one is filled and speaks in the headline face; the others are outlines.
@@ -101,7 +101,7 @@ export function PillLink({ variant, size, fills, icon, className, children, ...r
   )
 }
 
-interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>, RefAttributes<HTMLButtonElement> {
   /** What a screen reader says, since the button has no words. */
   label: string
   icon: ReactNode
@@ -136,7 +136,7 @@ function LinkArrow() {
   return <PenArrow width={28} height={16} from={[0.07, 0.56]} bend={[0.43, 0.31]} to={[0.86, 0.5]} weight={0.85} />
 }
 
-interface TextButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface TextButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, RefAttributes<HTMLButtonElement> {
   /** Draws the pen arrow after the words. */
   arrow?: boolean
 }
