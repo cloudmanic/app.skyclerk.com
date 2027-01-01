@@ -141,6 +141,16 @@ func NewDB() (*DB, error) {
 	// Run migrations
 	doMigrations(db)
 
+	// Somebody without a row is missing from the list of members, so the server must not start without them.
+	if err := backfillAccountMembers(db); err != nil {
+		return nil, err
+	}
+
+	// A business without a task cannot track time.
+	if err := backfillTasks(db); err != nil {
+		return nil, err
+	}
+
 	// Return db connection.
 	return &DB{db}, nil
 }
@@ -186,12 +196,16 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&Ledger{})
 	db.AutoMigrate(&Contact{})
 	db.AutoMigrate(&Category{})
+	db.AutoMigrate(&Task{})
+	db.Exec(taskNameIndex)
 	db.AutoMigrate(&SnapClerk{})
 	db.AutoMigrate(&Invite{})
+	db.AutoMigrate(&AccountMember{})
 	db.AutoMigrate(&Billing{})
 	db.AutoMigrate(&ForgotPassword{})
 	db.AutoMigrate(&ConnectedAccounts{})
 	db.AutoMigrate(&Cache{})
+	db.AutoMigrate(&JobRun{})
 }
 
 /* End File */

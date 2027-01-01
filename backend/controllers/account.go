@@ -79,6 +79,7 @@ func (t *Controller) UpdateAccount(c *gin.Context) {
 	ownerId := gjson.Get(string(body), "owner_id").Int()
 
 	// Update object
+	isNewOwner := account.OwnerId != uint(ownerId)
 	account.OwnerId = uint(ownerId)
 	account.Name = strings.Trim(name, " ")
 	account.Locale = strings.Trim(locale, " ")
@@ -93,8 +94,24 @@ func (t *Controller) UpdateAccount(c *gin.Context) {
 		return
 	}
 
-	// Update Account
-	t.db.New().Save(&account)
+	// Only these columns are written. Saving the whole row could bring back the owner of a moment ago, when
+	// another request has just handed the account over.
+	err = t.db.Transaction(func(tx models.Datastore) error {
+		if isNewOwner {
+			if err := tx.TransferOwnership(accountId, account.OwnerId); err != nil {
+				return err
+			}
+		}
+
+		changes := map[string]interface{}{"name": account.Name, "locale": account.Locale, "currency": account.Currency}
+
+		return tx.New().Model(&models.Account{}).Where("id = ?", accountId).Updates(changes).Error
+	})
+
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 
 	// Get account - Refresh the data.
 	accountNew, err := t.db.GetAccountById(accountId)
@@ -167,6 +184,11 @@ func (t *Controller) ClearAccount(c *gin.Context) {
 	// Put default categories back in.
 	t.db.LoadDefaultCategories(account.Id)
 
+	// The next start adds the tasks when this fails, so it does not stop the request.
+	if err := t.db.LoadDefaultTasks(account.Id); err != nil {
+		services.Critical(err)
+	}
+
 	// Return happy.
 	c.JSON(http.StatusNoContent, nil)
 }
@@ -228,6 +250,22 @@ func (t *Controller) DeleteAccount(c *gin.Context) {
 }
 
 //
+// createAccount stores a new account and lets its owner in. Both succeed or both fail, because nobody could
+// open an account without an owner.
+//
+func (t *Controller) createAccount(acct *models.Account) error {
+	return t.db.Transaction(func(tx models.Datastore) error {
+		if err := tx.New().Save(acct).Error; err != nil {
+			return err
+		}
+
+		_, err := tx.AddUserToAccount(acct.Id, acct.OwnerId, models.RoleOwner)
+
+		return err
+	})
+}
+
+//
 // NewAccount will create a new account from an account that is already set.
 // Sometimes users want to have more accounts under the same billing profile.
 //
@@ -250,14 +288,11 @@ func (t *Controller) NewAccount(c *gin.Context) {
 		Name:         strings.Trim(name, " "),
 		LastActivity: time.Now(),
 	}
-	t.db.New().Save(&acct)
 
-	// Add the account look up.
-	au := models.AcctToUsers{
-		AccountId: acct.Id,
-		UserId:    uint(userID),
+	if err := t.createAccount(&acct); err != nil {
+		response.Fail(c, err)
+		return
 	}
-	t.db.New().Save(&au)
 
 	// Get Billing profile by account id.
 	billing, err := t.db.GetBillingByAccountId(accountID)
@@ -274,6 +309,11 @@ func (t *Controller) NewAccount(c *gin.Context) {
 
 	// Put default categories in.
 	t.db.LoadDefaultCategories(acct.Id)
+
+	// The next start adds the tasks when this fails, so it does not stop the request.
+	if err := t.db.LoadDefaultTasks(acct.Id); err != nil {
+		services.Critical(err)
+	}
 
 	// Get the new account.
 	a, err := t.db.GetAccountById(acct.Id)

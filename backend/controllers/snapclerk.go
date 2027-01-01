@@ -231,8 +231,8 @@ func (t *Controller) NoifyReceiptWasReceived(snapClerk models.SnapClerk) {
 		services.Info(err)
 	}
 
-	// Get all users on this account.
-	users := t.db.GetUsersByAccount(snapClerk.AccountId)
+	// Get all users on this account who may see a receipt.
+	users := t.db.GetUsersWhoSeeBooks(snapClerk.AccountId)
 
 	// Send notices to users that that receipt was received.
 	for _, row := range users {

@@ -10,6 +10,8 @@ package controllers
 
 import (
 	"github.com/gin-gonic/gin"
+
+	"app.skyclerk.com/backend/models"
 )
 
 // DoRoutes - Do Routes
@@ -20,6 +22,9 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 	apiV1 := r.Group("/api/v3")
 
 	apiV1.Use(t.AuthMiddleware())
+
+	// Routes on apiV1 are open to every role. Routes on admin are for an owner or an admin.
+	admin := apiV1.Group("", t.RoleMiddleware(models.RoleAdmin))
 	{
 		// Ping
 		apiV1.GET("/:account/ping", t.PingFromClient)
@@ -28,13 +33,13 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.GET("/:account/account", t.GetAccount)
 		apiV1.PUT("/:account/account", t.UpdateAccount)
 		apiV1.PUT("/:account/account/star", t.StarAccount)
-		apiV1.POST("/:account/account/new", t.NewAccount)
+		admin.POST("/:account/account/new", t.NewAccount)
 		apiV1.POST("/:account/account/clear", t.ClearAccount)
 		apiV1.POST("/:account/account/delete", t.DeleteAccount)
 		apiV1.PUT("/:account/account/subscription", t.ChangeSubscription)
 		apiV1.POST("/:account/account/stripe-token", t.NewStripeToken)
-		apiV1.GET("/:account/account/billing", t.GetBilling)
-		apiV1.GET("/:account/account/billing-history", t.GetBillingHistory)
+		admin.GET("/:account/account/billing", t.GetBilling)
+		admin.GET("/:account/account/billing-history", t.GetBillingHistory)
 		apiV1.POST("/:account/account/apple-in-app", t.UpdateAccountAppleInApp)
 
 		// Me
@@ -42,65 +47,78 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.POST("/:account/me/change-password", t.ChangePassword)
 
 		// Users
-		apiV1.GET("/:account/users", t.GetUsers)
-		apiV1.GET("/:account/users/invite", t.GetInvitedUsers)
-		apiV1.POST("/:account/users/invite", t.InviteUser)
-		apiV1.DELETE("/:account/users/:id", t.DeleteUser)
-		apiV1.DELETE("/:account/user-invite/:id", t.DeleteInvite)
+		admin.GET("/:account/users", t.GetUsers)
+		admin.GET("/:account/users/invite", t.GetInvitedUsers)
+		admin.POST("/:account/users/invite", t.InviteUser)
+		admin.DELETE("/:account/users/:id", t.DeleteUser)
+		admin.DELETE("/:account/user-invite/:id", t.DeleteInvite)
+
+		// Members
+		apiV1.GET("/:account/members", t.GetMembers)
+		apiV1.PUT("/:account/members/:id", t.UpdateMember)
 
 		// Ledger
-		apiV1.GET("/:account/ledger", t.GetLedgers)
-		apiV1.GET("/:account/ledger/:id", t.GetLedger)
-		apiV1.GET("/:account/ledger-summary", t.GetLedgerSummary)
-		apiV1.GET("/:account/ledger-pl-summary", t.GetLedgerPlSummary)
-		apiV1.POST("/:account/ledger", t.CreateLedger)
-		apiV1.PUT("/:account/ledger/:id", t.UpdateLedger)
-		apiV1.DELETE("/:account/ledger/:id", t.DeleteLedger)
+		admin.GET("/:account/ledger", t.GetLedgers)
+		admin.GET("/:account/ledger/:id", t.GetLedger)
+		admin.GET("/:account/ledger-summary", t.GetLedgerSummary)
+		admin.GET("/:account/ledger-pl-summary", t.GetLedgerPlSummary)
+		admin.POST("/:account/ledger", t.CreateLedger)
+		admin.PUT("/:account/ledger/:id", t.UpdateLedger)
+		admin.DELETE("/:account/ledger/:id", t.DeleteLedger)
 
 		// Labels
-		apiV1.GET("/:account/labels", t.GetLabels)
-		apiV1.GET("/:account/labels/:id", t.GetLabel)
-		apiV1.POST("/:account/labels", t.CreateLabel)
-		apiV1.PUT("/:account/labels/:id", t.UpdateLabel)
-		apiV1.DELETE("/:account/labels/:id", t.DeleteLabel)
+		admin.GET("/:account/labels", t.GetLabels)
+		admin.GET("/:account/labels/:id", t.GetLabel)
+		admin.POST("/:account/labels", t.CreateLabel)
+		admin.PUT("/:account/labels/:id", t.UpdateLabel)
+		admin.DELETE("/:account/labels/:id", t.DeleteLabel)
 
 		// Categories
-		apiV1.GET("/:account/categories", t.GetCategories)
-		apiV1.GET("/:account/categories/:id", t.GetCategory)
-		apiV1.POST("/:account/categories", t.CreateCategory)
-		apiV1.PUT("/:account/categories/:id", t.UpdateCategory)
-		apiV1.DELETE("/:account/categories/:id", t.DeleteCategory)
+		admin.GET("/:account/categories", t.GetCategories)
+		admin.GET("/:account/categories/:id", t.GetCategory)
+		admin.POST("/:account/categories", t.CreateCategory)
+		admin.PUT("/:account/categories/:id", t.UpdateCategory)
+		admin.DELETE("/:account/categories/:id", t.DeleteCategory)
 
 		// Contacts
-		apiV1.GET("/:account/contacts", t.GetContacts)
-		apiV1.GET("/:account/contacts/:id", t.GetContact)
-		apiV1.POST("/:account/contacts", t.CreateContact)
-		apiV1.PUT("/:account/contacts/:id", t.UpdateContact)
-		apiV1.DELETE("/:account/contacts/:id", t.DeleteContact)
+		admin.GET("/:account/contacts", t.GetContacts)
+		admin.GET("/:account/contacts/:id", t.GetContact)
+		admin.POST("/:account/contacts", t.CreateContact)
+		admin.PUT("/:account/contacts/:id", t.UpdateContact)
+		admin.DELETE("/:account/contacts/:id", t.DeleteContact)
+
+		// Tasks
+		admin.GET("/:account/tasks", t.GetTasks)
+		admin.GET("/:account/tasks/:id", t.GetTask)
+		admin.POST("/:account/tasks", t.CreateTask)
+		admin.PUT("/:account/tasks/:id", t.UpdateTask)
+		admin.DELETE("/:account/tasks/:id", t.DeleteTask)
+		admin.POST("/:account/tasks/:id/archive", t.ArchiveTask)
+		admin.POST("/:account/tasks/:id/restore", t.RestoreTask)
 
 		// Files
-		apiV1.POST("/:account/files", t.CreateFile)
+		admin.POST("/:account/files", t.CreateFile)
 
 		// Snapclerk
-		apiV1.GET("/:account/snapclerk", t.GetSnapClerk)
-		apiV1.GET("/:account/snapclerk/usage", t.GetSnapClerkUsage)
-		apiV1.POST("/:account/snapclerk", t.CreateSnapClerk)
-		apiV1.POST("/:account/snapclerk/add-by-file-id", t.CreateSnapClerkByFileId)
+		admin.GET("/:account/snapclerk", t.GetSnapClerk)
+		admin.GET("/:account/snapclerk/usage", t.GetSnapClerkUsage)
+		admin.POST("/:account/snapclerk", t.CreateSnapClerk)
+		admin.POST("/:account/snapclerk/add-by-file-id", t.CreateSnapClerkByFileId)
 
 		// Activities
-		apiV1.GET("/:account/activities", t.GetActivities)
+		admin.GET("/:account/activities", t.GetActivities)
 
 		// Reports
-		apiV1.GET("/:account/reports/pnl", t.ReportsPnl)
-		apiV1.GET("/:account/reports/pnl-label", t.ReportsPnlLabel)
-		apiV1.GET("/:account/reports/pnl-category", t.ReportsPnlCategory)
-		apiV1.GET("/:account/reports/income-by-contact", t.ReportsIncomeByContact)
-		apiV1.GET("/:account/reports/expenses-by-contact", t.ReportsExpensesByContact)
-		apiV1.GET("/:account/reports/pnl-current-year", t.ReportsCurrentPnl)
-		apiV1.GET("/:account/reports/income-statement", t.ReportsIncomeStatement)
+		admin.GET("/:account/reports/pnl", t.ReportsPnl)
+		admin.GET("/:account/reports/pnl-label", t.ReportsPnlLabel)
+		admin.GET("/:account/reports/pnl-category", t.ReportsPnlCategory)
+		admin.GET("/:account/reports/income-by-contact", t.ReportsIncomeByContact)
+		admin.GET("/:account/reports/expenses-by-contact", t.ReportsExpensesByContact)
+		admin.GET("/:account/reports/pnl-current-year", t.ReportsCurrentPnl)
+		admin.GET("/:account/reports/income-statement", t.ReportsIncomeStatement)
 
 		// Stripe
-		apiV1.GET("/:account/stripe/authorize", t.StripeAuthorizeURL)
+		admin.GET("/:account/stripe/authorize", t.StripeAuthorizeURL)
 	}
 
 	// ------------ Non-API Routes ------ //
@@ -120,6 +138,9 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 	// Webhooks
 	r.POST("/webhooks/fovea", t.DoFoveaWebhook)
 	r.POST("/webhooks/postmark", t.DoPostmarkWebhook)
+
+	// Scheduled jobs
+	r.POST("/cron/tick", t.CronTick)
 
 	// Support
 	r.POST("/support/contact-us", t.ContactUs)
