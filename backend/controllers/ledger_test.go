@@ -1570,4 +1570,95 @@ func TestLedgerClients02(t *testing.T) {
 	st.Expect(t, s.contactNames("order=display_name"), "Acme Studio, Hilltop Air, Jane Baker")
 }
 
+//
+// TestLedgerOwnRows01 - an entry uses only the rows of its own business. An id from elsewhere in the body changes
+// nothing there, and the names decide.
+//
+func TestLedgerOwnRows01(t *testing.T) {
+	s := newRoleTest(t)
+
+	// The rows of another business.
+	contact := s.contact(models.Contact{AccountId: 34, Name: "Hilltop Air", Phone: "555-0188"})
+	category := models.Category{AccountId: 34, Name: "Flights", Type: "1"}
+	label := models.Label{AccountId: 34, Name: "trip"}
+	file := models.File{AccountId: 34, Name: "receipt.jpg", Path: "accounts/34/receipt.jpg"}
+
+	for _, row := range []interface{}{&category, &label, &file} {
+		st.Assert(t, s.db.New().Create(row).Error, nil)
+	}
+
+	entry := models.Ledger{AccountId: 34, ContactId: contact.Id, CategoryId: category.Id, Amount: 99, Date: time.Now(), Note: "theirs"}
+	st.Assert(t, s.db.New().Create(&entry).Error, nil)
+	st.Assert(t, s.db.AddFileToLedgerEntry(34, entry.Id, file.Id), nil)
+
+	body := fmt.Sprintf(`{"id": %d, "date": "2027-01-04T00:00:00Z", "amount": -12, "contact": {"id": %d, "name": "Acme Studio"},
+		"category": {"id": %d, "name": "Travel", "type": "1"}, "labels": [{"id": %d, "name": "mine"}], "files": [{"id": %d}]}`,
+		entry.Id, contact.Id, category.Id, label.Id, file.Id)
+
+	w := s.call(s.owner, "POST", "/33/ledger", body)
+	st.Assert(t, w.Code, 201)
+	made := gjson.Get(w.Body.String(), "id").Uint()
+
+	for _, w := range []*httptest.ResponseRecorder{w, s.call(s.owner, "PUT", fmt.Sprintf("/33/ledger/%d", made), body)} {
+		reply := gjson.Parse(w.Body.String())
+		st.Expect(t, reply.Get("id").Uint(), made)
+		st.Expect(t, reply.Get("account_id").Int(), int64(33))
+		st.Expect(t, reply.Get("contact.name").String(), "Acme Studio")
+		st.Expect(t, reply.Get("contact.phone").String(), "")
+		st.Expect(t, reply.Get("category.name").String(), "Travel")
+		st.Expect(t, reply.Get("labels.#").Int(), int64(1))
+		st.Expect(t, reply.Get("labels.0.name").String(), "mine")
+		st.Expect(t, reply.Get("files").Raw, "[]")
+
+		for _, row := range []string{"contact", "category", "labels.0"} {
+			st.Expect(t, reply.Get(row+".account_id").Int(), int64(33))
+		}
+	}
+
+	// The other business still has everything as it was.
+	theirs, err := s.db.GetLedgerByAccountAndId(34, entry.Id)
+	st.Assert(t, err, nil)
+	st.Expect(t, theirs.Note, "theirs")
+	st.Expect(t, theirs.Amount, 99.0)
+	st.Expect(t, theirs.Contact.Name, "Hilltop Air")
+	st.Expect(t, theirs.Category.Name, "Flights")
+	st.Expect(t, len(theirs.Files), 1)
+
+	kept, err := s.db.GetLabelByAccountAndId(34, label.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, kept.Name, "trip")
+}
+
+//
+// TestLedgerOwnRows02 - the ids of the own business work as the apps use them.
+//
+func TestLedgerOwnRows02(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", Phone: "555-0188"})
+	category := models.Category{AccountId: 33, Name: "Travel", Type: "1"}
+	label := models.Label{AccountId: 33, Name: "trip"}
+	file := models.File{AccountId: 33, Name: "receipt.jpg", Path: "accounts/33/receipt.jpg"}
+
+	for _, row := range []interface{}{&category, &label, &file} {
+		st.Assert(t, s.db.New().Create(row).Error, nil)
+	}
+
+	body := fmt.Sprintf(`{"date": "2027-01-04T00:00:00Z", "amount": -12, "contact": {"id": %d, "name": "Acme Studio"},
+		"category": {"id": %d, "name": "Travel", "type": "1"}, "labels": [{"id": %d, "name": "trip"}], "files": [{"id": %d}]}`,
+		acme.Id, category.Id, label.Id, file.Id)
+
+	w := s.call(s.owner, "POST", "/33/ledger", body)
+	st.Assert(t, w.Code, 201)
+
+	for _, w := range []*httptest.ResponseRecorder{w, s.call(s.owner, "PUT", "/33/ledger/"+gjson.Get(w.Body.String(), "id").String(), body)} {
+		reply := gjson.Parse(w.Body.String())
+		st.Expect(t, reply.Get("contact.id").Uint(), uint64(acme.Id))
+		st.Expect(t, reply.Get("contact.phone").String(), "555-0188")
+		st.Expect(t, reply.Get("category.id").Uint(), uint64(category.Id))
+		st.Expect(t, reply.Get("labels.0.id").Uint(), uint64(label.Id))
+		st.Expect(t, reply.Get("files.0.id").Uint(), uint64(file.Id))
+		st.Expect(t, reply.Get("files.0.name").String(), "receipt.jpg")
+	}
+}
+
 /* End File */

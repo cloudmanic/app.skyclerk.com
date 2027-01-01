@@ -273,7 +273,11 @@ func prepLedgerVars(db *DB, ledger *Ledger) {
 		}
 	}
 
-	// Setup the category. Add the Id if we do not pass one in.
+	// Setup the category. An id that is not of this business counts as no id here too.
+	if _, err := db.GetCategoryByAccountAndId(ledger.AccountId, ledger.Category.Id); err != nil {
+		ledger.Category.Id = 0
+	}
+
 	if ledger.Category.Id == 0 {
 		db.Where("CategoriesAccountId = ? AND CategoriesName = ? AND CategoriesType = ?", ledger.AccountId, ledger.Category.Name, ledger.Category.Type).FirstOrCreate(&ledger.Category)
 	}
@@ -281,16 +285,28 @@ func prepLedgerVars(db *DB, ledger *Ledger) {
 	// Setup the labels
 	for key, row := range ledger.Labels {
 		ledger.Labels[key].AccountId = ledger.AccountId
+
+		if _, err := db.GetLabelByAccountAndId(ledger.AccountId, row.Id); err != nil {
+			ledger.Labels[key].Id = 0
+		}
+
 		db.Where("LabelsAccountId = ? AND LabelsName = ?", ledger.AccountId, strings.Trim(row.Name, " ")).FirstOrCreate(&ledger.Labels[key])
 	}
 
 	// Unassign all files and start over. TODO(spicer): Some how when we delete a file remove it at AWS.
 	db.New().Where("FilesToLedgerLedgerId = ?", ledger.Id).Delete(FilesToLedger{})
 
-	// Setup files (do this just to make sure all the correct data come in)
-	for key, row := range ledger.Files {
-		db.Find(&ledger.Files[key], row.Id)
+	// Setup files (do this just to make sure all the correct data come in). A file that is not of this business is
+	// left out.
+	files := []File{}
+
+	for _, row := range ledger.Files {
+		if file, err := db.GetFileByAccountAndId(ledger.AccountId, row.Id); err == nil {
+			files = append(files, file)
+		}
 	}
+
+	ledger.Files = files
 }
 
 /* End File */

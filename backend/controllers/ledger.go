@@ -124,7 +124,8 @@ func (t *Controller) CreateLedger(c *gin.Context) {
 		return
 	}
 
-	// Make sure the AccountId is correct.
+	// Make sure the AccountId is correct. A new entry gets its id from the database.
+	o.Id = 0
 	o.AccountId = uint(c.MustGet("accountId").(int))
 
 	// Add in auto fields
@@ -213,7 +214,8 @@ func (t *Controller) UpdateLedger(c *gin.Context) {
 		return
 	}
 
-	// Make sure the AccountId is correct.
+	// Make sure the AccountId is correct. The entry is the one in the address, which was checked above.
+	o.Id = org.Id
 	o.AccountId = uint(c.MustGet("accountId").(int))
 
 	// Change some CreatedAt dates. This is hacky. Maybe find a better way some day.
