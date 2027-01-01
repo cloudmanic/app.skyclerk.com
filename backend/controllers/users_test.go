@@ -20,6 +20,7 @@ import (
 	"app.skyclerk.com/backend/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+	"github.com/tidwall/gjson"
 )
 
 //
@@ -281,6 +282,96 @@ func TestInviteUser03(t *testing.T) {
 	st.Expect(t, w.Code, 204)
 	st.Expect(t, u.AccountId, uint(33))
 	st.Expect(t, u.UserId, u2.Id)
+}
+
+//
+// TestInviteUser04 - the role of an invitation waits with it. Without one it is admin, and a role that nobody
+// can give is refused.
+//
+func TestInviteUser04(t *testing.T) {
+	s := newRoleTest(t)
+
+	// invite sends an invitation to a new person, with the end of the body given by the test.
+	invite := func(email string, role string) *httptest.ResponseRecorder {
+		return s.call(s.admin, "POST", "/33/users/invite", `{"first_name":"New","last_name":"Person","email":"`+email+`"`+role+`}`)
+	}
+
+	st.Expect(t, invite("one@example.com", `,"role":"member"`).Code, 204)
+	st.Expect(t, invite("two@example.com", ``).Code, 204)
+	st.Expect(t, invite("three@example.com", `,"role":""`).Code, 204)
+
+	for _, role := range []string{"boss", "owner"} {
+		w := invite("four@example.com", `,"role":"`+role+`"`)
+		st.Expect(t, w.Code, 400)
+		st.Expect(t, w.Body.String(), `{"error":"The role must be admin or member."}`)
+	}
+
+	list := gjson.Parse(s.call(s.admin, "GET", "/33/users/invite", "").Body.String())
+	st.Expect(t, list.Get("#").Int(), int64(3))
+	st.Expect(t, list.Get(`#(email=="one@example.com").role`).String(), "member")
+	st.Expect(t, list.Get(`#(email=="two@example.com").role`).String(), "admin")
+	st.Expect(t, list.Get(`#(email=="three@example.com").role`).String(), "admin")
+}
+
+//
+// TestInviteUser05 - a person who has a login joins at once with the role. Somebody who was archived comes back
+// with their rates.
+//
+func TestInviteUser05(t *testing.T) {
+	s := newRoleTest(t)
+	s.setRates(s.admin, 9000, 4500)
+	sam := s.login("Sam", "Ortiz", "sam@example.com")
+	st.Assert(t, s.db.ArchiveMember(33, s.admin.Id), nil)
+
+	// invite sends an invitation to somebody who can already sign in.
+	invite := func(user models.User, role string) *httptest.ResponseRecorder {
+		return s.call(s.owner, "POST", "/33/users/invite", fmt.Sprintf(`{"first_name":"A","last_name":"B","email":"%s"%s}`, user.Email, role))
+	}
+
+	st.Expect(t, invite(sam, ``).Code, 204)
+	st.Expect(t, invite(s.admin, `,"role":"member"`).Code, 204)
+
+	member, err := s.db.GetAccountMember(33, sam.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleAdmin)
+	st.Expect(t, s.call(sam, "GET", "/33/ledger", "").Code, 200)
+
+	member, err = s.db.GetAccountMember(33, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleMember)
+	st.Expect(t, member.DefaultRateCents, int64(9000))
+	st.Expect(t, member.ArchivedAt == nil, true)
+	st.Expect(t, s.call(s.admin, "GET", "/33/ping", "").Code, 200)
+
+	w := invite(sam, `,"role":"member"`)
+	st.Expect(t, w.Code, 400)
+	st.Expect(t, w.Body.String(), `{"error":"User is already part of this account."}`)
+}
+
+//
+// TestDeleteUser01 - removing a person archives them. The owner is refused, and an id of nobody is no error.
+//
+func TestDeleteUser01(t *testing.T) {
+	s := newRoleTest(t)
+	s.setRates(s.admin, 9000, 4500)
+
+	w := s.call(s.owner, "DELETE", fmt.Sprintf("/33/users/%d", s.admin.Id), "")
+	st.Expect(t, w.Code, 204)
+	st.Expect(t, s.call(s.admin, "GET", "/33/ping", "").Code, 401)
+	st.Expect(t, s.names(s.owner, "status=archived"), "Adam")
+
+	member, err := s.db.GetAccountMember(33, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.DefaultRateCents, int64(9000))
+
+	w = s.call(s.owner, "DELETE", fmt.Sprintf("/33/users/%d", s.owner.Id), "")
+	st.Expect(t, w.Code, 409)
+	st.Expect(t, w.Body.String(), `{"code":"owner_required","error":"A business needs an owner. Hand it over to somebody else first."}`)
+	st.Expect(t, s.call(s.owner, "GET", "/33/ping", "").Code, 200)
+
+	for _, id := range []string{"999999", "0", "-1"} {
+		st.Expect(t, s.call(s.owner, "DELETE", "/33/users/"+id, "").Code, 204)
+	}
 }
 
 /* End File */

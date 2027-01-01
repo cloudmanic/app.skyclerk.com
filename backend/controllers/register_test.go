@@ -20,6 +20,7 @@ import (
 	"app.skyclerk.com/backend/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nbio/st"
+	"github.com/tidwall/gjson"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -785,6 +786,61 @@ func TestRegisterConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// register signs a person up through the real route and returns the reply. A token is that of an invitation.
+func (s *roleTest) register(email string, token string) *httptest.ResponseRecorder {
+	mockRegisterTurnstile(s.t)
+
+	body := fmt.Sprintf(`{ "turnstile_token": "test-token", "first": "Jane", "last": "Wells", "email": "%s", "password": "foobar123", "client_id": "%s", "token": "%s" }`, email, s.app.ClientId, token)
+	req, _ := http.NewRequest("POST", "/register", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+
+	return w
+}
+
+// TestDoRegister13 - somebody who signs up by themselves owns the new business.
+func TestDoRegister13(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.register("jane@wells.com", "")
+	st.Expect(t, w.Code, 200)
+
+	accountId, userId := uint(gjson.Get(w.Body.String(), "account_id").Uint()), uint(gjson.Get(w.Body.String(), "user_id").Uint())
+	member, err := s.db.GetAccountMember(accountId, userId)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleOwner)
+
+	account, err := s.db.GetAccountById(accountId)
+	st.Expect(t, err, nil)
+	st.Expect(t, account.OwnerId, userId)
+}
+
+// TestDoRegister14 - somebody who signs up with an invitation gets the role that was chosen for them.
+func TestDoRegister14(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.admin, "POST", "/33/users/invite", `{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com","role":"member"}`)
+	st.Expect(t, w.Code, 204)
+
+	invite := models.Invite{}
+	st.Assert(t, s.db.New().First(&invite).Error, nil)
+
+	w = s.register("jane@wells.com", invite.Token)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "account_id").Int(), int64(33))
+
+	s.tokens[999] = gjson.Get(w.Body.String(), "access_token").String()
+	jane := models.User{Id: 999}
+	st.Expect(t, s.call(jane, "GET", "/33/ping", "").Code, 200)
+	st.Expect(t, s.call(jane, "GET", "/33/ledger", "").Code, 403)
+	st.Expect(t, gjson.Get(s.call(jane, "GET", "/33/members", "").Body.String(), `#(is_me==true).role`).String(), "member")
+
+	// The invitation is used up.
+	count := 0
+	st.Expect(t, s.db.New().Model(&models.Invite{}).Count(&count).Error, nil)
+	st.Expect(t, count, 0)
 }
 
 /* End File */

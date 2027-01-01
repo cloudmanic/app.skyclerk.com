@@ -1735,4 +1735,94 @@ func TestStarAccount04(t *testing.T) {
 	st.Expect(t, w.Body.String(), `{"error":"Account not found."}`)
 }
 
+//
+// TestUpdateAccount07 - handing the business over changes both records, and the old owner stays as an admin.
+//
+func TestUpdateAccount07(t *testing.T) {
+	s := newRoleTest(t)
+	s.setRates(s.owner, 12500, 0)
+
+	// update sends the business with a new name and the given owner.
+	update := func(user models.User, name string, owner models.User) *httptest.ResponseRecorder {
+		return s.call(user, "PUT", "/33/account", fmt.Sprintf(`{"name":"%s","locale":"de-DE","currency":"EUR","owner_id":%d}`, name, owner.Id))
+	}
+
+	// expectOwner checks that both records name the same owner.
+	expectOwner := func(name string, owner models.User, other models.User) {
+		account, err := s.db.GetAccountById(33)
+		st.Expect(t, err, nil)
+		st.Expect(t, account.Name, name)
+		st.Expect(t, account.OwnerId, owner.Id)
+
+		role, err := s.db.GetMemberRole(33, owner.Id)
+		st.Expect(t, err, nil)
+		st.Expect(t, role, models.RoleOwner)
+
+		role, err = s.db.GetMemberRole(33, other.Id)
+		st.Expect(t, err, nil)
+		st.Expect(t, role, models.RoleAdmin)
+	}
+
+	// Without a new owner only the business changes.
+	st.Expect(t, update(s.owner, "First", s.owner).Code, 200)
+	expectOwner("First", s.owner, s.admin)
+
+	// When the hand-over fails, the name does not change either.
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE UPDATE ON account_members BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+	st.Expect(t, update(s.owner, "Second", s.admin).Code, 500)
+	expectOwner("First", s.owner, s.admin)
+	st.Assert(t, s.db.New().Exec("DROP TRIGGER stop").Error, nil)
+
+	w := update(s.owner, "Third", s.admin)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "owner_id").Uint(), uint64(s.admin.Id))
+	st.Expect(t, gjson.Get(w.Body.String(), "currency").String(), "EUR")
+	st.Expect(t, gjson.Get(w.Body.String(), "locale").String(), "de-DE")
+	expectOwner("Third", s.admin, s.owner)
+
+	member, err := s.db.GetAccountMember(33, s.owner.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.DefaultRateCents, int64(12500))
+
+	// The old owner can now be removed, and then cannot become the owner again.
+	st.Expect(t, update(s.owner, "Fourth", s.owner).Body.String(), ownerOnlyReply)
+	st.Expect(t, s.call(s.admin, "DELETE", fmt.Sprintf("/33/users/%d", s.owner.Id), "").Code, 204)
+	st.Expect(t, update(s.admin, "Fifth", s.owner).Body.String(), `{"errors":{"owner_id":"Invalid owner_id was posted."}}`)
+}
+
+//
+// TestNewAccount02 - an admin who adds a business owns it, and stays an admin of the first one.
+//
+func TestNewAccount02(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.admin, "POST", "/33/account/new", `{"name":"Second Studio"}`)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "owner_id").Uint(), uint64(s.admin.Id))
+
+	id := uint(gjson.Get(w.Body.String(), "id").Uint())
+	member, err := s.db.GetAccountMember(id, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleOwner)
+	st.Expect(t, s.call(s.admin, "GET", fmt.Sprintf("/%d/ping", id), "").Code, 200)
+
+	member, err = s.db.GetAccountMember(33, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, member.Role, models.RoleAdmin)
+}
+
+//
+// TestNewAccount03 - when its owner cannot be let in, there is no new business either.
+//
+func TestNewAccount03(t *testing.T) {
+	s := newRoleTest(t)
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE INSERT ON account_members BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+
+	st.Expect(t, s.call(s.owner, "POST", "/33/account/new", `{"name":"Second Studio"}`).Code, 500)
+
+	count := 0
+	st.Expect(t, s.db.New().Model(&models.Account{}).Count(&count).Error, nil)
+	st.Expect(t, count, 1)
+}
+
 /* End File */
