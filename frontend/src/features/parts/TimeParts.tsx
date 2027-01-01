@@ -211,7 +211,7 @@ function Budgets() {
   return (
     <ListPart title="BudgetBar">
       {rows.map(([title, spent, budget, text]) => (
-        <div key={title} className="flex min-h-[50px] flex-col justify-center gap-2 py-2.5 md:flex-row md:items-center md:gap-0 md:py-0">
+        <div key={title} className="flex min-h-[50px] flex-col justify-center gap-2 py-2.5 md:flex-row md:items-center md:gap-0">
           <span className="t-body-strong shrink-0 text-ink md:w-36">{title}</span>
           <BudgetBar spent={spent * HOUR} budget={budget === null ? null : budget * HOUR} text={text} label={`Budget of ${title}`} />
         </div>
