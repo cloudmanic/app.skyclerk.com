@@ -141,7 +141,7 @@ func NewDB() (*DB, error) {
 	// Run migrations
 	doMigrations(db)
 
-	// Without these rows people would have the wrong role, so the server must not start.
+	// Somebody without a row is missing from the list of members, so the server must not start without them.
 	if err := backfillAccountMembers(db); err != nil {
 		return nil, err
 	}

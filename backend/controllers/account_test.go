@@ -1825,4 +1825,51 @@ func TestNewAccount03(t *testing.T) {
 	st.Expect(t, count, 1)
 }
 
+// handingOverDB is a database in which another request hands the business over while this one is being checked.
+type handingOverDB struct {
+	models.Datastore
+	newOwnerId uint
+}
+
+//
+// ValidateOwnerId runs between the moment the business is read and the moment it is saved.
+//
+func (h *handingOverDB) ValidateOwnerId(acct models.Account, accountId uint, objId uint, action string) error {
+	if err := h.Datastore.TransferOwnership(accountId, h.newOwnerId); err != nil {
+		return err
+	}
+
+	return h.Datastore.ValidateOwnerId(acct, accountId, objId, action)
+}
+
+//
+// TestUpdateAccount08 - saving the name does not bring back the owner of a moment ago.
+//
+func TestUpdateAccount08(t *testing.T) {
+	s := newRoleTest(t)
+	c := &Controller{}
+	c.SetDB(&handingOverDB{Datastore: s.db, newOwnerId: s.admin.Id})
+
+	r := gin.New()
+	r.Use(func(g *gin.Context) {
+		g.Set("accountId", 33)
+		g.Set("userId", int(s.owner.Id))
+	})
+	r.PUT("/account", c.UpdateAccount)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("PUT", "/account", strings.NewReader(fmt.Sprintf(`{"name":"Renamed","locale":"en-US","currency":"USD","owner_id":%d}`, s.owner.Id)))
+	r.ServeHTTP(w, req)
+	st.Expect(t, w.Code, 200)
+
+	account, err := s.db.GetAccountById(33)
+	st.Expect(t, err, nil)
+	st.Expect(t, account.Name, "Renamed")
+	st.Expect(t, account.OwnerId, s.admin.Id)
+
+	role, err := s.db.GetMemberRole(33, s.admin.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, role, models.RoleOwner)
+}
+
 /* End File */

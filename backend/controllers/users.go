@@ -158,7 +158,7 @@ func (t *Controller) InviteUser(c *gin.Context) {
 		return
 	}
 
-	// An app that does not know about roles sends none, and gives what an invitation always gave.
+	// An app that does not know about roles sends none.
 	if len(role) == 0 {
 		role = models.RoleAdmin
 	}
@@ -208,6 +208,9 @@ func (t *Controller) InviteUser(c *gin.Context) {
 			Role:      role,
 		}
 		t.db.New().Save(&invite)
+
+		// Every link that this person was sent gives the role that was chosen last.
+		t.db.New().Model(&models.Invite{}).Where("account_id = ? AND email = ?", account.Id, emailAddress).Update("role", role)
 
 		// Update the URL to include our token and names
 		url = fmt.Sprintf("%s?email=%s&first=%s&last=%s&token=%s", url, emailAddress, firstName, lastName, token)

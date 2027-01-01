@@ -28,8 +28,8 @@ func addPerson(t *testing.T, db *DB, name string) User {
 }
 
 //
-// addBusiness stores a business, and lets people in the way it was done without roles: only through
-// acct_to_users. The first person is the owner.
+// addBusiness stores a business, and lets people in only through acct_to_users, so they have no role yet. The
+// first person is the owner.
 //
 func addBusiness(t *testing.T, db *DB, id uint, people ...User) {
 	account := Account{Id: id, OwnerId: people[0].Id, Name: "Hilltop Studio", LastActivity: time.Now()}
@@ -153,7 +153,7 @@ func TestBackfillAccountMembers01(t *testing.T) {
 	st.Expect(t, db.New().Model(&AccountMember{}).Where("updated_at >= ? AND updated_at <= ?", before, time.Now()).Count(&count).Error, nil)
 	st.Expect(t, count, 4)
 
-	// An invitation that was waiting gives what it always gave.
+	// A waiting invitation has no role of its own, and gives admin.
 	waiting := Invite{}
 	st.Expect(t, db.New().First(&waiting).Error, nil)
 	st.Expect(t, waiting.Role, RoleAdmin)
@@ -198,6 +198,22 @@ func TestBackfillAccountMembers02(t *testing.T) {
 
 	st.Assert(t, db.New().DropTable(&AccountMember{}).Error, nil)
 	st.Reject(t, backfillAccountMembers(db.DB), nil)
+}
+
+//
+// TestBackfillAccountMembers03 - the server does not start when somebody cannot get a row.
+//
+func TestBackfillAccountMembers03(t *testing.T) {
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "books.db"))
+
+	db, err := NewDB()
+	st.Assert(t, err, nil)
+	addBusiness(t, db, 33, addPerson(t, db, "owner"))
+	failWrites(t, db, "INSERT ON account_members")
+	db.Close()
+
+	_, err = NewDB()
+	st.Reject(t, err, nil)
 }
 
 //

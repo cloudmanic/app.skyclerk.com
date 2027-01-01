@@ -128,6 +128,13 @@ func TestDeleteAccount01(t *testing.T) {
 	for _, member := range members {
 		st.Expect(t, member.AccountId, uint(34))
 	}
+
+	// With their last business gone, the archived person has no use for a login, and could not sign up again.
+	db.DeleteAccount(34)
+
+	logins := 0
+	st.Expect(t, db.New().Model(&User{}).Count(&logins).Error, nil)
+	st.Expect(t, logins, 0)
 }
 
 //

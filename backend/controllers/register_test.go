@@ -843,4 +843,56 @@ func TestDoRegister14(t *testing.T) {
 	st.Expect(t, count, 0)
 }
 
+// TestDoRegister15 - a sign-up that fails halfway leaves nothing behind, so the person can try again with the same
+// email and the same link.
+func TestDoRegister15(t *testing.T) {
+	s := newRoleTest(t)
+	w := s.call(s.admin, "POST", "/33/users/invite", `{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com"}`)
+	st.Expect(t, w.Code, 204)
+
+	invite := models.Invite{}
+	st.Assert(t, s.db.New().First(&invite).Error, nil)
+
+	for _, token := range []string{invite.Token, ""} {
+		st.Assert(t, s.db.New().Exec("CREATE TRIGGER stop BEFORE INSERT ON account_members BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+		w = s.register("jane"+token+"@wells.com", token)
+		st.Expect(t, w.Code, 400)
+		st.Expect(t, gjson.Get(w.Body.String(), "error").String(), registerStandardErrorMsg)
+
+		st.Assert(t, s.db.New().Exec("DROP TRIGGER stop").Error, nil)
+		st.Expect(t, s.register("jane"+token+"@wells.com", token).Code, 200)
+	}
+}
+
+// TestDoRegister16 - somebody who was invited twice gets the role that was chosen last, and no link is left that
+// would let them back in.
+func TestDoRegister16(t *testing.T) {
+	s := newRoleTest(t)
+
+	for _, body := range []string{
+		`{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com","role":"admin"}`,
+		`{"first_name":"Sam","last_name":"Ortiz","email":"sam@ortiz.com","role":"admin"}`,
+		`{"first_name":"Jane","last_name":"Wells","email":"jane@wells.com","role":"member"}`,
+	} {
+		st.Expect(t, s.call(s.admin, "POST", "/33/users/invite", body).Code, 204)
+	}
+
+	first := models.Invite{}
+	st.Assert(t, s.db.New().Order("id").First(&first).Error, nil)
+
+	w := s.register("jane@home.com", first.Token)
+	st.Expect(t, w.Code, 200)
+
+	role, err := s.db.GetMemberRole(33, uint(gjson.Get(w.Body.String(), "user_id").Uint()))
+	st.Expect(t, err, nil)
+	st.Expect(t, role, models.RoleMember)
+
+	// The invitation of somebody else still waits, with its own role.
+	left := []models.Invite{}
+	st.Expect(t, s.db.New().Find(&left).Error, nil)
+	st.Assert(t, len(left), 1)
+	st.Expect(t, left[0].Email, "sam@ortiz.com")
+	st.Expect(t, left[0].Role, models.RoleAdmin)
+}
+
 /* End File */
