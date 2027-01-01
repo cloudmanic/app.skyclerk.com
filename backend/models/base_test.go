@@ -7,9 +7,12 @@
 package models
 
 import (
+	"database/sql"
 	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/jinzhu/gorm"
 	"github.com/nbio/st"
 )
 
@@ -45,3 +48,92 @@ func TestSetDefaults02(t *testing.T) {
 	st.Expect(t, os.Getenv("APP_ENV"), "test")
 	st.Expect(t, os.Getenv("STRIPE_SECRET_KEY"), "sk_test_mine")
 }
+
+//
+// TestNewDB01 - the settings in the address do not end up in the file name, and a transaction holds the
+// write lock from its start.
+//
+func TestNewDB01(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "books.db")
+	t.Setenv("DB_PATH", path)
+
+	db, err := NewDB()
+	st.Assert(t, err, nil)
+	defer db.Close()
+
+	_, err = os.Stat(path)
+	st.Expect(t, err, nil)
+
+	wrong, err := filepath.Glob(path + "[?]*")
+	st.Expect(t, err, nil)
+	st.Expect(t, len(wrong), 0)
+
+	// A program that does not wait for the lock sees at once whether somebody holds it.
+	other, err := sql.Open("sqlite3", path+"?_busy_timeout=0")
+	st.Assert(t, err, nil)
+	defer other.Close()
+
+	_, err = other.Exec("DELETE FROM Ledger")
+	st.Expect(t, err, nil)
+
+	err = db.Transaction(func(tx Datastore) error {
+		_, err := other.Exec("DELETE FROM Ledger")
+		st.Reject(t, err, nil)
+
+		return nil
+	})
+
+	st.Expect(t, err, nil)
+}
+
+//
+// TestRequireTransaction01 - a save, an update and a delete that get no transaction change nothing and say
+// so, also when the lock is free again a moment later.
+//
+func TestRequireTransaction01(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "books.db")
+	t.Setenv("DB_PATH", path)
+
+	db, err := NewDB()
+	st.Assert(t, err, nil)
+	defer db.Close()
+
+	st.Assert(t, db.Create(&Label{AccountId: 33, Name: "Old"}).Error, nil)
+
+	// The second insert of a ledger entry fails, after its contact is written.
+	st.Assert(t, db.Exec("CREATE TRIGGER stop BEFORE INSERT ON Ledger BEGIN SELECT RAISE(ABORT, 'stop'); END").Error, nil)
+
+	// One connection that does not wait, so that the test does not take 5 seconds.
+	db.DB.DB().SetMaxOpenConns(1)
+	st.Assert(t, db.Exec("PRAGMA busy_timeout=0").Error, nil)
+
+	other, err := sql.Open("sqlite3", sqliteDSN(path))
+	st.Assert(t, err, nil)
+	defer other.Close()
+
+	var holder *sql.Tx
+
+	release := func(scope *gorm.Scope) { holder.Rollback() }
+	db.Callback().Create().After("gorm:begin_transaction").Register("test:release", release)
+	db.Callback().Update().After("gorm:begin_transaction").Register("test:release", release)
+	db.Callback().Delete().After("gorm:begin_transaction").Register("test:release", release)
+
+	for _, write := range []func() error{
+		func() error { return db.Create(&Ledger{AccountId: 33, Contact: Contact{Name: "Home Depot"}}).Error },
+		func() error { return db.Model(&Label{}).Where("LabelsName = ?", "Old").Update("LabelsName", "New").Error },
+		func() error { return db.Where("LabelsName = ?", "Old").Delete(Label{}).Error },
+	} {
+		holder, err = other.Begin()
+		st.Assert(t, err, nil)
+		st.Reject(t, write(), nil)
+		holder.Rollback()
+	}
+
+	contacts, labels := 0, 0
+	st.Expect(t, db.Model(&Contact{}).Count(&contacts).Error, nil)
+	st.Expect(t, db.Model(&Label{}).Where("LabelsName = ?", "Old").Count(&labels).Error, nil)
+	st.Expect(t, contacts, 0)
+	st.Expect(t, labels, 1)
+}
+
+/* End File */
