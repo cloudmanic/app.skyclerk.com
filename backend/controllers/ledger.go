@@ -74,6 +74,7 @@ func (t *Controller) GetLedgers(c *gin.Context) {
 
 		// Add a signed avatar path
 		results[key].Contact.AvatarUrl = t.db.GetSignedFileUrl(row.Contact.Avatar)
+		results[key].Contact = withApiMoments(results[key].Contact)
 	}
 
 	// Return json based on if this was a good result or not.
@@ -105,6 +106,7 @@ func (t *Controller) GetLedger(c *gin.Context) {
 
 	// Add a signed avatar path
 	l.Contact.AvatarUrl = t.db.GetSignedFileUrl(l.Contact.Avatar)
+	l.Contact = withApiMoments(l.Contact)
 
 	// Return happy.
 	response.Results(c, l, nil)
@@ -179,6 +181,7 @@ func (t *Controller) CreateLedger(c *gin.Context) {
 	services.InfoMsg(fmt.Sprintf("New Ledger submission. Account: %d, Email: %s", o.AccountId, user.Email))
 
 	// Return happy.
+	j.Contact = withApiMoments(j.Contact)
 	response.RespondCreated(c, j, nil)
 }
 
@@ -247,6 +250,7 @@ func (t *Controller) UpdateLedger(c *gin.Context) {
 	})
 
 	// Return happy.
+	o.Contact = withApiMoments(o.Contact)
 	response.RespondUpdated(c, o, nil)
 }
 

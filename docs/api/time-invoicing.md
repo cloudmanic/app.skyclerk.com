@@ -379,7 +379,8 @@ answers 400 `{"error": "Contact not found."}`, and a wrong field or wrong JSON a
   around; clients always come first.
 - To stay in step, use `order=ContactsUpdatedAt&sort=ASC` with `updated_since` and without `kind`. With a `kind` you do
   not see that a client was archived.
-- An unknown `kind`, or an `updated_since` that is not a moment, answers 400 `invalid_parameter`.
+- An unknown `kind`, or an `updated_since` that is not a moment, answers 400 `invalid_parameter`. Any other `order` or
+  `sort` than those above answers 404 without a `code`.
 
 Example for a picker: `GET /contacts?kind=all&order=clients_first&search=ac&limit=20`.
 

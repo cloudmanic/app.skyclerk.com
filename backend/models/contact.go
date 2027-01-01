@@ -329,23 +329,7 @@ func (db *DB) GetContactRecentLedgers(accountId uint, contactId uint, limit int)
 // refers to.
 //
 func (db *DB) DeleteContactByAccountAndId(accountId uint, contactId uint) error {
-	return db.Transaction(func(tx Datastore) error {
-		use, err := tx.GetContactUse(accountId, contactId)
-
-		if err != nil {
-			return err
-		}
-
-		if err := use.CheckDelete(); err != nil {
-			return err
-		}
-
-		if err := tx.New().Where("account_id = ? AND contact_id = ?", accountId, contactId).Delete(ClientPerson{}).Error; err != nil {
-			return err
-		}
-
-		return tx.New().Where("ContactsAccountId = ? AND ContactsId = ?", accountId, contactId).Delete(Contact{}).Error
-	})
+	return db.Transaction(func(tx Datastore) error { return deleteContact(tx, accountId, contactId) })
 }
 
 //
@@ -376,6 +360,27 @@ func (db *DB) ConfirmContactAvatar(contact *Contact) error {
 }
 
 // -------------  helper Functions ------------------ //
+
+//
+// deleteContact does the work of DeleteContactByAccountAndId inside its transaction.
+//
+func deleteContact(tx Datastore, accountId uint, contactId uint) error {
+	use, err := tx.GetContactUse(accountId, contactId)
+
+	if err != nil {
+		return err
+	}
+
+	if err := use.CheckDelete(); err != nil {
+		return err
+	}
+
+	if err := tx.New().Where("account_id = ? AND contact_id = ?", accountId, contactId).Delete(ClientPerson{}).Error; err != nil {
+		return err
+	}
+
+	return tx.New().Where("ContactsAccountId = ? AND ContactsId = ?", accountId, contactId).Delete(Contact{}).Error
+}
 
 //
 // saveContactAvatar stores only the path of the picture. Making one can take seconds, and a save of the whole
@@ -478,10 +483,9 @@ func (db *DB) GenerateAvatarsForAllMissingWoker(jobs <-chan generateAvatarsWorke
 		}
 
 		// Update DB with the new path of avatar
-		contact := Contact{}
-		db.New().Find(&contact, j.id)
-		contact.Avatar = avatarPath
-		db.Save(&contact)
+		if err := db.saveContactAvatar(&Contact{Id: j.id}, avatarPath); err != nil {
+			services.Critical(err)
+		}
 
 		// Log progress
 		services.Info(fmt.Errorf("Creating avatar for contact AccountId: %d, Id: %d - (%d/%d)", j.accountId, j.id, j.rowCount, j.count))

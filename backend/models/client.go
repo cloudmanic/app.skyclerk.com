@@ -142,35 +142,7 @@ func (t *DB) MarkContactAsClient(accountId uint, contactId uint) error {
 // ArchiveClient sets archived_at. A client that is archived already keeps its date.
 //
 func (t *DB) ArchiveClient(accountId uint, contactId uint) error {
-	return t.Transaction(func(tx Datastore) error {
-		contact, err := tx.FindContact(accountId, contactId)
-
-		if err != nil {
-			return err
-		}
-
-		if !contact.IsClient {
-			return apperr.Refused("not_a_client", "Only a client can be archived.")
-		}
-
-		if contact.ArchivedAt != nil {
-			return nil
-		}
-
-		use, err := tx.GetContactUse(accountId, contactId)
-
-		if err != nil {
-			return err
-		}
-
-		if err := use.CheckArchive(); err != nil {
-			return err
-		}
-
-		now := time.Now()
-
-		return saveArchivedAt(tx, accountId, contactId, &now)
-	})
+	return t.Transaction(func(tx Datastore) error { return archiveClient(tx, accountId, contactId) })
 }
 
 //
@@ -225,6 +197,39 @@ func (t *DB) GetInvoiceRecipients(accountId uint, contactId uint) ([]Recipient, 
 }
 
 // ------------------ Helper Functions --------------------- //
+
+//
+// archiveClient does the work of ArchiveClient inside its transaction.
+//
+func archiveClient(tx Datastore, accountId uint, contactId uint) error {
+	contact, err := tx.FindContact(accountId, contactId)
+
+	if err != nil {
+		return err
+	}
+
+	if !contact.IsClient {
+		return apperr.Refused("not_a_client", "Only a client can be archived.")
+	}
+
+	if contact.ArchivedAt != nil {
+		return nil
+	}
+
+	use, err := tx.GetContactUse(accountId, contactId)
+
+	if err != nil {
+		return err
+	}
+
+	if err := use.CheckArchive(); err != nil {
+		return err
+	}
+
+	now := time.Now()
+
+	return saveArchivedAt(tx, accountId, contactId, &now)
+}
 
 //
 // saveArchivedAt writes only the archive date. A save of the whole row could undo a change that somebody else

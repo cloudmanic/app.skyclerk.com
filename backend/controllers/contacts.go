@@ -144,7 +144,7 @@ func (t *Controller) GetContacts(c *gin.Context) {
 			meta, err := t.db.QueryMeta(&results, params)
 
 			// Return json based on if this was a good result or not.
-			response.ResultsMeta(c, []models.Contact{}, err, meta)
+			replyContacts(c, []models.Contact{}, err, meta, since != nil)
 			return
 		}
 	}
@@ -164,7 +164,7 @@ func (t *Controller) GetContacts(c *gin.Context) {
 
 	// A wrong order or sort has one reply, with and without a kind.
 	if err != nil || len(kind) == 0 {
-		response.ResultsMeta(c, results, err, meta)
+		replyContacts(c, results, err, meta, since != nil)
 		return
 	}
 
@@ -407,6 +407,19 @@ func (t *Controller) DeleteContact(c *gin.Context) {
 }
 
 // -------------- Private Helper Functions ------------------ //
+
+//
+// replyContacts writes a list as the apps know it: an empty one is not its last page. With updated_since an empty list
+// is the usual reply, and a client that loads until the last page would never stop, so there it is.
+//
+func replyContacts(c *gin.Context, contacts []models.Contact, err error, meta models.QueryMetaData, sync bool) {
+	if err == nil && sync {
+		response.List(c, contacts, meta)
+		return
+	}
+
+	response.ResultsMeta(c, contacts, err, meta)
+}
 
 //
 // searchClientIds returns the contacts that hold the text in their name or email, or in the name or email of one

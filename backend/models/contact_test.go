@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jinzhu/gorm"
 	"github.com/nbio/st"
 )
 
@@ -257,6 +258,74 @@ func TestDeleteContactByAccountAndId01(t *testing.T) {
 	st.Expect(t, db.New().Where("ContactsId = ?", acme.Id).First(&Contact{}).RecordNotFound(), true)
 	st.Expect(t, countPeople(t, db), 1)
 	st.Expect(t, loadContact(t, db, other.Id), other)
+}
+
+//
+// TestSaveLedgerContact01 - an entry writes only the name and the email of its contact. What somebody else changed
+// after the entry was read stays, when the entry is made, changed or gets a file.
+//
+func TestSaveLedgerContact01(t *testing.T) {
+	db := newClientTestDB(t)
+	acme := addContact(t, db, Contact{Name: "Acme Studio", Phone: "555-0188", IsClient: true})
+
+	entry := Ledger{AccountId: 33, Date: time.Now(), Amount: 10, Contact: Contact{Id: acme.Id, Name: " Acme ", FirstName: "Ana", LastName: "Ruiz", Email: "ana@acme.example"}, Category: Category{Name: "Sales", Type: "2"}}
+
+	// Archive the client at the last moment before the entry is written.
+	db.Callback().Create().Before("gorm:save_before_associations").Register("test:archive", func(scope *gorm.Scope) {
+		if scope.TableName() == "Ledger" {
+			scope.Err(scope.NewDB().Exec("UPDATE Contacts SET archived_at = ? WHERE ContactsId = ?", time.Now(), acme.Id).Error)
+		}
+	})
+	defer db.Callback().Create().Remove("test:archive")
+
+	st.Expect(t, db.LedgerCreate(&entry), nil)
+	st.Expect(t, entry.ContactId, acme.Id)
+	st.Expect(t, entry.Contact.Phone, "555-0188")
+
+	stored := loadContact(t, db, acme.Id)
+	st.Expect(t, stored.ArchivedAt != nil, true)
+	st.Expect(t, stored.IsClient, true)
+	st.Expect(t, stored.Name, "Acme")
+	st.Expect(t, stored.DisplayName(), "Acme")
+	st.Expect(t, stored.FirstName+" "+stored.LastName, "Ana Ruiz")
+	st.Expect(t, stored.Email, "ana@acme.example")
+	st.Expect(t, stored.Phone, "555-0188")
+	st.Expect(t, justNow(stored.UpdatedAt), true)
+
+	// The entry still has its old copy of the contact here.
+	st.Assert(t, entry.Contact.ArchivedAt == nil, true)
+	st.Expect(t, db.LedgerUpdate(&entry), nil)
+	st.Expect(t, loadContact(t, db, acme.Id).ArchivedAt != nil, true)
+
+	file := File{AccountId: 33, Name: "receipt.jpg"}
+	st.Assert(t, db.New().Create(&file).Error, nil)
+	st.Expect(t, db.AddFileToLedgerEntry(33, entry.Id, file.Id), nil)
+	st.Expect(t, loadContact(t, db, acme.Id).ArchivedAt != nil, true)
+}
+
+//
+// TestSaveLedgerContact02 - an id that is not of this business is not used. The entry gets a contact by its name.
+//
+func TestSaveLedgerContact02(t *testing.T) {
+	db := newClientTestDB(t)
+	strange := addContact(t, db, Contact{AccountId: 34, Name: "Acme Studio", Phone: "555-0188", IsClient: true})
+	air := addContact(t, db, Contact{Name: "Hilltop Air"})
+
+	for _, id := range []uint{strange.Id, 9999} {
+		entry := Ledger{AccountId: 33, Date: time.Now(), Amount: 10, Contact: Contact{Id: id, Name: "Hilltop Air", Email: "new@air.example"}, Category: Category{Name: "Travel", Type: "1"}}
+		st.Expect(t, db.LedgerCreate(&entry), nil)
+		st.Expect(t, entry.ContactId, air.Id)
+		st.Expect(t, entry.Contact.Phone, "")
+	}
+
+	entry := Ledger{AccountId: 33, Date: time.Now(), Amount: 10, Contact: Contact{Id: strange.Id, Name: "Northwind"}, Category: Category{Name: "Travel", Type: "1"}}
+	st.Expect(t, db.LedgerCreate(&entry), nil)
+	made := loadContact(t, db, entry.ContactId)
+	st.Expect(t, made.AccountId, uint(33))
+	st.Expect(t, made.Name, "Northwind")
+	st.Expect(t, made.IsClient, false)
+
+	st.Expect(t, loadContact(t, db, strange.Id), strange)
 }
 
 // contactBeforeClients is the table of contacts as it is in a database without the columns of a client.

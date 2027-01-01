@@ -145,6 +145,44 @@ func TestContactUse02(t *testing.T) {
 	st.Expect(t, named[19].Name, "Project 20")
 }
 
+// busyStore is a database in which every contact has the same use.
+type busyStore struct {
+	*DB
+	use ContactUse
+}
+
+//
+// GetContactUse gives the fixed answer.
+//
+func (b busyStore) GetContactUse(accountId uint, contactId uint) (ContactUse, error) {
+	return b.use, nil
+}
+
+//
+// TestContactUse03 - archive and delete follow the rules, and a refusal changes nothing.
+//
+func TestContactUse03(t *testing.T) {
+	db := newClientTestDB(t)
+	acme := addContact(t, db, Contact{Name: "Acme Studio", IsClient: true})
+	addClientPerson(t, db, 33, acme.Id, "Nora", "nora@acme.example", true)
+
+	busy := busyStore{db, ContactUse{Projects: 2, ActiveProjects: []ProjectRef{{5, "Website refresh"}}}}
+	expectRefusal(t, archiveClient(busy, 33, acme.Id), 409, "active_projects")
+	expectRefusal(t, deleteContact(busy, 33, acme.Id), 409, "in_use")
+	st.Expect(t, loadContact(t, db, acme.Id), acme)
+	st.Expect(t, countPeople(t, db), 1)
+
+	// Without an active project it can be archived, and still not be deleted.
+	busy.use.ActiveProjects = nil
+	st.Expect(t, archiveClient(busy, 33, acme.Id), nil)
+	st.Expect(t, loadContact(t, db, acme.Id).ArchivedAt != nil, true)
+	expectRefusal(t, deleteContact(busy, 33, acme.Id), 409, "in_use")
+
+	// An archived client stays archived, whatever it has.
+	busy.use.ActiveProjects = []ProjectRef{{5, "Website refresh"}}
+	st.Expect(t, archiveClient(busy, 33, acme.Id), nil)
+}
+
 //
 // TestGetContactUse01 - the entries of this contact in this business are counted, and no others.
 //

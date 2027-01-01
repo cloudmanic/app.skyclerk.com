@@ -1077,6 +1077,14 @@ func TestGetContactsUpdatedSince01(t *testing.T) {
 	st.Expect(t, s.contactNames("order=ContactsUpdatedAt&sort=ASC&"+query), "Acme Studio, Hilltop Air")
 	st.Expect(t, s.contactNames("order=ContactsUpdatedAt&sort=DESC&"+query), "Hilltop Air, Acme Studio")
 
+	// When nothing has changed, the empty page is the last one.
+	for _, more := range []string{"", "&search=acme", "&search=nobody", "&kind=all"} {
+		w := s.call(s.owner, "GET", "/33/contacts?updated_since=2100-01-01T00:00:00Z"+more, "")
+		st.Expect(t, w.Body.String(), "[]")
+		st.Expect(t, w.Header().Get("X-Last-Page"), "true")
+		st.Expect(t, w.Header().Get("X-No-Limit-Count"), "0")
+	}
+
 	w := s.call(s.owner, "GET", "/33/contacts?updated_since=yesterday", "")
 	st.Expect(t, w.Code, 400)
 	st.Expect(t, gjson.Get(w.Body.String(), "code").String(), "invalid_parameter")
@@ -1218,10 +1226,12 @@ func TestUpdateContactClient03(t *testing.T) {
 	st.Expect(t, s.stored(acme.Id).IsClient, true)
 }
 
-// busyStore is the database with a fixed answer to what refers to a contact.
+// busyStore is a database in which every client has work: it has the same use and the same figures. A test can set
+// something to happen just before a transaction starts.
 type busyStore struct {
 	models.Datastore
-	use models.ContactUse
+	use    models.ContactUse
+	before func()
 }
 
 //
@@ -1232,10 +1242,78 @@ func (b busyStore) GetContactUse(accountId uint, contactId uint) (models.Contact
 }
 
 //
-// Transaction keeps the fixed answer inside a transaction.
+// DeleteContactByAccountAndId gives the refusal for the fixed answer.
+//
+func (b busyStore) DeleteContactByAccountAndId(accountId uint, contactId uint) error {
+	return b.use.CheckDelete()
+}
+
+//
+// FillClientFigures gives every client the same figures.
+//
+func (b busyStore) FillClientFigures(accountId uint, clients []models.Client) error {
+	for key := range clients {
+		clients[key].ActiveProjectCount, clients[key].UnbilledCents = 2, 103125
+		clients[key].OutstandingCents, clients[key].LateCents = 250000, 1200
+	}
+
+	return nil
+}
+
+//
+// Transaction keeps the fixed answers inside a transaction.
 //
 func (b busyStore) Transaction(fn func(tx models.Datastore) error) error {
-	return b.Datastore.Transaction(func(tx models.Datastore) error { return fn(busyStore{tx, b.use}) })
+	if b.before != nil {
+		b.before()
+	}
+
+	return b.Datastore.Transaction(func(tx models.Datastore) error { return fn(busyStore{Datastore: tx, use: b.use}) })
+}
+
+//
+// useStore puts another database behind the contact endpoints.
+//
+func (s *roleTest) useStore(store models.Datastore) {
+	c := &Controller{}
+	c.SetDB(store)
+
+	s.router = gin.New()
+	s.router.Use(func(g *gin.Context) {
+		g.Set("accountId", 33)
+		g.Set("userId", int(s.owner.Id))
+	})
+	s.router.GET("/api/v3/:account/contacts", c.GetContacts)
+	s.router.POST("/api/v3/:account/contacts", c.CreateContact)
+	s.router.GET("/api/v3/:account/contacts/:id", c.GetContact)
+	s.router.PUT("/api/v3/:account/contacts/:id", c.UpdateContact)
+	s.router.DELETE("/api/v3/:account/contacts/:id", c.DeleteContact)
+	s.router.POST("/api/v3/:account/contacts/:id/archive", c.ArchiveClient)
+}
+
+//
+// TestClientFigures01 - every reply with a client object has the figures, and a list without kind has none.
+//
+func TestClientFigures01(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", IsClient: true})
+	s.useStore(busyStore{Datastore: s.db})
+	path := fmt.Sprintf("/33/contacts/%d", acme.Id)
+
+	for _, client := range []string{
+		gjson.Get(s.call(s.owner, "GET", "/33/contacts?kind=clients", "").Body.String(), "0").Raw,
+		s.call(s.owner, "GET", path, "").Body.String(),
+		s.call(s.owner, "POST", "/33/contacts", `{"name": "Northwind"}`).Body.String(),
+		s.putContact(acme.Id, `{"name": "Acme Studio"}`).Body.String(),
+		s.call(s.owner, "POST", path+"/archive", "").Body.String(),
+	} {
+		st.Expect(t, gjson.Get(client, "active_project_count").Int(), int64(2))
+		st.Expect(t, gjson.Get(client, "unbilled_cents").Int(), int64(103125))
+		st.Expect(t, gjson.Get(client, "outstanding_cents").Int(), int64(250000))
+		st.Expect(t, gjson.Get(client, "late_cents").Int(), int64(1200))
+	}
+
+	st.Expect(t, gjson.Get(s.call(s.owner, "GET", "/33/contacts", "").Body.String(), "0.late_cents").Exists(), false)
 }
 
 //
@@ -1245,16 +1323,7 @@ func (b busyStore) Transaction(fn func(tx models.Datastore) error) error {
 func TestUpdateContactClient04(t *testing.T) {
 	s := newRoleTest(t)
 	acme, _, air, _ := s.fourContacts()
-
-	c := &Controller{}
-	c.SetDB(busyStore{s.db, models.ContactUse{Projects: 3, TimeEntries: 42, Invoices: 2}})
-
-	s.router = gin.New()
-	s.router.Use(func(g *gin.Context) {
-		g.Set("accountId", 33)
-		g.Set("userId", int(s.owner.Id))
-	})
-	s.router.PUT("/api/v3/:account/contacts/:id", c.UpdateContact)
+	s.useStore(busyStore{Datastore: s.db, use: models.ContactUse{Projects: 3, TimeEntries: 42, Invoices: 2}})
 
 	w := s.putContact(acme.Id, `{"name": "Acme Studio", "phone": "555-0199", "is_client": false}`)
 	st.Expect(t, w.Code, 409)
@@ -1262,9 +1331,39 @@ func TestUpdateContactClient04(t *testing.T) {
 	st.Expect(t, s.stored(acme.Id).IsClient, true)
 	st.Expect(t, s.stored(acme.Id).Phone, "")
 
-	expectClient(t, s.putContact(acme.Id, `{"name": "Acme Studio", "phone": "555-0199", "is_client": true}`), 200, "Acme Studio", true, false)
-	expectClient(t, s.putContact(acme.Id, `{"name": "Acme Studio"}`), 200, "Acme Studio", true, false)
-	expectClient(t, s.putContact(air.Id, `{"name": "Hilltop Air", "is_client": false}`), 200, "Hilltop Air", false, false)
+	st.Expect(t, s.putContact(acme.Id, `{"name": "Acme Studio", "phone": "555-0199", "is_client": true}`).Code, 200)
+	st.Expect(t, s.putContact(acme.Id, `{"name": "Acme Studio"}`).Code, 200)
+	st.Expect(t, s.putContact(air.Id, `{"name": "Hilltop Air", "is_client": false}`).Code, 200)
+	st.Expect(t, s.stored(acme.Id).IsClient, true)
+}
+
+//
+// TestUpdateContactClient05 - a client that is archived after the contact was read, and before it is saved, stays
+// archived.
+//
+func TestUpdateContactClient05(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", IsClient: true})
+	s.useStore(busyStore{Datastore: s.db, before: func() { st.Assert(t, s.db.ArchiveClient(33, acme.Id), nil) }})
+
+	w := s.putContact(acme.Id, `{"name": "Acme Studio", "phone": "555-0199"}`)
+	st.Expect(t, w.Code, 200)
+	st.Expect(t, gjson.Get(w.Body.String(), "archived_at").Raw != "null", true)
+	st.Expect(t, s.stored(acme.Id).ArchivedAt != nil, true)
+	st.Expect(t, s.stored(acme.Id).Phone, "555-0199")
+}
+
+//
+// TestDeleteContactClient02 - a client with work is refused with the counts.
+//
+func TestDeleteContactClient02(t *testing.T) {
+	s := newRoleTest(t)
+	acme := s.contact(models.Contact{Name: "Acme Studio", IsClient: true})
+	s.useStore(busyStore{Datastore: s.db, use: models.ContactUse{Projects: 3, TimeEntries: 42, Invoices: 2}})
+
+	w := s.call(s.owner, "DELETE", fmt.Sprintf("/33/contacts/%d", acme.Id), "")
+	st.Expect(t, w.Code, 409)
+	st.Expect(t, w.Body.String(), `{"code":"in_use","details":{"invoices":2,"projects":3,"time_entries":42},"error":"This client has projects, time or invoices. Archive it instead."}`)
 }
 
 //

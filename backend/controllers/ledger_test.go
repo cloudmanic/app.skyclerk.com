@@ -1535,7 +1535,16 @@ func TestLedgerClients01(t *testing.T) {
 	st.Expect(t, entry.Get("contact.display_name").Exists(), false)
 	st.Expect(t, entry.Get("contact.unbilled_cents").Exists(), false)
 
-	check(s.call(s.owner, "PUT", fmt.Sprintf("/33/ledger/%d", entry.Get("id").Int()), fmt.Sprintf(`{"id": %d, `, entry.Get("id").Int())+body+"}"), 200)
+	path := fmt.Sprintf("/33/ledger/%d", entry.Get("id").Int())
+	changed := s.call(s.owner, "PUT", path, fmt.Sprintf(`{"id": %d, `, entry.Get("id").Int())+body+"}")
+	check(changed, 200)
+
+	// Every reply writes the moments of the contact as the contact endpoints do.
+	moment := archivedAt.UTC().Format("2006-01-02T15:04:05Z")
+	st.Expect(t, entry.Get("contact.archived_at").String(), moment)
+	st.Expect(t, gjson.Get(changed.Body.String(), "contact.archived_at").String(), moment)
+	st.Expect(t, gjson.Get(s.call(s.owner, "GET", path, "").Body.String(), "contact.archived_at").String(), moment)
+	st.Expect(t, gjson.Get(s.call(s.owner, "GET", "/33/ledger", "").Body.String(), "0.contact.archived_at").String(), moment)
 }
 
 //
@@ -1555,7 +1564,7 @@ func TestLedgerClients02(t *testing.T) {
 		st.Expect(t, stored.IsClient, stored.Id == acme.Id)
 		st.Expect(t, stored.ArchivedAt == nil, true)
 		st.Expect(t, time.Since(stored.CreatedAt) < time.Minute, true)
-		st.Expect(t, time.Since(stored.UpdatedAt) < time.Minute, true)
+		st.Expect(t, time.Since(stored.UpdatedAt) < time.Minute, stored.Id != acme.Id)
 	}
 
 	st.Expect(t, s.contactNames("order=display_name"), "Acme Studio, Hilltop Air, Jane Baker")
