@@ -36,7 +36,8 @@ var (
 )
 
 type Controller struct {
-	db models.Datastore
+	db        models.Datastore
+	jobRunner JobRunner
 }
 
 type ValidateRequest interface {

@@ -24,6 +24,7 @@ func TestConstructors01(t *testing.T) {
 	}{
 		{BadInput("invalid_parameter", "The page parameter is wrong."), 400, "invalid_parameter", "The page parameter is wrong."},
 		{Invalid(map[string]string{"name": "Required."}), 400, "validation_failed", "One or more fields are wrong."},
+		{Unauthorized("Not allowed."), 401, "unauthorized", "Not allowed."},
 		{Forbidden("Only an owner can do this."), 403, "forbidden", "Only an owner can do this."},
 		{NotFound("Project"), 404, "not_found", "Project not found."},
 		{Conflict("in_use", "This task has tracked time."), 409, "in_use", "This task has tracked time."},

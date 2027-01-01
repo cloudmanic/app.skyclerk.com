@@ -11,41 +11,38 @@ import (
 
 	"github.com/robfig/cron"
 
-	"app.skyclerk.com/backend/cron/account"
-	"app.skyclerk.com/backend/cron/sync"
-	"app.skyclerk.com/backend/library/snapclerk"
 	"app.skyclerk.com/backend/models"
 	"app.skyclerk.com/backend/services"
 )
 
 //
-// Start will start our cront job.
+// Start runs the jobs that are due now, and then keeps the timer going. It does not return.
 //
-func Start(db models.Datastore) {
+func Start(db models.Datastore, runner *Runner) {
 	// Lets get started
 	services.InfoMsg("Cron Started: " + os.Getenv("APP_ENV"))
 
-	// Stuff we do on start as well
-	sync.StripeSync(db)
-	account.ExpireTrails(db)
+	// Stuff we do on start as well. Nobody reads the results here, so there is nothing to wait for.
+	runner.RunDue(0)
 
-	// New Cron instance
+	// Start cron service
+	newTimer(db, runner).Run()
+}
+
+//
+// newTimer returns the timer of the server, not started yet. The runner decides which jobs are due, so the
+// timer only has to ask often enough.
+//
+func newTimer(db models.Datastore, runner *Runner) *cron.Cron {
 	c := cron.New()
 
-	// User clean up stuff
-	c.AddFunc("@every 50m", func() { account.ExpireTrails(db) }) // Some reason 1h does not work.
-
-	// Connected accounts sync.
-	c.AddFunc("@every 30m", func() { sync.StripeSync(db) })
-
-	// Read the Snap!Clerk receipts whose first reading did not finish.
-	c.AddFunc("@every 5m", func() { snapclerk.ReadPending(db) })
+	// Scheduled jobs. See jobs.go.
+	c.AddFunc("@every 1m", func() { runner.RunDue(0) })
 
 	// System stuff.
 	c.AddFunc("@every 10s", func() { DatabasePing(db) })
 
-	// Start cron service
-	c.Run()
+	return c
 }
 
 //

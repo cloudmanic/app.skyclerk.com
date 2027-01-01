@@ -192,6 +192,7 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&ForgotPassword{})
 	db.AutoMigrate(&ConnectedAccounts{})
 	db.AutoMigrate(&Cache{})
+	db.AutoMigrate(&JobRun{})
 }
 
 /* End File */

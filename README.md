@@ -122,6 +122,17 @@ embedded in the frontend build. `/registration-config` exposes only the public k
 Set the repository secret `ANTHROPIC_API_KEY` from 1Password item **Skyclerk Claude API Key**.
 The workflow stages it the same way. Locally it goes in `backend/.env`.
 
+Set the repository secret `CRON_SECRET` to a random text of at least 32 characters. It must be a
+repository secret and not one of the `production` environment, because two workflows read it. The deploy
+stops without it.
+
+## Scheduled jobs
+
+The server runs its scheduled jobs itself, but it sleeps without traffic. So
+`.github/workflows/cron-tick.yml` calls `POST /cron/tick` every 15 minutes, which wakes the server and
+runs what is due. To do it by hand, start the workflow **Cron Tick**. The jobs are in
+`backend/cron/jobs.go`, and the table `job_runs` has a row for every run of the last 30 days.
+
 ## Snap!Clerk receipts
 
 Claude (`claude-opus-5-6`) reads each receipt as soon as it is uploaded and files it in the

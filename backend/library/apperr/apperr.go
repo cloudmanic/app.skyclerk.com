@@ -20,6 +20,7 @@ const (
 	CodeValidationFailed = "validation_failed"
 	CodeInvalidJson      = "invalid_json"
 	CodeInvalidParameter = "invalid_parameter"
+	CodeUnauthorized     = "unauthorized"
 	CodeForbidden        = "forbidden"
 	CodeNotFound         = "not_found"
 	CodeInUse            = "in_use"
@@ -84,6 +85,13 @@ func BadInput(code string, message string) *Error {
 //
 func Invalid(fields map[string]string) *Error {
 	return &Error{Status: http.StatusBadRequest, Code: CodeValidationFailed, Message: "One or more fields are wrong.", Fields: fields}
+}
+
+//
+// Unauthorized is for a call from another service that does not know the shared secret.
+//
+func Unauthorized(message string) *Error {
+	return &Error{Status: http.StatusUnauthorized, Code: CodeUnauthorized, Message: message}
 }
 
 //
