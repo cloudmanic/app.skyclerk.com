@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/keighl/postmark"
 	"github.com/nbio/st"
@@ -286,6 +287,35 @@ func TestSender01(t *testing.T) {
 			st.Expect(t, address.Name, want)
 			st.Expect(t, address.Address, "help@skyclerk.com")
 		}
+	}
+}
+
+//
+// TestFormatFrom01 - the sender is never longer than what Postmark takes, in any script, and a name that is cut still
+// has its start.
+//
+func TestFormatFrom01(t *testing.T) {
+	for _, row := range []struct {
+		name  string
+		whole bool
+	}{
+		{strings.Repeat("a", 100), true},
+		{strings.Repeat("é", 50), true},
+		{strings.Repeat("Строитель ", 5) + "и", true},
+		{strings.Repeat("日本", 12), true},
+		{strings.Repeat("日本", 50), false},
+		{strings.Repeat("Строитель ", 10), false},
+		{strings.Repeat("\"", 200), false},
+	} {
+		from := formatFrom(row.name)
+		st.Expect(t, len(from) <= 255, true)
+
+		address, err := mail.ParseAddress(from)
+		st.Assert(t, err, nil)
+		st.Expect(t, address.Address, "help@skyclerk.com")
+		st.Expect(t, strings.HasPrefix(row.name, address.Name), true)
+		st.Expect(t, address.Name == row.name, row.whole)
+		st.Expect(t, row.whole || len([]rune(address.Name)) > 40, true)
 	}
 }
 
@@ -559,6 +589,45 @@ func TestSendPostmark01(t *testing.T) {
 			st.Expect(t, err.Error(), row.problem)
 		}
 	}
+}
+
+//
+// TestSendPostmark02 - Postmark accepts a message when only some of its recipients are blocked, and the result names
+// the ones that it left out.
+//
+func TestSendPostmark02(t *testing.T) {
+	for answer, blocked := range map[string][]string{
+		"OK": nil,
+		"Message OK, but will not deliver to these inactive addresses: billing@acme.example. Inactive recipients are ones that have generated a hard bounce or a spam complaint.":                   {"billing@acme.example"},
+		"Message OK, but will not deliver to these inactive addresses: billing@acme.example, ben@acme.example. Inactive recipients are ones that have generated a hard bounce or a spam complaint.": {"billing@acme.example", "ben@acme.example"},
+	} {
+		client, _ := postmarkServer(t, 200, fmt.Sprintf(`{"ErrorCode": 0, "Message": %q, "MessageID": "883953f4"}`, answer))
+		result, err := sendPostmark(client, customerMessage(t), "the text")
+
+		st.Expect(t, err, nil)
+		st.Expect(t, result, Result{ProviderMessageID: "883953f4", Blocked: blocked})
+	}
+}
+
+//
+// TestSendSMTP01 - a mail server that takes the connection and then says nothing does not hold us for ever.
+//
+func TestSendSMTP01(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	st.Assert(t, err, nil)
+	defer listener.Close()
+
+	limit := sendTimeout
+	sendTimeout = 50 * time.Millisecond
+	defer func() { sendTimeout = limit }()
+
+	t.Setenv("MAIL_DRIVER", "smtp")
+	t.Setenv("MAIL_HOST", "127.0.0.1")
+	t.Setenv("MAIL_PORT", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+
+	_, err = sendWithDriver(customerMessage(t))
+	st.Assert(t, err != nil, true)
+	st.Expect(t, err.Error(), "the mail server did not answer in time")
 }
 
 //

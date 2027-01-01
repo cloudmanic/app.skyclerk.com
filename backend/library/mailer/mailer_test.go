@@ -655,6 +655,52 @@ func TestDeliver11(t *testing.T) {
 }
 
 //
+// TestDeliver12 - when one of several recipients is blocked, the others get the email once and the row names the one
+// that did not. A delivery to the others does not hide that. When all are blocked the email failed.
+//
+func TestDeliver12(t *testing.T) {
+	s := newMailerTest(t)
+	s.mail.Block("billing@acme.example", "ben@acme.example")
+
+	id := s.queue(s.draft())
+	st.Expect(t, Deliver(s.db, id), nil)
+	s.expect(id, models.EmailBounced, 1, "billing@acme.example, ben@acme.example: blocked by the mail provider")
+	st.Expect(t, s.load(id).ProviderMessageId, "provider-1")
+	st.Expect(t, s.load(id).SentAt.Equal(testNow), true)
+	st.Expect(t, s.load(id).BouncedAt.Equal(testNow), true)
+
+	st.Expect(t, s.db.SetEmailMessageDelivered(id, testNow), nil)
+	RetryQueued(s.db, testNow.Add(24*time.Hour))
+	s.expect(id, models.EmailBounced, 1, "billing@acme.example, ben@acme.example: blocked by the mail provider")
+	st.Expect(t, len(s.mail.Sent()), 1)
+
+	d := s.draft()
+	d.To, d.CC = []string{"billing@acme.example"}, nil
+	id = s.queue(d)
+	st.Expect(t, Deliver(s.db, id) != nil, true)
+	s.expect(id, models.EmailFailed, 1, "Found inactive addresses: billing@acme.example (code 406)")
+}
+
+//
+// TestDeliver13 - when the database cannot store who was blocked, nothing of the answer is stored, and the next
+// attempt stores all of it.
+//
+func TestDeliver13(t *testing.T) {
+	s := newMailerTest(t)
+	s.mail.Block("ben@acme.example")
+	id := s.queue(s.draft())
+	st.Assert(t, s.db.New().Exec("CREATE TRIGGER busy BEFORE UPDATE OF bounced_at ON email_messages BEGIN SELECT RAISE(ABORT, 'busy'); END").Error, nil)
+
+	st.Expect(t, Deliver(s.db, id) != nil, true)
+	s.expect(id, models.EmailQueued, 1, "")
+
+	st.Assert(t, s.db.New().Exec("DROP TRIGGER busy").Error, nil)
+	st.Expect(t, Deliver(s.db, id), nil)
+	s.expect(id, models.EmailBounced, 1, "ben@acme.example: blocked by the mail provider")
+	st.Expect(t, len(s.mail.Sent()), 1)
+}
+
+//
 // TestSendInBackground01 - a message goes out at once, but not when the job was faster and it has to wait now.
 //
 func TestSendInBackground01(t *testing.T) {

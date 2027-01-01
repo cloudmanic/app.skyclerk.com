@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -24,6 +25,7 @@ type StandIn struct {
 	sent    []SentEmail
 	objects map[string][]byte
 	answer  func(m email.Message) error
+	blocked map[string]bool
 }
 
 // SentEmail is a message that the provider accepted.
@@ -37,7 +39,7 @@ type SentEmail struct {
 // UseStandIn keeps every email and every attachment inside the test until it ends.
 //
 func UseStandIn(t testing.TB) *StandIn {
-	s := &StandIn{folder: t.TempDir(), objects: map[string][]byte{}}
+	s := &StandIn{folder: t.TempDir(), objects: map[string][]byte{}, blocked: map[string]bool{}}
 	send, up, down := sendMessage, uploadObject, downloadObject
 
 	t.Cleanup(func() { sendMessage, uploadObject, downloadObject = send, up, down })
@@ -55,6 +57,18 @@ func (s *StandIn) Answer(answer func(m email.Message) error) {
 	defer s.mu.Unlock()
 
 	s.answer = answer
+}
+
+//
+// Block makes the provider refuse these addresses, as after a bounce. A message to others too still goes to them.
+//
+func (s *StandIn) Block(addresses ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, one := range addresses {
+		s.blocked[one] = true
+	}
 }
 
 //
@@ -113,10 +127,23 @@ func (s *StandIn) send(m email.Message) (email.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	recipients := append(append([]string{}, m.To...), m.CC...)
+	blocked := []string{}
+
+	for _, one := range recipients {
+		if s.blocked[one] {
+			blocked = append(blocked, one)
+		}
+	}
+
+	if len(blocked) > 0 && len(blocked) == len(recipients) {
+		return email.Result{}, &email.ProviderError{Code: 406, Message: "Found inactive addresses: " + strings.Join(blocked, ", ")}
+	}
+
 	id := fmt.Sprintf("provider-%d", len(s.sent)+1)
 	s.sent = append(s.sent, SentEmail{Message: m, ProviderMessageId: id, Files: files})
 
-	return email.Result{ProviderMessageID: id}, nil
+	return email.Result{ProviderMessageID: id, Blocked: blocked}, nil
 }
 
 //

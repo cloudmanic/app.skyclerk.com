@@ -555,10 +555,21 @@ func remove(paths []string) {
 }
 
 //
-// saveSent stores that the provider accepted a message. When that fails, the next attempt stores it.
+// saveSent stores that the provider accepted a message. When that fails, the next attempt stores it. A message that
+// left out a blocked recipient counts as bounced, because nobody reports it later.
 //
 func saveSent(db models.Datastore, id uint, a acceptance) error {
-	if err := db.SetEmailMessageSent(id, a.result.ProviderMessageID, a.at); err != nil {
+	err := db.Transaction(func(tx models.Datastore) error {
+		err := tx.SetEmailMessageSent(id, a.result.ProviderMessageID, a.at)
+
+		if err != nil || len(a.result.Blocked) == 0 {
+			return err
+		}
+
+		return tx.SetEmailMessageBounced(id, a.at, strings.Join(a.result.Blocked, ", ")+": blocked by the mail provider")
+	})
+
+	if err != nil {
 		unsaved.Store(id, a)
 
 		return fmt.Errorf("it was sent, but that was not stored: %w", err)

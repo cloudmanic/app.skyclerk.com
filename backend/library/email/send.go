@@ -17,6 +17,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,7 +66,10 @@ const (
 
 // sendTimeout is how long a mail provider may take to answer. Without a limit one lost connection would stop every
 // email after it. It is long because a message that we give up on may have been accepted, and is then sent twice.
-const sendTimeout = 60 * time.Second
+var sendTimeout = 60 * time.Second
+
+// maxFrom is how many characters Postmark takes as the sender, the address included.
+const maxFrom = 255
 
 // Postmark refuses these for good: a request that is not valid, and an address that is blocked after a bounce or
 // a complaint.
@@ -93,7 +97,8 @@ type Message struct {
 
 // Result is what the provider said.
 type Result struct {
-	ProviderMessageID string // blank for SMTP, which gives none
+	ProviderMessageID string   // blank for SMTP, which gives none
+	Blocked           []string // recipients that the provider left out, while the others get the message
 }
 
 // ProviderError is a refusal by the mail provider, with its own code.
@@ -217,11 +222,38 @@ func hasHiddenCopy(m Message) bool {
 }
 
 //
-// formatFrom writes the sender. A business name can hold a comma, a quote or a letter such as é, which a plain
-// join would turn into a broken header.
+// formatFrom writes the sender. A name that is too long loses its end, because the provider would refuse every
+// email of that business.
 //
 func formatFrom(name string) string {
-	return (&mail.Address{Name: name, Address: fromEmail}).String()
+	letters := []rune(name)
+	from := encodeFrom(name)
+
+	for len(from) > maxFrom && len(letters) > 0 {
+		letters = letters[:len(letters)-1]
+		from = encodeFrom(strings.TrimSpace(string(letters)))
+	}
+
+	return from
+}
+
+//
+// encodeFrom joins the name and the address. A business name can hold a comma, a quote or a letter such as é, which
+// a plain join would turn into a broken header.
+//
+func encodeFrom(name string) string {
+	from := (&mail.Address{Name: name, Address: fromEmail}).String()
+
+	if !strings.HasPrefix(from, "=?") {
+		return from
+	}
+
+	// For a script such as Japanese this way to write it is less than half as long, so more of the name fits.
+	if short := mime.BEncoding.Encode("utf-8", name) + " <" + fromEmail + ">"; len(short) < len(from) {
+		return short
+	}
+
+	return from
 }
 
 //
@@ -259,7 +291,30 @@ func sendPostmark(client *postmark.Client, m Message, text string) (Result, erro
 		return Result{}, errors.New("the mail provider gave no message id")
 	}
 
-	return Result{ProviderMessageID: reply.MessageID}, nil
+	return Result{ProviderMessageID: reply.MessageID, Blocked: blockedAddresses(reply.Message)}, nil
+}
+
+// anyAddress finds the addresses in a list such as "ana@acme.example, ben@acme.example."
+var anyAddress = regexp.MustCompile(`[^\s,;<>]+@[^\s,;<>]+`)
+
+//
+// blockedAddresses returns the recipients that Postmark left out of a message that it accepted. It sends no report
+// about them, and only names them in the words of its answer.
+//
+func blockedAddresses(answer string) []string {
+	_, list, found := strings.Cut(answer, "inactive addresses:")
+
+	if !found {
+		return nil
+	}
+
+	blocked := []string{}
+
+	for _, one := range anyAddress.FindAllString(list, -1) {
+		blocked = append(blocked, strings.TrimRight(one, "."))
+	}
+
+	return blocked
 }
 
 //
@@ -422,7 +477,19 @@ func sendSMTP(dialer *gomail.Dialer, m Message, text string) (Result, error) {
 		file.Close()
 	}
 
-	return Result{}, dialer.DialAndSend(buildSMTP(m, text))
+	message := buildSMTP(m, text)
+	done := make(chan error, 1)
+
+	go func() { done <- dialer.DialAndSend(message) }()
+
+	// The library has no time limit of its own once it is connected.
+	select {
+	case err := <-done:
+		return Result{}, err
+
+	case <-time.After(sendTimeout):
+		return Result{}, errors.New("the mail server did not answer in time")
+	}
 }
 
 //

@@ -563,8 +563,10 @@ An email to a customer shows the business as its sender, and a reply goes to the
 | `bounced` | At least one recipient did not get it, or marked it as spam. `error` starts with the address |
 
 - An email is tried at most 5 times. After a failed try the next one waits 1 minute, 5 minutes, 30 minutes and then
-  2 hours, and a little longer while the server sleeps. An address that the provider has blocked fails at once.
-- An email with several recipients has one status. When it bounced for one of them, the others may have it.
+  2 hours, and a little longer while the server sleeps. When the provider has blocked all its addresses, it fails at
+  once.
+- An email with several recipients has one status. When it bounced for one of them, the others may have it. When the
+  provider has blocked only some of them, it is `bounced` as soon as the others are sent theirs.
 - `failed` can still become `delivered` or `bounced`, when the answer of the provider was lost. `bounced` is final.
 - When such an answer is lost and no report comes before the next try, the email goes out twice.
 

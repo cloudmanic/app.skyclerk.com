@@ -33,6 +33,15 @@ func TestUseStandIn01(t *testing.T) {
 		st.Expect(t, result.ProviderMessageID, "provider-1")
 		st.Expect(t, len(mail.Sent()), 1)
 		st.Expect(t, len(mail.Objects()), 0)
+
+		mail.Block("ben@acme.example")
+		result, err = sendMessage(email.Message{To: []string{"ana@acme.example"}, CC: []string{"ben@acme.example"}})
+		st.Expect(t, err, nil)
+		st.Expect(t, result, email.Result{ProviderMessageID: "provider-2", Blocked: []string{"ben@acme.example"}})
+
+		_, err = sendMessage(email.Message{To: []string{"ben@acme.example"}})
+		st.Expect(t, email.IsPermanent(err), true)
+		st.Expect(t, len(mail.Sent()), 2)
 	})
 
 	// The real one sends nothing in a test, and so it gives no id.
