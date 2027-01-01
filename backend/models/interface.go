@@ -24,6 +24,7 @@ type Datastore interface {
 	QueryMeta(model interface{}, params QueryParam) (QueryMetaData, error)
 	QueryWithNoFilterCount(model interface{}, params QueryParam) (int, error)
 	GetQueryMetaData(noLimitCount int, params QueryParam) QueryMetaData
+	FindByClientUuid(dest interface{}, accountId uint, clientUuid *string) (bool, error)
 
 	// Account
 	ClearAccount(accountId uint)
