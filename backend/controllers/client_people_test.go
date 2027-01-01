@@ -301,15 +301,15 @@ func TestGetClientPeople01(t *testing.T) {
 	st.Assert(t, s.changePerson(nora.Id, `{"first_name": "nora", "last_name": "Quist", "email": "zz@acmestudio.example"}`).Code, 200)
 
 	for query, want := range map[string]string{
-		"":                                         "ana@gmail.example leo@acmestudio.example np@acmestudio.example zz@acmestudio.example",
-		"order=name&sort=desc":                     "zz@acmestudio.example np@acmestudio.example leo@acmestudio.example ana@gmail.example",
-		"order=id":                                 "zz@acmestudio.example np@acmestudio.example ana@gmail.example leo@acmestudio.example",
-		"order=updated_at&sort=desc&limit=1":       "zz@acmestudio.example",
-		"limit=2&page=2":                           "np@acmestudio.example zz@acmestudio.example",
-		"search=NORA":                              "np@acmestudio.example zz@acmestudio.example",
-		"search=" + url.QueryEscape("nora q"):      "zz@acmestudio.example",
-		"search=gmail":                             "ana@gmail.example",
-		"search=omar":                              "",
+		"":                                    "ana@gmail.example leo@acmestudio.example np@acmestudio.example zz@acmestudio.example",
+		"order=name&sort=desc":                "zz@acmestudio.example np@acmestudio.example leo@acmestudio.example ana@gmail.example",
+		"order=id":                            "zz@acmestudio.example np@acmestudio.example ana@gmail.example leo@acmestudio.example",
+		"order=updated_at&sort=desc&limit=1":  "zz@acmestudio.example",
+		"limit=2&page=2":                      "np@acmestudio.example zz@acmestudio.example",
+		"search=NORA":                         "np@acmestudio.example zz@acmestudio.example",
+		"search=" + url.QueryEscape("nora q"): "zz@acmestudio.example",
+		"search=gmail":                        "ana@gmail.example",
+		"search=omar":                         "",
 		"updated_since=" + url.QueryEscape(time.Now().Add(-time.Minute).Format(time.RFC3339)): "zz@acmestudio.example",
 	} {
 		w := s.call(s.owner, "GET", path+query, "")

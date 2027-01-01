@@ -1012,12 +1012,12 @@ func TestGetContactsOrder01(t *testing.T) {
 	s.contact(models.Contact{FirstName: "anna", LastName: "Abbott"})
 
 	for query, want := range map[string]string{
-		"order=display_name":                     "anna Abbott, Bright Side, Carl Young, delta Cafe, Echo",
-		"order=display_name&sort=DESC":           "Echo, delta Cafe, Carl Young, Bright Side, anna Abbott",
-		"kind=all&order=display_name&sort=asc":   "anna Abbott, Bright Side, Carl Young, delta Cafe, Echo",
-		"kind=clients&order=display_name":        "Carl Young, Echo",
-		"order=clients_first":                    "Carl Young, Echo, anna Abbott, Bright Side, delta Cafe",
-		"kind=all&order=clients_first&sort=desc": "Echo, Carl Young, delta Cafe, Bright Side, anna Abbott",
+		"order=display_name":                          "anna Abbott, Bright Side, Carl Young, delta Cafe, Echo",
+		"order=display_name&sort=DESC":                "Echo, delta Cafe, Carl Young, Bright Side, anna Abbott",
+		"kind=all&order=display_name&sort=asc":        "anna Abbott, Bright Side, Carl Young, delta Cafe, Echo",
+		"kind=clients&order=display_name":             "Carl Young, Echo",
+		"order=clients_first":                         "Carl Young, Echo, anna Abbott, Bright Side, delta Cafe",
+		"kind=all&order=clients_first&sort=desc":      "Echo, Carl Young, delta Cafe, Bright Side, anna Abbott",
 		"kind=all&order=clients_first&limit=2&page=2": "anna Abbott, Bright Side",
 	} {
 		if got := s.contactNames(query); got != want {
@@ -1041,16 +1041,16 @@ func TestGetContactsSearch01(t *testing.T) {
 	st.Assert(t, s.db.New().Create(&strange).Error, nil)
 
 	for query, want := range map[string]string{
-		"kind=clients&search=PAY@billing":  "Acme Studio",
-		"kind=all&search=nora%20q":         "Acme Studio",
-		"kind=all&search=hello@":           "Acme Studio",
-		"kind=all&search=carl%20young":     "Carl Young",
-		"kind=all&search=%20air%20":        "Hilltop Air",
-		"kind=archived&search=pay@billing": "",
-		"kind=all&search=strange":          "",
-		"search=pay@billing":               "",
-		"search=hello@":                    "",
-		"search=young":                     "Carl Young",
+		"kind=clients&search=PAY@billing":                "Acme Studio",
+		"kind=all&search=nora%20q":                       "Acme Studio",
+		"kind=all&search=hello@":                         "Acme Studio",
+		"kind=all&search=carl%20young":                   "Carl Young",
+		"kind=all&search=%20air%20":                      "Hilltop Air",
+		"kind=archived&search=pay@billing":               "",
+		"kind=all&search=strange":                        "",
+		"search=pay@billing":                             "",
+		"search=hello@":                                  "",
+		"search=young":                                   "Carl Young",
 		"kind=all&order=clients_first&search=a&limit=20": "Acme Studio, Carl Young, Hilltop Air",
 	} {
 		if got := s.contactNames(query); got != want {
@@ -1216,6 +1216,55 @@ func TestUpdateContactClient03(t *testing.T) {
 	st.Expect(t, w.Code, 500)
 	st.Expect(t, gjson.Get(w.Body.String(), "code").String(), "server_error")
 	st.Expect(t, s.stored(acme.Id).IsClient, true)
+}
+
+// busyStore is the database with a fixed answer to what refers to a contact.
+type busyStore struct {
+	models.Datastore
+	use models.ContactUse
+}
+
+//
+// GetContactUse gives the fixed answer.
+//
+func (b busyStore) GetContactUse(accountId uint, contactId uint) (models.ContactUse, error) {
+	return b.use, nil
+}
+
+//
+// Transaction keeps the fixed answer inside a transaction.
+//
+func (b busyStore) Transaction(fn func(tx models.Datastore) error) error {
+	return b.Datastore.Transaction(func(tx models.Datastore) error { return fn(busyStore{tx, b.use}) })
+}
+
+//
+// TestUpdateContactClient04 - a client with projects or invoices stays a client, and nothing else of the body is saved
+// either. Without a change to is_client, they are not in the way.
+//
+func TestUpdateContactClient04(t *testing.T) {
+	s := newRoleTest(t)
+	acme, _, air, _ := s.fourContacts()
+
+	c := &Controller{}
+	c.SetDB(busyStore{s.db, models.ContactUse{Projects: 3, TimeEntries: 42, Invoices: 2}})
+
+	s.router = gin.New()
+	s.router.Use(func(g *gin.Context) {
+		g.Set("accountId", 33)
+		g.Set("userId", int(s.owner.Id))
+	})
+	s.router.PUT("/api/v3/:account/contacts/:id", c.UpdateContact)
+
+	w := s.putContact(acme.Id, `{"name": "Acme Studio", "phone": "555-0199", "is_client": false}`)
+	st.Expect(t, w.Code, 409)
+	st.Expect(t, w.Body.String(), `{"code":"in_use","details":{"invoices":2,"projects":3},"error":"This client has projects or invoices, so it stays a client."}`)
+	st.Expect(t, s.stored(acme.Id).IsClient, true)
+	st.Expect(t, s.stored(acme.Id).Phone, "")
+
+	expectClient(t, s.putContact(acme.Id, `{"name": "Acme Studio", "phone": "555-0199", "is_client": true}`), 200, "Acme Studio", true, false)
+	expectClient(t, s.putContact(acme.Id, `{"name": "Acme Studio"}`), 200, "Acme Studio", true, false)
+	expectClient(t, s.putContact(air.Id, `{"name": "Hilltop Air", "is_client": false}`), 200, "Hilltop Air", false, false)
 }
 
 //
