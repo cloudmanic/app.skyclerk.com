@@ -8,40 +8,23 @@
 package stripe
 
 import (
-	"flag"
 	"fmt"
-	"os"
 	"time"
 
+	"app.skyclerk.com/backend/library/stripe"
 	"app.skyclerk.com/backend/models"
 	"app.skyclerk.com/backend/services"
-	stripe "github.com/stripe/stripe-go"
-	"github.com/stripe/stripe-go/balancetransaction"
-	"github.com/stripe/stripe-go/charge"
-	"github.com/stripe/stripe-go/customer"
+	stripeapi "github.com/stripe/stripe-go/v87"
 )
-
-// init sets default environment variables for stripe functionality during tests
-func init() {
-	// Only set defaults during tests
-	if flag.Lookup("test.v") != nil {
-		setDefaultIfEmpty("STRIPE_SECRET_KEY", "sk_test_default")
-	}
-}
-
-// setDefaultIfEmpty sets an environment variable to a default value if it's not already set
-func setDefaultIfEmpty(key, defaultValue string) {
-	if os.Getenv(key) == "" {
-		os.Setenv(key, defaultValue)
-	}
-}
 
 //
 // Sync will bring in all transactions for a stripe account.
 //
 func Sync(db models.Datastore, connectedAccount models.ConnectedAccounts) {
 	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
+	client, err := stripe.Client()
+
+	if err != nil {
 		services.LogInfo("No STRIPE_SECRET_KEY found in stripe.sync.")
 		return
 	}
@@ -53,66 +36,75 @@ func Sync(db models.Datastore, connectedAccount models.ConnectedAccounts) {
 	lastItem := int64(0)
 	processCount := 0
 
-	// Set stripe key
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	// Turn verbose logging off
-	stripe.DefaultLeveledLogger = &stripe.LeveledLogger{
-		Level: stripe.LevelError,
-	}
-
-	// Set parms
-	params := &stripe.ChargeListParams{
-		CreatedRange: &stripe.RangeQueryParams{
+	// Set parms. Single means that we turn the pages ourselves.
+	params := &stripeapi.ChargeListParams{
+		CreatedRange: &stripeapi.RangeQueryParams{
 			GreaterThan: connectedAccount.StripeLastItem,
 		},
 	}
+	params.Limit = stripeapi.Int64(100)
+	params.Single = true
 
 	// Account we are trying to access. (XXX is Cloudmanic account)
 	if connectedAccount.StripeUserID != "XXXX" {
 		params.SetStripeAccount(connectedAccount.StripeUserID)
 	}
 
-	// Filter
-	params.Filters.AddFilter("limit", "", "100")
+	charges := []*stripeapi.Charge{}
 
-	// This will bering in all charges - auto paging.
-	i := charge.List(params)
-	for i.Next() {
-		c := i.Charge()
+	// This will bering in all charges, page by page, so that each page gets its own time limit.
+	for {
+		ctx, cancel := stripe.Context()
+		page := client.V1Charges.List(ctx, params)
+		cancel()
+
+		// The older charges are on the later pages. Going on without them would skip them for good, so the
+		// account stays as it was and the next sync tries again.
+		if err := page.Err(); err != nil {
+			services.Critical(fmt.Errorf("Error with Stripe charges - Name: %s, Account: %d - %s", connectedAccount.Name, connectedAccount.AccountID, err.Error()))
+			return
+		}
+
+		charges = append(charges, page.Data()...)
+
+		if !page.Meta().HasMore || len(page.Data()) == 0 {
+			break
+		}
+
+		params.StartingAfter = stripeapi.String(charges[len(charges)-1].ID)
+	}
+
+	// Stripe sends the newest first. We go the other way, so that we can stop at any charge with everything
+	// before it done and everything after it still to come.
+	for i := len(charges) - 1; i >= 0; i-- {
+		c := charges[i]
 
 		// Only collect succeeded charges
-		if c.Status != "succeeded" {
+		if c.Status != stripeapi.ChargeStatusSucceeded {
 			continue
 		}
 
-		// Get the balance transaction
-		p := &stripe.BalanceTransactionParams{}
+		// Without these two we know neither the fee nor who paid. Passing the charge would lose it, and coming
+		// back to it later would also bring back entries that the owner deleted. So the import waits here.
+		if c.BalanceTransaction == nil || c.Customer == nil {
+			services.Critical(fmt.Errorf("The Stripe import waits at a charge without a balance transaction or a customer - Charge: %s, Account: %d", c.ID, connectedAccount.AccountID))
 
-		// XXX is Cloudmanic account
-		if connectedAccount.StripeUserID != "XXXX" {
-			p.SetStripeAccount(connectedAccount.StripeUserID)
+			// The next sync asks for what came after the last item, which must not be this same second.
+			if lastItem == c.Created {
+				lastItem--
+			}
+
+			break
 		}
 
-		bt, _ := balancetransaction.Get(c.BalanceTransaction.ID, p)
-
-		// Get the customer
-		y := &stripe.CustomerParams{}
-
-		// XXX is Cloudmanic account
-		if connectedAccount.StripeUserID != "XXXX" {
-			y.SetStripeAccount(connectedAccount.StripeUserID)
-		}
-
-		cust, _ := customer.Get(c.Customer.ID, y)
+		fee := getFee(client, connectedAccount, c.BalanceTransaction.ID)
+		cust := getCustomer(client, connectedAccount, c.Customer.ID)
 
 		// Process this transaction
-		processTransaction(db, connectedAccount, c.ID, (c.Amount - c.AmountRefunded), bt.Fee, c.Created, c.Customer.ID, cust.Email, cust.Name, cust.Description)
+		processTransaction(db, connectedAccount, c.ID, (c.Amount - c.AmountRefunded), fee, c.Created, c.Customer.ID, cust.Email, cust.Name, cust.Description)
 
 		// Flag the last item.
-		if lastItem < c.Created {
-			lastItem = c.Created
-		}
+		lastItem = c.Created
 
 		// Counter
 		processCount++
@@ -131,6 +123,54 @@ func Sync(db models.Datastore, connectedAccount models.ConnectedAccounts) {
 
 	// Logging
 	services.InfoMsg(fmt.Sprintf("Processed %d Stripe items - Name: %s, Account: %d, Last Item: %d", processCount, connectedAccount.Name, connectedAccount.AccountID, lastItem))
+}
+
+//
+// getFee returns what Stripe kept of a charge, in cents. It is zero when Stripe does not tell.
+//
+func getFee(client *stripeapi.Client, connectedAccount models.ConnectedAccounts, ID string) int64 {
+	params := &stripeapi.BalanceTransactionRetrieveParams{}
+
+	// XXX is Cloudmanic account
+	if connectedAccount.StripeUserID != "XXXX" {
+		params.SetStripeAccount(connectedAccount.StripeUserID)
+	}
+
+	ctx, cancel := stripe.Context()
+	defer cancel()
+
+	bt, err := client.V1BalanceTransactions.Retrieve(ctx, ID, params)
+
+	if err != nil {
+		services.Critical(fmt.Errorf("Error with Stripe balance transaction %s - %s", ID, err.Error()))
+		return 0
+	}
+
+	return bt.Fee
+}
+
+//
+// getCustomer returns who paid. It is an empty customer when Stripe does not tell.
+//
+func getCustomer(client *stripeapi.Client, connectedAccount models.ConnectedAccounts, ID string) *stripeapi.Customer {
+	params := &stripeapi.CustomerRetrieveParams{}
+
+	// XXX is Cloudmanic account
+	if connectedAccount.StripeUserID != "XXXX" {
+		params.SetStripeAccount(connectedAccount.StripeUserID)
+	}
+
+	ctx, cancel := stripe.Context()
+	defer cancel()
+
+	cust, err := client.V1Customers.Retrieve(ctx, ID, params)
+
+	if err != nil {
+		services.Critical(fmt.Errorf("Error with Stripe customer %s - %s", ID, err.Error()))
+		return &stripeapi.Customer{}
+	}
+
+	return cust
 }
 
 //

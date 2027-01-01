@@ -1,103 +1,78 @@
 //
 // Date: 5/2/2020
-// Author(s): Spicer Matthews (spicer@skyclerk.// COMBAK: )
+// Author(s): Spicer Matthews (spicer@skyclerk.com)
 // Copyright: 2020 Cloudmanic Labs, LLC. All rights reserved.
-//
-// Notes: the reason this is in the services package is we don't
-// want to conflict with the stripe name space
 //
 
 package stripe
 
 import (
-	"errors"
-	"os"
-
-	stripe "github.com/stripe/stripe-go"
-	"github.com/stripe/stripe-go/card"
+	stripe "github.com/stripe/stripe-go/v87"
 )
 
-//
-// AddCreditCardByToken - Add a new credit card.
-//
+// AddCreditCardByToken puts a card on a customer and returns the card's id. The first card becomes the
+// one that is charged. A later one is charged once the cards before it are deleted.
 func AddCreditCardByToken(custID string, token string) (string, error) {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return "", errors.New("No STRIPE_SECRET_KEY found in AddCreditCardByToken")
-	}
-
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	params := &stripe.CardParams{
-		Customer: stripe.String(custID),
-		Token:    stripe.String(token),
-	}
-
-	// call to stripe to add card
-	c, err := card.New(params)
+	client, err := Client()
 
 	if err != nil {
 		return "", err
 	}
 
-	// Return the new card Id
-	return c.ID, nil
+	ctx, cancel := Context()
+	defer cancel()
+
+	card, err := client.V1Cards.Create(ctx, &stripe.CardCreateParams{
+		Customer: stripe.String(custID),
+		Token:    stripe.String(token),
+	})
+
+	if err != nil {
+		return "", err
+	}
+
+	return card.ID, nil
 }
 
-//
-// ListAllCreditCards List all credit cards on file.
-//
+// ListAllCreditCards returns the ids of all cards on file.
 func ListAllCreditCards(custID string) ([]string, error) {
-	cardList := []string{}
+	client, err := Client()
 
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return nil, errors.New("No STRIPE_SECRET_KEY found in ListAllCreditCards")
+	if err != nil {
+		return nil, err
 	}
 
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
+	ctx, cancel := Context()
+	defer cancel()
 
-	params := &stripe.CardListParams{
-		Customer: stripe.String(custID),
+	params := &stripe.CardListParams{Customer: stripe.String(custID)}
+	params.Limit = stripe.Int64(100)
+
+	cards := []string{}
+
+	for card, err := range client.V1Cards.List(ctx, params).All(ctx) {
+		if err != nil {
+			return nil, err
+		}
+
+		cards = append(cards, card.ID)
 	}
 
-	params.Filters.AddFilter("limit", "", "100")
-
-	list := card.List(params)
-
-	for list.Next() {
-		c := list.Card()
-		cardList = append(cardList, c.ID)
-	}
-
-	// Return the card list
-	return cardList, nil
+	return cards, nil
 }
 
-//
-// DeleteCreditCard will delete credit cards on file.
-//
+// DeleteCreditCard takes a card off a customer.
 func DeleteCreditCard(custID string, cardID string) error {
-	// Make sure we have a STRIPE_SECRET_KEY
-	if len(os.Getenv("STRIPE_SECRET_KEY")) == 0 {
-		return errors.New("No STRIPE_SECRET_KEY found in DeleteCreditCard")
-	}
-
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
-
-	params := &stripe.CardParams{
-		Customer: stripe.String(custID),
-	}
-
-	// Delete card at stripe
-	_, err := card.Del(cardID, params)
+	client, err := Client()
 
 	if err != nil {
 		return err
 	}
 
-	// Return happy
-	return nil
-}
+	ctx, cancel := Context()
+	defer cancel()
 
-/* End File */
+	_, err = client.V1Cards.Delete(ctx, cardID, &stripe.CardDeleteParams{Customer: stripe.String(custID)})
+
+	return err
+}

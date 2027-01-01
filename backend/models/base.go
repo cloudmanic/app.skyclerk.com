@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 
 	"github.com/jinzhu/gorm"
 	env "github.com/jpfuentes2/go-env"
@@ -21,8 +22,9 @@ import (
 
 // Start up the model.
 func init() {
-	// Only load .env file if we're not in a test environment
-	if flag.Lookup("test.v") == nil {
+	// Only load .env file if we're not in a test environment. The flags of "go test" do not exist yet
+	// when this runs, so they cannot tell.
+	if !testing.Testing() {
 		// Get the path to the .env file relative to this source file
 		_, b, _, _ := runtime.Caller(0)
 		basepath := filepath.Dir(b)
@@ -30,15 +32,21 @@ func init() {
 		env.ReadEnv(envPath)
 	}
 
-	// Set defaults for testing when environment variables are not set
+	setDefaults(testing.Testing())
+}
+
+// setDefaults fills in the settings that are missing from the environment.
+func setDefaults(isTest bool) {
 	// Force APP_ENV to test during tests to ensure consistent behavior
-	if flag.Lookup("test.v") != nil {
+	if isTest {
 		os.Setenv("APP_ENV", "test")
+
+		// Only tests get a key. A server without one must know that Stripe is not set up.
+		setDefaultIfEmpty("STRIPE_SECRET_KEY", "sk_test_default")
 	} else {
 		setDefaultIfEmpty("APP_ENV", "test")
 	}
 	setDefaultIfEmpty("STRIPE_CLIENT_ID", "ca_test_default")
-	setDefaultIfEmpty("STRIPE_SECRET_KEY", "sk_test_default")
 	setDefaultIfEmpty("APP_URL", "http://localhost:8080")
 	setDefaultIfEmpty("SITE_URL", "http://localhost:4200")
 	setDefaultIfEmpty("ENCRYPTION_KEY", "test-encryption-key-32-characters")
