@@ -6,11 +6,11 @@
 
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { Billing, BillingInvoice, Me } from '../../api/types'
+import type { Billing, Me, SubscriptionCharge } from '../../api/types'
 import { renderScreen, TEST_ME } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
 import { BillingScreen } from './BillingScreen'
-import { at, JANE, makeBilling, ME_MEMBER, meRoute, SAM, STRIPE_ACTIVE } from './testData'
+import { at, makeBilling, ME_MEMBER, meRoute, SAM_OWNS, STRIPE_ACTIVE } from './testData'
 
 const BILLING = `GET ${at('/account/billing')}`
 const HISTORY = `GET ${at('/account/billing-history')}`
@@ -32,7 +32,7 @@ function inDays(days: number): string {
 
 describe('BillingScreen for a member', () => {
   it('says the owner looks after it, names the owner and asks for no billing data', async () => {
-    const server = mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/users')}`]: json([JANE, SAM]) })
+    const server = mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/members')}`]: json(SAM_OWNS) })
     renderScreen(<BillingScreen />, { route: '/settings/billing' })
     expect(await screen.findByText('For the owner only')).toBeInTheDocument()
     expect(await screen.findByTestId('owner-name')).toHaveTextContent('The owner is Sam Ortiz.')
@@ -177,14 +177,14 @@ describe('BillingScreen when the server fails', () => {
 })
 
 describe('BillingScreen payments', () => {
-  const invoices: BillingInvoice[] = [
+  const charges: SubscriptionCharge[] = [
     { date: '2026-10-09T12:00:00Z', amount: 0, transaction: 'in_1', payment_method: '', invoice_url: '' },
     { date: '2026-12-09T12:00:00Z', amount: 6, transaction: 'in_3', payment_method: 'Visa ending in 4242', invoice_url: 'https://pay.example/in_3' },
     { date: '2026-11-09T12:00:00Z', amount: 60, transaction: 'in_2', payment_method: 'Visa ending in 4242', invoice_url: '' },
   ]
 
   it('lists them newest first with the amount in dollars and a receipt where there is one', async () => {
-    await renderBilling(STRIPE_ACTIVE, { [HISTORY]: json(invoices) })
+    await renderBilling(STRIPE_ACTIVE, { [HISTORY]: json(charges) })
     const first = await screen.findByText('Dec 9, 2026')
     const rows = [first, screen.getByText('Nov 9, 2026'), screen.getByText('Oct 9, 2026')]
     expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -10,6 +10,7 @@ import { contactFixture, entryFixture, fileFixture, labelFixture } from '../../a
 import type { Category } from '../../api/types'
 import { ApiError } from '../../lib/api'
 import { toServerDate } from '../../lib/dates'
+import { CURRENCIES } from '../more/currencies'
 import { amountText, contactProblem, draftFromEntry, draftInput, draftProblems, firstProblem, hasChanges, newDraft, readProblems, withType, type EntryDraft } from './draft'
 
 const SUPPLIES: Category = { id: 9, account_id: 1, name: 'Supplies', type: 'expense', count: 0 }
@@ -30,6 +31,13 @@ describe('starting a form', () => {
     expect(amountText(1234.5, 'en-US')).toBe('1234.50')
     expect(amountText(-1234.5, 'de-DE')).toBe('1234,50')
     expect(amountText(0.1 + 0.2, 'en-US')).toBe('0.30')
+  })
+
+  it('saves an entry that was only opened with the same amount, in every currency on offer', () => {
+    for (const { code, locale } of CURRENCIES) {
+      const draft = { ...draftFromEntry(entryFixture({ amount: 12.5 }), locale), category: SALES }
+      expect([code, Math.abs(draftInput(draft, { locale, files: [] }).amount)]).toEqual([code, 12.5])
+    }
   })
 
   it('fills the form from an expense', () => {

@@ -9,7 +9,7 @@ import { api } from '../lib/api'
 import type { PlanName } from '../lib/config'
 import { orEmpty, realTime } from './normalize'
 import { useAccountQuery, type ReadOptions } from './query'
-import type { Billing, BillingInvoice } from './types'
+import type { Billing, SubscriptionCharge } from './types'
 
 /**
  * Gets how the open business pays. A date the server has no value for is null.
@@ -20,11 +20,10 @@ export async function getBilling(): Promise<Billing> {
 }
 
 /**
- * Gets the past charges: the free trial first, then the charges, newest first. The amounts are whole
- * units of money, because the server drops the cents. It can be slow.
+ * Gets the past charges: the free trial first, then the charges, newest first. It can be slow.
  */
-export async function getBillingHistory(): Promise<BillingInvoice[]> {
-  return orEmpty(await api.get<BillingInvoice[] | null>('/account/billing-history'))
+export async function getBillingHistory(): Promise<SubscriptionCharge[]> {
+  return orEmpty(await api.get<SubscriptionCharge[] | null>('/account/billing-history'))
 }
 
 /**

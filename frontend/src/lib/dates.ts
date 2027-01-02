@@ -110,6 +110,25 @@ export function monthName(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'long' })
 }
 
+/** "Wednesday, Dec 30": the day a page is about. The year is added when it is not this year. */
+export function formatDayTitle(date: Date, now: Date = new Date(), weekday: 'long' | 'short' = 'long'): string {
+  const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+  return date.toLocaleDateString('en-US', { weekday, month: 'short', day: 'numeric', year })
+}
+
+/**
+ * Writes the days from one to another, such as a week: "Dec 21 – 27" or "Dec 28 – Jan 3". The year is added when
+ * neither end is in this year.
+ */
+export function formatDaySpan(from: Date, to: Date, now: Date = new Date()): string {
+  const isThisYear = [from, to].some((day) => day.getFullYear() === now.getFullYear())
+  if (!isThisYear && from.getFullYear() !== to.getFullYear()) return `${formatDate(from)} – ${formatDate(to)}`
+  const start = from.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const isOneMonth = from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth()
+  const end = isOneMonth ? String(to.getDate()) : to.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return `${start} – ${end}${isThisYear ? '' : `, ${to.getFullYear()}`}`
+}
+
 /**
  * Returns "Today", "Yesterday" or the brief date, for the second line of an activity row.
  */
@@ -137,6 +156,55 @@ export function endOfMonth(date: Date = new Date()): Date {
 /** The same day a number of months away, clamped to the first of that month. */
 export function addMonths(date: Date, months: number): Date {
   return new Date(date.getFullYear(), date.getMonth() + months, 1)
+}
+
+/** The day a business starts its week on. */
+export type WeekStart = 'monday' | 'sunday'
+
+/**
+ * Returns the day a number of days away. It counts on the calendar, because a day on which the clocks change does
+ * not have 24 hours.
+ */
+export function addDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
+}
+
+/** The first day of a date's week. */
+export function startOfWeek(date: Date, weekStart: WeekStart): Date {
+  const passed = weekStart === 'sunday' ? date.getDay() : (date.getDay() + 6) % 7
+  return addDays(date, -passed)
+}
+
+/** The last day of a date's week. */
+export function endOfWeek(date: Date, weekStart: WeekStart): Date {
+  return addDays(startOfWeek(date, weekStart), 6)
+}
+
+/** The seven days of a date's week, in order. */
+export function weekDays(date: Date, weekStart: WeekStart): Date[] {
+  const first = startOfWeek(date, weekStart)
+  return Array.from({ length: 7 }, (_, index) => addDays(first, index))
+}
+
+/**
+ * Returns the day a number of days away from a day such as "2027-01-01", in the same form. Text that is no day comes
+ * back as it is.
+ */
+export function addDaysToDay(day: string, days: number): string {
+  const date = parseDay(day)
+  return date ? toDayString(addDays(date, days)) : day
+}
+
+/**
+ * Counts the days from one day to another: 1 from today to tomorrow, and -1 the other way. Gives NaN for text that is
+ * no day.
+ */
+export function daysBetween(fromDay: string, toDay: string): number {
+  const [from, to] = [parseDay(fromDay), parseDay(toDay)].map((date) => {
+    // In UTC the clocks never change, so there every day is equally long and the division has no rest.
+    return date ? Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) : Number.NaN
+  })
+  return (to - from) / 86_400_000
 }
 
 /**

@@ -9,12 +9,12 @@ import { useNavigate } from 'react-router'
 import { changePassword } from '../../api/me'
 import { Pill } from '../../design/buttons'
 import { TextField } from '../../design/fields'
+import { FormSection } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
 import { Screen } from '../../design/screen'
 import { FormError } from '../../design/states'
 import { errorMessage } from '../../lib/api'
 import { hasProblems, PASSWORD_MIN, passwordFieldOf, passwordProblems, type PasswordField, type Problems } from './forms'
-import { FormSection } from './parts'
 
 /**
  * Changes the signed-in person's password.

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"app.skyclerk.com/backend/library/apperr"
 	"app.skyclerk.com/backend/library/avatar"
 	"app.skyclerk.com/backend/library/files"
 	"app.skyclerk.com/backend/library/store/object"
@@ -29,12 +30,13 @@ import (
 type Contact struct {
 	Id            uint      `gorm:"primary_key;column:ContactsId" json:"id"`
 	AccountId     uint      `gorm:"column:ContactsAccountId" sql:"not null" json:"account_id"`
-	UpdatedAt     time.Time `gorm:"column:ContactsUpdatedAt" sql:"not null" json:"_"`
-	CreatedAt     time.Time `gorm:"column:ContactsCreatedAt" sql:"not null" json:"_"`
+	UpdatedAt     time.Time `gorm:"column:ContactsUpdatedAt" sql:"not null" json:"updated_at"`
+	CreatedAt     time.Time `gorm:"column:ContactsCreatedAt" sql:"not null" json:"created_at"`
 	Name          string    `gorm:"column:ContactsName" sql:"not null" json:"name"`
 	FirstName     string    `gorm:"column:ContactsFirstName" sql:"not null" json:"first_name"`
 	LastName      string    `gorm:"column:ContactsLastName" sql:"not null" json:"last_name"`
 	Address       string    `gorm:"column:ContactsAddress" sql:"not null" json:"address"`
+	Address2      string    `gorm:"column:address2" sql:"not null;default:''" json:"address2"`
 	City          string    `gorm:"column:ContactsCity" sql:"not null" json:"city"`
 	State         string    `gorm:"column:ContactsState" sql:"not null" json:"state"`
 	Zip           string    `gorm:"column:ContactsZip" sql:"not null" json:"zip"`
@@ -44,7 +46,7 @@ type Contact struct {
 	AccountNumber string    `gorm:"column:ContactsAccountNumber" sql:"not null" json:"account_number"`
 	Avatar        string    `gorm:"column:ContactsAvatar" sql:"not null" json:"_"`
 	AvatarChecked string    `gorm:"column:ContactsAvatarChecked" sql:"not null;default:'No'" json:"_"` // This means someone has not uploaded an image we have just generated on. So we can update it if we want.
-	AvatarUrl     string    `gorm:"-" json:"avatar_url"`                                                                      // Not stored in DB.
+	AvatarUrl     string    `gorm:"-" json:"avatar_url"`                                               // Not stored in DB.
 	Email         string    `gorm:"column:ContactsEmail" sql:"not null" json:"email"`
 	Twitter       string    `gorm:"column:ContactsTwitter" sql:"not null" json:"twitter"`
 	Facebook      string    `gorm:"column:ContactsFacebook" sql:"not null" json:"facebook"`
@@ -57,7 +59,17 @@ type Contact struct {
 	CardExpire    string    `gorm:"column:ContactsCardExpire" sql:"not null" json:"_"`
 	Country       string    `gorm:"column:ContactsCountry" sql:"not null" json:"country"`
 	StripeCustID  string    `sql:"not null" json:"-"`
+
+	// A client is a contact the business works for. Only a client can be archived.
+	IsClient   bool       `gorm:"column:is_client" sql:"not null;default:0" json:"is_client"`
+	ArchivedAt *time.Time `gorm:"column:archived_at" json:"archived_at"`
 }
+
+// ContactDisplayNameSql is DisplayName in SQL, for lists that sort by the name of a contact.
+const ContactDisplayNameSql = "CASE WHEN ContactsName != '' THEN ContactsName ELSE TRIM(ContactsFirstName || ' ' || ContactsLastName) END"
+
+// ErrContactInLedger is the refusal to delete a contact with ledger entries. The apps know this sentence.
+var ErrContactInLedger = errors.New("Can not delete contact. It is in use by a ledger entry.")
 
 // generateAvatarsWorkerJob struct
 // ContactUsage is a contact together with how the account has used it in the ledger.
@@ -88,6 +100,17 @@ func (Contact) TableName() string {
 }
 
 //
+// DisplayName returns the name a contact goes by: the company, or else the person.
+//
+func (a Contact) DisplayName() string {
+	if name := strings.TrimSpace(a.Name); len(name) > 0 {
+		return name
+	}
+
+	return strings.TrimSpace(a.FirstName + " " + a.LastName)
+}
+
+//
 // Validate for this model.
 //
 func (a Contact) Validate(db Datastore, action string, userId uint, accountId uint, objId uint) error {
@@ -105,7 +128,9 @@ func (a Contact) Validate(db Datastore, action string, userId uint, accountId ui
 //
 func (db *DB) CreateContact(contact *Contact) error {
 	// Run query to save
-	db.Create(&contact)
+	if err := db.Create(&contact).Error; err != nil {
+		return err
+	}
 
 	// Figure out name
 	name := contact.Name
@@ -122,8 +147,9 @@ func (db *DB) CreateContact(contact *Contact) error {
 	}
 
 	// Update DB with the new path of avatar
-	contact.Avatar = avatarPath
-	db.Save(&contact)
+	if err := db.saveContactAvatar(contact, avatarPath); err != nil {
+		return err
+	}
 
 	// Add a signed avatar path
 	contact.AvatarUrl = db.GetSignedFileUrl(contact.Avatar)
@@ -222,6 +248,21 @@ func (db *DB) GetContactByAccountAndId(accountId uint, conId uint) (Contact, err
 }
 
 //
+// FindContact loads a contact with a plain query. GetContactByAccountAndId can upload an avatar, and nothing
+// inside a transaction may use the network.
+//
+func (db *DB) FindContact(accountId uint, contactId uint) (Contact, error) {
+	contact := Contact{}
+	result := db.New().Where("ContactsAccountId = ? AND ContactsId = ?", accountId, contactId).First(&contact)
+
+	if result.RecordNotFound() {
+		return Contact{}, apperr.NotFound("Client")
+	}
+
+	return contact, result.Error
+}
+
+//
 // SearchContactUsage finds the account's contacts whose name holds every word of the query, in
 // any order and any letter case, so "depot home" finds "The Home Depot". The most used contacts
 // come first. Each one says how many ledger entries it has, the date of the last one and the
@@ -243,11 +284,9 @@ func (db *DB) SearchContactUsage(accountId uint, query string, limit int) []Cont
 	args := []interface{}{accountId}
 
 	// The escape keeps a % or _ printed on a receipt from matching every contact.
-	escaper := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-
 	for _, word := range words {
 		sql = sql + `AND (ContactsName || ' ' || ContactsFirstName || ' ' || ContactsLastName) LIKE ? ESCAPE '\' `
-		args = append(args, "%"+escaper.Replace(word)+"%")
+		args = append(args, "%"+escapeLike(word)+"%")
 	}
 
 	sql = sql + "GROUP BY ContactsId ORDER BY entries DESC, ContactsName ASC LIMIT ?"
@@ -284,19 +323,11 @@ func (db *DB) GetContactRecentLedgers(accountId uint, contactId uint, limit int)
 }
 
 //
-// DeleteContactByAccountAndId - Delete a contact by account and id.
+// DeleteContactByAccountAndId deletes a contact and the people of a client. It refuses a contact that something
+// refers to.
 //
 func (db *DB) DeleteContactByAccountAndId(accountId uint, contactId uint) error {
-	// Make query to see if we have ledger entries with this contact
-	if !db.New().Where("LedgerAccountId = ? AND LedgerContactId = ?", accountId, contactId).First(&Ledger{}).RecordNotFound() {
-		return errors.New("Can not delete contact. It is in use by a ledger entry.")
-	}
-
-	// Make query
-	db.New().Where("ContactsAccountId = ? AND ContactsId = ?", accountId, contactId).Delete(Contact{})
-
-	// Return result
-	return nil
+	return db.Transaction(func(tx Datastore) error { return deleteContact(tx, accountId, contactId) })
 }
 
 //
@@ -323,14 +354,41 @@ func (db *DB) ConfirmContactAvatar(contact *Contact) error {
 	}
 
 	// Update DB with the new path of avatar
-	contact.Avatar = avatarPath
-	db.Save(&contact)
-
-	// Return happy
-	return nil
+	return db.saveContactAvatar(contact, avatarPath)
 }
 
 // -------------  helper Functions ------------------ //
+
+//
+// deleteContact does the work of DeleteContactByAccountAndId inside its transaction.
+//
+func deleteContact(tx Datastore, accountId uint, contactId uint) error {
+	use, err := tx.GetContactUse(accountId, contactId)
+
+	if err != nil {
+		return err
+	}
+
+	if err := use.CheckDelete(); err != nil {
+		return err
+	}
+
+	if err := tx.New().Where("account_id = ? AND contact_id = ?", accountId, contactId).Delete(ClientPerson{}).Error; err != nil {
+		return err
+	}
+
+	return tx.New().Where("ContactsAccountId = ? AND ContactsId = ?", accountId, contactId).Delete(Contact{}).Error
+}
+
+//
+// saveContactAvatar stores only the path of the picture. Making one can take seconds, and a save of the whole
+// row would undo what somebody else changed in that time.
+//
+func (db *DB) saveContactAvatar(contact *Contact, path string) error {
+	contact.Avatar = path
+
+	return db.New().Model(&Contact{}).Where("ContactsId = ?", contact.Id).UpdateColumn("ContactsAvatar", path).Error
+}
 
 //
 // GenerateAvatarsForAllMissing - run through all accounts and build an avatar for each contact. That does not have one.
@@ -423,10 +481,9 @@ func (db *DB) GenerateAvatarsForAllMissingWoker(jobs <-chan generateAvatarsWorke
 		}
 
 		// Update DB with the new path of avatar
-		contact := Contact{}
-		db.New().Find(&contact, j.id)
-		contact.Avatar = avatarPath
-		db.Save(&contact)
+		if err := db.saveContactAvatar(&Contact{Id: j.id}, avatarPath); err != nil {
+			services.Critical(err)
+		}
 
 		// Log progress
 		services.Info(fmt.Errorf("Creating avatar for contact AccountId: %d, Id: %d - (%d/%d)", j.accountId, j.id, j.rowCount, j.count))

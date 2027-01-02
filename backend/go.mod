@@ -29,8 +29,7 @@ require (
 	github.com/olekukonko/tablewriter v0.0.1
 	github.com/robfig/cron v1.2.0
 	github.com/ssor/bom v0.0.0-20170718123548-6386211fdfcf
-	github.com/stripe/stripe-go v70.15.0+incompatible
-	github.com/stripe/stripe-go/v71 v71.21.0
+	github.com/stripe/stripe-go/v87 v87.3.0
 	github.com/tidwall/gjson v1.18.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.12.0
@@ -67,6 +66,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.1 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
+	github.com/shopspring/decimal v1.5.0 // indirect
 	github.com/smartystreets/goconvey v1.8.1 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/tidwall/match v1.1.1 // indirect

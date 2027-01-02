@@ -7,6 +7,7 @@
 import { track } from '../lib/analytics'
 import { api } from '../lib/api'
 import { decodeEntities } from '../lib/text'
+import type { GivenRole } from './members'
 import { cleanUser, orEmpty } from './normalize'
 import { useAccountQuery, type ReadOptions } from './query'
 import type { Invite, User } from './types'
@@ -16,6 +17,8 @@ export interface InviteInput {
   first_name: string
   last_name: string
   email: string
+  /** Always sent, because the server makes an admin of somebody who is invited without one. */
+  role: GivenRole
   message?: string
 }
 
@@ -45,7 +48,7 @@ export async function listInvites(): Promise<Invite[]> {
  * people. Anyone else gets an email, and shows among the invitations until they sign up.
  */
 export async function inviteUser(input: InviteInput): Promise<void> {
-  await api.post('/users/invite', { first_name: input.first_name.trim(), last_name: input.last_name.trim(), email: input.email.trim(), message: (input.message ?? '').trim() })
+  await api.post('/users/invite', { first_name: input.first_name.trim(), last_name: input.last_name.trim(), email: input.email.trim(), role: input.role, message: (input.message ?? '').trim() })
   track('user-invite')
 }
 
@@ -55,15 +58,6 @@ export async function inviteUser(input: InviteInput): Promise<void> {
 export async function deleteInvite(id: number): Promise<void> {
   await api.delete(`/user-invite/${id}`)
   track('user-invite-delete')
-}
-
-/**
- * Removes someone from the business. They keep their sign-in and their other businesses. The server
- * does not stop anyone from removing the owner or themselves, so a screen must not offer that.
- */
-export async function deleteUser(id: number): Promise<void> {
-  await api.delete(`/users/${id}`)
-  track('user-delete')
 }
 
 /**

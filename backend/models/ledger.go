@@ -14,6 +14,8 @@ import (
 	"time"
 
 	validation "github.com/go-ozzo/ozzo-validation"
+
+	"app.skyclerk.com/backend/services"
 )
 
 type Ledger struct {
@@ -22,7 +24,7 @@ type Ledger struct {
 	UpdatedAt        time.Time `gorm:"column:LedgerUpdatedAt" sql:"not null" json:"_"`
 	CreatedAt        time.Time `gorm:"column:LedgerCreatedAt" sql:"not null" json:"_"`
 	ContactId        uint      `gorm:"column:LedgerContactId;index:LedgerContactId" sql:"not null" json:"contact_id"`
-	Contact          Contact   `gorm:"foreignkey:LedgerContactId" json:"contact"`
+	Contact          Contact   `gorm:"foreignkey:LedgerContactId;association_autoupdate:false" json:"contact"` // Saving an entry never writes the whole contact. See saveLedgerContact
 	Date             time.Time `gorm:"column:LedgerDate" sql:"not null" json:"date"`
 	AddedById        uint      `gorm:"column:LedgerAddedById" sql:"not null" json:"added_by_id"`
 	Amount           float64   `gorm:"column:LedgerAmount" sql:"not null;type:DECIMAL(12,2)" json:"amount"`
@@ -205,6 +207,36 @@ func (db *DB) AddFileToLedgerEntry(accountId uint, ledgerId uint, fileId uint) e
 // ----------------- Private Helper Funcs -------------- //
 
 //
+// saveLedgerContact writes the fields that an entry may change to its contact, and loads the contact. It returns
+// false when the contact is not in this business. A save of the whole contact would undo what somebody else changes
+// at the same time, such as archiving the client.
+//
+func saveLedgerContact(db *DB, ledger *Ledger) bool {
+	err := db.New().Model(&Contact{}).Where("ContactsAccountId = ? AND ContactsId = ?", ledger.AccountId, ledger.Contact.Id).
+		Updates(map[string]interface{}{
+			"ContactsName":      ledger.Contact.Name,
+			"ContactsFirstName": ledger.Contact.FirstName,
+			"ContactsLastName":  ledger.Contact.LastName,
+			"ContactsEmail":     ledger.Contact.Email,
+		}).Error
+
+	// The entry itself is still worth saving.
+	if err != nil {
+		services.Critical(err)
+	}
+
+	contact, err := db.FindContact(ledger.AccountId, ledger.Contact.Id)
+
+	if err != nil {
+		return false
+	}
+
+	ledger.Contact = contact
+
+	return true
+}
+
+//
 // prepLedgerVars for update or create
 //
 func prepLedgerVars(db *DB, ledger *Ledger) {
@@ -224,29 +256,28 @@ func prepLedgerVars(db *DB, ledger *Ledger) {
 	ledger.Category.Name = strings.Trim(ledger.Category.Name, " ")
 	ledger.Category.Type = strings.Trim(ledger.Category.Type, " ")
 
-	// Setup the contact. If we have a ledger.Contact.Id we assume we are not adding the contact on insert.
+	// Setup the contact. An id that is not of this business counts as no id, and then the name decides.
+	if ledger.Contact.Id != 0 && !saveLedgerContact(db, ledger) {
+		ledger.Contact.Id = 0
+	}
+
 	if ledger.Contact.Id == 0 {
+		// A new contact is never a client, and it is made now, whatever the body says.
+		ledger.Contact.IsClient, ledger.Contact.ArchivedAt = false, nil
+		ledger.Contact.CreatedAt, ledger.Contact.UpdatedAt = time.Time{}, time.Time{}
+
 		if (len(ledger.Contact.FirstName) > 0) || (len(ledger.Contact.LastName) > 0) {
 			db.Where("ContactsAccountId = ? AND ContactsName = ?", ledger.AccountId, ledger.Contact.Name).Or("ContactsAccountId = ? AND ContactsFirstName = ? AND ContactsLastName = ?", ledger.AccountId, ledger.Contact.FirstName, ledger.Contact.LastName).FirstOrCreate(&ledger.Contact)
 		} else {
 			db.Where("ContactsAccountId = ? AND ContactsName = ?", ledger.AccountId, ledger.Contact.Name).FirstOrCreate(&ledger.Contact)
 		}
-	} else {
-		// we only allow uodating certain fields
-		contact := Contact{}
-		db.Find(&contact, ledger.Contact.Id)
-
-		// Override the allowed updated fields.
-		contact.Name = ledger.Contact.Name
-		contact.FirstName = ledger.Contact.FirstName
-		contact.LastName = ledger.Contact.LastName
-		contact.Email = ledger.Contact.Email
-
-		// Reset ledger contact with db contact replacing the allowed updated fields.
-		ledger.Contact = contact
 	}
 
-	// Setup the category. Add the Id if we do not pass one in.
+	// Setup the category. An id that is not of this business counts as no id here too.
+	if _, err := db.GetCategoryByAccountAndId(ledger.AccountId, ledger.Category.Id); err != nil {
+		ledger.Category.Id = 0
+	}
+
 	if ledger.Category.Id == 0 {
 		db.Where("CategoriesAccountId = ? AND CategoriesName = ? AND CategoriesType = ?", ledger.AccountId, ledger.Category.Name, ledger.Category.Type).FirstOrCreate(&ledger.Category)
 	}
@@ -254,16 +285,28 @@ func prepLedgerVars(db *DB, ledger *Ledger) {
 	// Setup the labels
 	for key, row := range ledger.Labels {
 		ledger.Labels[key].AccountId = ledger.AccountId
+
+		if _, err := db.GetLabelByAccountAndId(ledger.AccountId, row.Id); err != nil {
+			ledger.Labels[key].Id = 0
+		}
+
 		db.Where("LabelsAccountId = ? AND LabelsName = ?", ledger.AccountId, strings.Trim(row.Name, " ")).FirstOrCreate(&ledger.Labels[key])
 	}
 
 	// Unassign all files and start over. TODO(spicer): Some how when we delete a file remove it at AWS.
 	db.New().Where("FilesToLedgerLedgerId = ?", ledger.Id).Delete(FilesToLedger{})
 
-	// Setup files (do this just to make sure all the correct data come in)
-	for key, row := range ledger.Files {
-		db.Find(&ledger.Files[key], row.Id)
+	// Setup files (do this just to make sure all the correct data come in). A file that is not of this business is
+	// left out.
+	files := []File{}
+
+	for _, row := range ledger.Files {
+		if file, err := db.GetFileByAccountAndId(ledger.AccountId, row.Id); err == nil {
+			files = append(files, file)
+		}
 	}
+
+	ledger.Files = files
 }
 
 /* End File */

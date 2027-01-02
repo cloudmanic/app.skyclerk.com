@@ -4,19 +4,23 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { version } from '../../../package.json'
+import { memberFixture } from '../../api/testing'
 import type { Me } from '../../api/types'
 import { getSession } from '../../lib/session'
 import { renderScreen, TEST_ACCOUNT, TEST_ME } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
 import { LINKS, MoreScreen } from './MoreScreen'
-import { at, makeBilling, ME_MEMBER, ME_TWO, meRoute, OTHER_ACCOUNT } from './testData'
+import { at, JANE_MEMBER, makeBilling, ME_MEMBER, ME_TWO, meRoute, OTHER_ACCOUNT, SAM_OWNS } from './testData'
 
-/** Draws the More screen for a person, with a trial as their subscription. */
+const MEMBERS = `GET ${at('/members')}`
+
+/** Draws the More screen for a person, with a trial as their subscription. In somebody else's business they are a member. */
 function renderMore(me: Me = TEST_ME, routes: Record<string, Handler> = {}) {
-  const server = mockServer({ ...meRoute(me), [`GET ${at('/account/billing')}`]: json(makeBilling()), ...routes })
+  const members = json(SAM_OWNS)
+  const server = mockServer({ ...meRoute(me), [`GET ${at('/account/billing')}`]: json(makeBilling()), [MEMBERS]: members, 'GET /api/v3/2/members': members, ...routes })
   return { server, ...renderScreen(<MoreScreen />, { route: '/more' }) }
 }
 
@@ -32,14 +36,20 @@ describe('MoreScreen', () => {
     expect(screen.queryByText('Your accounts')).not.toBeInTheDocument()
   })
 
-  it('links to every settings screen, the reports and the help pages', async () => {
+  it('links to the places the phone bar has no room for, every settings screen, the reports and the help pages', async () => {
     renderMore()
+    expect(await screen.findByText('Roles and hourly rates')).toBeInTheDocument()
+    expect(screen.getByText('Invoices').closest('a')).toHaveAttribute('href', '/invoices')
     const links: Record<string, string> = {
+      Time: '/time',
       Profile: '/settings/profile',
       Password: '/settings/password',
+      'Business profile': '/settings/business',
+      'Time settings': '/settings/time',
       'Account settings': '/settings/account',
-      Users: '/settings/users',
-      Contacts: '/settings/contacts',
+      People: '/settings/users',
+      'Clients & contacts': '/settings/clients',
+      Tasks: '/settings/tasks',
       'Categories & labels': '/settings/categories-labels',
       Reports: '/reports',
       'Income statement': '/reports/income-statement',
@@ -53,6 +63,37 @@ describe('MoreScreen', () => {
     expect(screen.getByText('Terms of service').closest('a')).toHaveAttribute('href', LINKS.terms)
     expect(screen.getByText('Privacy policy').closest('a')).toHaveAttribute('href', LINKS.privacy)
     expect(screen.getByText('Privacy policy').closest('a')).toHaveAttribute('target', '_blank')
+  })
+
+  it('has Time and Invoices first, and only where there is no sidebar', async () => {
+    renderMore(ME_TWO)
+    await screen.findByText('Invoices')
+    const work = screen.getByRole('heading', { level: 2, name: 'Your work' }).closest('section') as HTMLElement
+    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Your work')
+    expect(work).toHaveClass('lg:hidden')
+    expect(within(work).getAllByRole('link').map((link) => link.textContent)).toEqual(['TimeHours and timers', 'InvoicesWhat you are owed'])
+  })
+
+  it('shows Invoices to an admin', async () => {
+    renderMore(ME_MEMBER, { [MEMBERS]: json([memberFixture({ role: 'admin' })]) })
+    expect(await screen.findByText('Invoices')).toBeInTheDocument()
+  })
+
+  it('never shows Invoices to a member, also not before the role is known', async () => {
+    let answer: (reply: ReturnType<typeof json>) => void = () => {}
+    renderMore(ME_MEMBER, { [MEMBERS]: () => new Promise((resolve) => (answer = resolve)) })
+    await waitFor(() => expect(screen.getByTestId('person')).toHaveTextContent('Jane Baker'))
+    expect(screen.queryByText('Invoices')).toBeNull()
+    await act(async () => answer(json([memberFixture()])))
+    expect(screen.queryByText('Invoices')).toBeNull()
+    expect(screen.getByText('Time').closest('a')).toHaveAttribute('href', '/time')
+  })
+
+  it('promises nothing for later', async () => {
+    renderMore()
+    await screen.findByText('Invoices')
+    expect(screen.queryByText('Coming later')).toBeNull()
+    expect(screen.queryByText('Time Tracking')).toBeNull()
   })
 
   it('says where the subscription stands beside Billing', async () => {
@@ -77,7 +118,36 @@ describe('MoreScreen', () => {
     expect(server.calls(`GET ${at('/account/billing')}`)).toHaveLength(0)
   })
 
-  it('lists the accounts with the role in each and marks the open one', async () => {
+  it('shows People to an admin once the role is known, and never to a member', async () => {
+    let answer: (reply: ReturnType<typeof json>) => void = () => {}
+    const asked = renderMore(ME_MEMBER, { [`GET ${at('/members')}`]: () => new Promise((resolve) => (answer = resolve)) })
+    await waitFor(() => expect(asked.server.calls(`GET ${at('/members')}`)).toHaveLength(1))
+    expect(screen.queryByText('People')).not.toBeInTheDocument()
+    answer(json([{ ...JANE_MEMBER, role: 'admin' }]))
+    expect(await screen.findByText('People')).toBeInTheDocument()
+    asked.unmount()
+
+    const { server, client } = renderMore(ME_MEMBER)
+    await waitFor(() => expect(client.getQueryState(['account', 1, 'members', 'list', 'active'])?.status).toBe('success'))
+    expect(screen.getByText('Account settings')).toBeInTheDocument()
+    expect(screen.queryByText('People')).not.toBeInTheDocument()
+    expect(server.calls(`GET ${at('/users')}`)).toHaveLength(0)
+  })
+
+  it('shows Clients & contacts and Tasks to the owner, and never to a member', async () => {
+    const asked = renderMore()
+    expect(await screen.findByText('Who you bill and who you pay')).toBeInTheDocument()
+    expect(screen.getByText('The kinds of work you do')).toBeInTheDocument()
+    asked.unmount()
+
+    const { client } = renderMore(ME_MEMBER)
+    await waitFor(() => expect(client.getQueryState(['account', 1, 'members', 'list', 'active'])?.status).toBe('success'))
+    expect(screen.getByText('Categories & labels')).toBeInTheDocument()
+    expect(screen.queryByText('Clients & contacts')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tasks')).not.toBeInTheDocument()
+  })
+
+  it('lists the accounts, says which ones the person owns and marks the open one', async () => {
     renderMore(ME_TWO)
     const open = await screen.findByTestId('account-1')
     expect(open).toHaveAttribute('aria-current', 'true')
@@ -87,7 +157,10 @@ describe('MoreScreen', () => {
     const other = screen.getByTestId('account-2')
     expect(other).not.toHaveAttribute('aria-current')
     expect(other).toHaveTextContent('Second Shop')
-    expect(other).toHaveTextContent('Member')
+    // An admin and a member look the same from here, so nothing is said about either.
+    expect(other).not.toHaveTextContent(/Owner|Admin|Member/)
+    expect(other).toHaveAccessibleName('Switch to Second Shop')
+    expect(open).toHaveAccessibleName('Hilltop Bakery, Owner, open now')
     expect(other).toHaveTextContent('Switch')
   })
 

@@ -8,7 +8,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { signInForTest } from '../test/render'
-import type { Category, Contact, Label, LedgerEntry, StoredFile } from './types'
+import type { BusinessProfile } from './business-profile'
+import type { Member } from './members'
+import type { TimeSettings } from './time'
+import type { Category, Contact, Label, LedgerEntry, StoredFile, Task } from './types'
 
 /**
  * Runs a read hook the way the app does, inside the data cache, so a test can wait for what it loads.
@@ -88,4 +91,80 @@ export function rawEntryFixture(overrides: Record<string, unknown> = {}): Record
 export function entryFixture(overrides: Partial<LedgerEntry> = {}): LedgerEntry {
   const category: Category = { id: 9, account_id: 1, name: 'Supplies', type: 'expense', count: 0 }
   return { ...(rawEntryFixture() as unknown as LedgerEntry), category, ...overrides }
+}
+
+/** The profile of the test business as the server sends it: filled in, with a time zone and without a logo. */
+export function profileFixture(overrides: Partial<BusinessProfile> = {}): BusinessProfile {
+  return {
+    name: 'Hilltop Bakery',
+    address_line1: '410 Alder Street',
+    address_line2: 'Suite 3',
+    city: 'Newberg',
+    state: 'OR',
+    zip: '97132',
+    country: 'United States',
+    phone: '(503) 555-0142',
+    email: 'hello@hilltop.example',
+    website: 'hilltop.example',
+    tax_id: 'EIN 12-3456789',
+    time_zone: 'America/New_York',
+    week_start: 'monday',
+    logo: null,
+    time_zone_is_set: true,
+    currency: 'USD',
+    updated_at: '2027-01-04T18:20:11Z',
+    ...overrides,
+  }
+}
+
+/** A person in the test business as the server sends one: the signed-in person, as a member. */
+export function memberFixture(overrides: Partial<Member> = {}): Member {
+  return {
+    id: 12,
+    user_id: 7,
+    name: 'Jane Baker',
+    first_name: 'Jane',
+    last_name: 'Baker',
+    email: 'jane@example.com',
+    role: 'member',
+    default_rate_cents: null,
+    cost_rate_cents: null,
+    archived_at: null,
+    is_me: true,
+    created_at: '2027-01-04T18:20:11Z',
+    updated_at: '2027-01-04T18:20:11Z',
+    ...overrides,
+  }
+}
+
+/** A task as the server sends one, for tests: billable with a rate, on every new project, and without time. */
+export function taskFixture(overrides: Partial<Task> = {}): Task {
+  return {
+    id: 31,
+    name: 'Consulting',
+    billable_by_default: true,
+    default_rate_cents: 12000,
+    is_default: true,
+    archived_at: null,
+    active_project_count: 5,
+    missing_project_count: 3,
+    time_entry_count: 0,
+    client_uuid: null,
+    ...overrides,
+  }
+}
+
+/** The time settings as the server sends them for a business that never changed them. */
+export function timeSettingsFixture(overrides: Partial<TimeSettings> = {}): TimeSettings {
+  return {
+    time_format: 'hhmm',
+    timer_mode: 'duration',
+    rounding_mode: 'none',
+    rounding_minutes: 15,
+    long_timer_enabled: true,
+    long_timer_hours: 10,
+    lock_date: '',
+    updated_at: null,
+    ...overrides,
+  }
 }

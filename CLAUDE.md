@@ -64,15 +64,21 @@ npm run lint       # oxlint
 - `backend/library/snapclerk/` has Claude read each uploaded receipt and file it in the ledger; the prompt and the tools the model gets are in `reader.go`
 - It runs only when `ANTHROPIC_API_KEY` is set, and never in tests; tests use a stand-in API server (`newFakeAPI` in `reader_test.go`)
 
+### Scheduled jobs
+- A job is one entry in `Jobs()` and one function; the rules a job must follow are above `Job` in `backend/cron/jobs.go`
+- Never start timed work another way: production sleeps without traffic, and only the runner is woken (`.github/workflows/cron-tick.yml` calls `POST /cron/tick`)
+
 ### API Conventions
 - Multi-tenant: URLs include account ID: `/api/v3/{accountId}/...`
 - Authentication: Bearer token in Authorization header
-- JSON responses with `response` wrapper for data
+- Replies are written with the Go package `backend/library/response`; the JSON is the bare object or array, without a wrapper
+- Time and invoicing endpoints follow `docs/api/time-invoicing.md`; read it before you add or change one, and update it in the same pull request
 
 ### Testing
 - Backend: Standard Go testing with `nbio/st` for assertions
 - Test database created/destroyed per test run
 - Mock external services with `gock`
+- Every Stripe call goes through `stripe.Client()` in `backend/library/stripe/client.go`; tests point it at the fake Stripe server in `backend/library/fakestripe` with `stripe.UseServer`
 - Tests should never rely on a .env file Nor should it read a .env file
 
 ### Frontend Structure
@@ -80,7 +86,9 @@ npm run lint       # oxlint
 - `frontend/src/api/` holds typed calls and data hooks; `frontend/src/lib/api.ts` is the server client
 - `frontend/src/features/<area>/` holds the screens; `frontend/src/app/router.tsx` lists every route
 - One test file per source file, beside it (`Thing.tsx` → `Thing.test.tsx`); tests use `src/test/server.ts` and never the network
-- Main routes: `/`, `/ledger`, `/snapclerk`, `/more`, `/reports`, `/settings/*`; signed-out: `/login`, `/register`, `/forgot-password`, `/reset-password`
+- Main routes: `/`, `/ledger`, `/time`, `/projects`, `/invoices`, `/snapclerk`, `/more`, `/reports`, `/settings/*`; signed-out: `/login`, `/register`, `/forgot-password`, `/reset-password`
+- `frontend/src/app/places.tsx` says which place of the sidebar and of the phone bar an address belongs to
+- Pages for people without an account, such as `/i/:token`, go inside `PublicArea` in the router, and their calls use `scope: 'public'`
 
 ## Commit Message Guidelines
 - Create commit messages that are detailed and explain the purpose of the change

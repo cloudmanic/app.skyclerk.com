@@ -5,10 +5,11 @@
 //
 
 import type { ComponentType } from 'react'
-import { Navigate, Outlet, ScrollRestoration, useLocation, type RouteObject } from 'react-router'
+import { generatePath, Navigate, Outlet, ScrollRestoration, useLocation, useParams, type RouteObject } from 'react-router'
 import { LoadingState } from '../design/states'
 import { AppShell, GuestOnly, RequireSignIn } from './AppShell'
 import { Ping } from './Ping'
+import { PublicArea } from './PublicArea'
 import { RouteError } from './RouteError'
 
 /**
@@ -32,11 +33,14 @@ function Root() {
 }
 
 /**
- * Sends an address the app used to have to the one that replaced it, and keeps what came after the `?`.
+ * Sends an address the app used to have to the one that replaced it, and keeps its parts, such as an id, and what came
+ * after the `?`. `query` is put in front of that, where the new screen needs it to show the same thing.
  */
-function Moved({ to }: { to: string }) {
+function Moved({ to, query = '' }: { to: string; query?: string }) {
+  const params = useParams()
   const { search } = useLocation()
-  return <Navigate to={to + search} replace />
+  const all = [query, search.slice(1)].filter(Boolean).join('&')
+  return <Navigate to={generatePath(to, params) + (all && `?${all}`)} replace />
 }
 
 /** What shows while the first screen downloads. */
@@ -67,6 +71,9 @@ export const routes: RouteObject[] = [
       // Emails and bookmarks made before these addresses changed must still arrive.
       { path: 'forget-password', element: <Moved to="/forgot-password" /> },
       { path: 'register/index.html', element: <Moved to="/register" /> },
+      // Only a pull request's sandbox shows the design parts. The setting is read here and not in `config`, so that the
+      // build for production leaves the whole page out.
+      ...(import.meta.env.VITE_PARTS_SHEET === 'true' ? [{ path: 'parts', lazy: screen(() => import('../features/parts/PartsScreen'), (m) => m.PartsScreen) }] : []),
       {
         Component: RequireSignIn,
         children: [
@@ -92,6 +99,9 @@ export const routes: RouteObject[] = [
                   { path: ':id/edit', lazy: screen(() => import('../features/ledger/EntryScreen'), (m) => m.EntryScreen) },
                 ],
               },
+              { path: 'time', lazy: screen(() => import('../features/time/TimeScreen'), (m) => m.TimeScreen) },
+              { path: 'projects', lazy: screen(() => import('../features/projects/ProjectsScreen'), (m) => m.ProjectsScreen) },
+              { path: 'invoices', lazy: screen(() => import('../features/invoices/InvoicesScreen'), (m) => m.InvoicesScreen) },
               {
                 path: 'snapclerk',
                 lazy: screen(() => import('../features/snapclerk/SnapClerkScreen'), (m) => m.SnapClerkScreen),
@@ -101,12 +111,19 @@ export const routes: RouteObject[] = [
               { path: 'settings', element: <Moved to="/more" /> },
               { path: 'settings/profile', lazy: screen(() => import('../features/more/ProfileScreen'), (m) => m.ProfileScreen) },
               { path: 'settings/password', lazy: screen(() => import('../features/more/PasswordScreen'), (m) => m.PasswordScreen) },
+              { path: 'settings/business', lazy: screen(() => import('../features/more/BusinessProfileScreen'), (m) => m.BusinessProfileScreen) },
+              { path: 'settings/time', lazy: screen(() => import('../features/more/TimeSettingsScreen'), (m) => m.TimeSettingsScreen) },
               { path: 'settings/account', lazy: screen(() => import('../features/more/AccountSettingsScreen'), (m) => m.AccountSettingsScreen) },
               { path: 'settings/users', lazy: screen(() => import('../features/more/UsersScreen'), (m) => m.UsersScreen) },
               { path: 'settings/users/add', lazy: screen(() => import('../features/more/InviteUserScreen'), (m) => m.InviteUserScreen) },
-              { path: 'settings/contacts', lazy: screen(() => import('../features/more/ContactsScreen'), (m) => m.ContactsScreen) },
-              { path: 'settings/contacts/new', lazy: screen(() => import('../features/more/ContactEditorScreen'), (m) => m.ContactEditorScreen) },
-              { path: 'settings/contacts/:id', lazy: screen(() => import('../features/more/ContactEditorScreen'), (m) => m.ContactEditorScreen) },
+              { path: 'settings/clients', lazy: screen(() => import('../features/more/ContactsScreen'), (m) => m.ContactsScreen) },
+              // `/settings/clients/new` is this route too. A new client gets its own address while its form is still open,
+              // and a route of its own would start the form again.
+              { path: 'settings/clients/:id', lazy: screen(() => import('../features/more/ContactEditorScreen'), (m) => m.ContactEditorScreen) },
+              { path: 'clients/:id', lazy: screen(() => import('../features/clients/ClientScreen'), (m) => m.ClientScreen) },
+              { path: 'settings/contacts', element: <Moved to="/settings/clients" query="tab=everyone" /> },
+              { path: 'settings/contacts/:id', element: <Moved to="/settings/clients/:id" /> },
+              { path: 'settings/tasks', lazy: screen(() => import('../features/projects/TasksScreen'), (m) => m.TasksScreen) },
               { path: 'settings/categories-labels', lazy: screen(() => import('../features/more/CategoriesLabelsScreen'), (m) => m.CategoriesLabelsScreen) },
               { path: 'settings/billing', lazy: screen(() => import('../features/more/BillingScreen'), (m) => m.BillingScreen) },
               { path: 'support', lazy: screen(() => import('../features/more/SupportScreen'), (m) => m.SupportScreen) },
@@ -116,5 +133,12 @@ export const routes: RouteObject[] = [
         ],
       },
     ],
+  },
+  // Pages for the clients of a business, who have no account here.
+  {
+    Component: PublicArea,
+    ErrorBoundary: RouteError,
+    HydrateFallback: Splash,
+    children: [{ path: 'i/:token', lazy: screen(() => import('../features/public-invoice/PublicInvoiceScreen'), (m) => m.PublicInvoiceScreen) }],
   },
 ]

@@ -44,6 +44,12 @@ describe('ApiError', () => {
     expect(error.fields).toEqual({ name: 'Too long.' })
   })
 
+  it('carries the reason and the facts behind it, and neither unless they are given', () => {
+    const error = new ApiError(409, 'In use.', {}, { code: 'in_use', details: { projects: 2 } })
+    expect(error).toMatchObject({ code: 'in_use', details: { projects: 2 } })
+    expect(new ApiError(400, 'Nope.')).toMatchObject({ code: '', details: {} })
+  })
+
   it('has no field messages unless some are given', () => {
     expect(new ApiError(500, 'Broken.').fields).toEqual({})
   })
@@ -95,6 +101,13 @@ describe('apiUrl', () => {
 
   it('leaves the business out of an address from the top of the server', () => {
     expect(apiUrl('/oauth/token', { scope: 'root' })).toBe('/oauth/token')
+  })
+
+  it('gives a public address from the top of the server too, whether or not a business is open', () => {
+    expect(apiUrl('/public/invoices/abc', { scope: 'public' })).toBe('/public/invoices/abc')
+    signInForTest()
+    config.apiBase = 'https://api.example.test'
+    expect(apiUrl('/public/invoices/abc', { scope: 'public', query: { page: 2 } })).toBe('https://api.example.test/public/invoices/abc?page=2')
   })
 
   it('refuses an address of a business when none is open', () => {
@@ -157,6 +170,15 @@ describe('toApiError', () => {
     expect(error.fields).toEqual({ name: 'The name field is required.' })
   })
 
+  it('keeps the reason and the facts a screen acts on', () => {
+    const body = { error: 'Archive its projects first.', code: 'active_projects', details: { projects: [{ id: 3, name: 'Brand guide' }] } }
+    expect(toApiError(409, body)).toMatchObject({ status: 409, message: 'Archive its projects first.', code: 'active_projects', details: { projects: [{ id: 3, name: 'Brand guide' }] } })
+  })
+
+  it.each([{ error: 'x' }, { error: 'x', code: 7, details: 'none' }, { error: 'x', code: null, details: null }])('has an empty reason for %j', (body) => {
+    expect(toApiError(400, body)).toMatchObject({ message: 'x', code: '', details: {} })
+  })
+
   it('reads the message of an answer that has other keys beside it', () => {
     expect(toApiError(400, { status: 'error', error: 'Sorry, we could not find your session.' }).message).toBe('Sorry, we could not find your session.')
     expect(toApiError(400, { code: 'turnstile_failed', error: 'Please complete the security check and try again.' }).message).toBe('Please complete the security check and try again.')
@@ -201,6 +223,13 @@ describe('api.get', () => {
     const server = mockServer({ 'GET /registration-config': json({ site_key: 'k' }) })
     await api.get('/registration-config', { scope: 'root' })
     expect(server.requests[0].headers).not.toHaveProperty('Authorization')
+  })
+
+  it.each([true, false])('leaves the sign-in out of a public call, signed in: %s', async (signedIn) => {
+    if (signedIn) signInForTest()
+    const server = mockServer({ 'GET /public/invoices/abc': json({ number: 'HS-0042' }) })
+    await expect(api.get('/public/invoices/abc', { scope: 'public' })).resolves.toEqual({ number: 'HS-0042' })
+    expect(server.requests[0].headers).toEqual({ Accept: 'application/json' })
   })
 
   it('sends the query', async () => {
@@ -374,6 +403,14 @@ describe('api.post, api.put and api.delete', () => {
     expect(server.requests[0]).toMatchObject({ path: '/oauth/token', query: { source: 'web' }, body: { username: 'jane@example.com' } })
   })
 
+  it('leaves the sign-in out of a public call that changes something', async () => {
+    signInForTest()
+    const server = mockServer({ 'POST /public/invoices/abc/comments': NO_CONTENT })
+    await api.post('/public/invoices/abc/comments', { text: 'Thanks' }, { scope: 'public' })
+    expect(server.requests[0].body).toEqual({ text: 'Thanks' })
+    expect(server.requests[0].headers).not.toHaveProperty('Authorization')
+  })
+
   it('puts a body as JSON', async () => {
     signInForTest()
     const server = mockServer({ 'PUT /api/v3/1/labels/9': json({ id: 9, name: 'Shop' }) })
@@ -420,6 +457,13 @@ describe('api.blob', () => {
     expect(file.type).toBe('application/pdf')
     expect(server.requests[0].headers).toMatchObject({ Authorization: 'Bearer test-token' })
     expect(server.requests[0].query).toEqual({ start: '2026-01-01' })
+  })
+
+  it('gets a public file without the sign-in', async () => {
+    signInForTest()
+    const server = mockServer({ 'GET /public/invoices/abc/pdf': { body: new Blob(['%PDF-1.7'], { type: 'application/pdf' }) } })
+    expect(await (await api.blob('/public/invoices/abc/pdf', { scope: 'public' })).text()).toBe('%PDF-1.7')
+    expect(server.requests[0].headers).not.toHaveProperty('Authorization')
   })
 
   it('fails with the server\'s message when the file cannot be made', async () => {

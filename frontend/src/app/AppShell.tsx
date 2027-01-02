@@ -7,7 +7,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { setFirstTimeZone, useBusinessProfile, useKeepBusinessProfile } from '../api/business-profile'
 import { logout, useAccount, useMe } from '../api/core'
+import { useRole } from '../api/members'
 import { Pill } from '../design/buttons'
 import { ScreenEnvProvider } from '../design/screen'
 import { EmptyState, ErrorState, LoadingState } from '../design/states'
@@ -15,6 +17,7 @@ import { ApiError, errorMessage } from '../lib/api'
 import { MoneyFormatContext } from '../lib/money'
 import { safeRedirect } from '../lib/redirect'
 import { isSignedIn, setAccountId, signedOutByChoice, useSession } from '../lib/session'
+import { browserTimeZone } from '../lib/timezones'
 import { AddChooser } from './AddChooser'
 import { BottomBar } from './BottomBar'
 import { isPlaceRoot, PLACES, placeOf } from './places'
@@ -51,6 +54,28 @@ export function GuestOnly() {
 }
 
 /**
+ * Gives a business without a time zone the one of this browser. The server works out which day is today from
+ * it, and most people never open the screen where it can be set.
+ */
+function useFirstTimeZone() {
+  const { account } = useAccount()
+  const { canManage } = useRole()
+  const { data: profile } = useBusinessProfile({ enabled: canManage })
+  const keep = useKeepBusinessProfile()
+  const asked = useRef(new Set<number>())
+  const isUnset = profile?.time_zone_is_set === false
+  const accountId = account?.id
+
+  useEffect(() => {
+    const zone = browserTimeZone()
+    if (!accountId || !canManage || !isUnset || !zone || asked.current.has(accountId)) return
+    asked.current.add(accountId)
+    // Nobody asked for this, so a failure stays quiet. The next visit tries again.
+    keep(setFirstTimeZone(zone)).catch(() => undefined)
+  }, [accountId, canManage, isUnset, keep])
+}
+
+/**
  * The frame around every signed-in screen: the sidebar on a wide screen, the bottom bar on a narrow one,
  * and the sheets that add and edit entries.
  */
@@ -61,6 +86,7 @@ export function AppShell() {
   const { pathname } = useLocation()
   const meQuery = useMe()
   const { me, account, accounts } = useAccount()
+  useFirstTimeZone()
   const [sheet, setSheet] = useState<ShellSheet | null>(null)
 
   const shell = useMemo<Shell>(

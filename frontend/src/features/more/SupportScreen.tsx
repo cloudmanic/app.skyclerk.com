@@ -9,11 +9,11 @@ import { AtSign, BookOpen, FileText, Hand, Mail, Newspaper, Receipt, ThumbsUp } 
 import { useAccount } from '../../api/core'
 import { pillClass } from '../../design/buttons'
 import { NoteField } from '../../design/fields'
-import { Columns, RowGroup } from '../../design/groups'
+import { Columns, FormSection, RowGroup } from '../../design/groups'
 import { Screen } from '../../design/screen'
 import { config } from '../../lib/config'
 import { LINKS } from './MoreScreen'
-import { FormSection, LinkRow } from './parts'
+import { LinkRow } from './parts'
 
 const ICON = { size: 20, strokeWidth: 2.3, 'aria-hidden': true } as const
 

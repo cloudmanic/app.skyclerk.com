@@ -1,0 +1,38 @@
+#
+# Date: 2027-01-01
+# Author(s): Spicer Matthews
+# Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
+#
+# Wakes the production server, which sleeps without traffic, and has it run the scheduled jobs that
+# are due.
+
+name: Cron Tick
+on:
+  schedule:
+    # Not on the full hour, when GitHub is busiest and starts scheduled workflows late.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cron-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    name: Run due jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Forks have no secret and no server to wake.
+    if: github.repository == 'cloudmanic/app.skyclerk.com'
+    steps:
+      - name: Call the server
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET"
+          curl --fail --silent --show-error \
+            --retry 3 --retry-delay 10 --retry-all-errors --max-time 90 \
+            -X POST -H "X-Cron-Secret: $CRON_SECRET" \
+            https://app.skyclerk.com/cron/tick

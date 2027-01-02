@@ -12,7 +12,9 @@ import (
 	"math/rand"
 	"time"
 
+	"app.skyclerk.com/backend/library/day"
 	"app.skyclerk.com/backend/library/helpers"
+	"app.skyclerk.com/backend/library/invoicing"
 	"app.skyclerk.com/backend/models"
 )
 
@@ -112,6 +114,24 @@ func GetRandomUser(accountId int64) models.User {
 }
 
 //
+// GetRandomAccountMember returns an admin with random rates. To open the account the person also needs a row in
+// acct_to_users. AddUserToAccount writes both.
+//
+func GetRandomAccountMember(accountId int64, userId uint) models.AccountMember {
+	rates := []int64{4500, 7500, 9000, 12500, 15000}
+
+	member := models.AccountMember{
+		AccountId:        uint(accountId),
+		UserId:           userId,
+		Role:             models.RoleAdmin,
+		DefaultRateCents: rates[rand.Intn(len(rates))],
+		CostRateCents:    rates[rand.Intn(len(rates))] / 2,
+	}
+
+	return member
+}
+
+//
 // GetRandomLedger returns a random ledger.
 //
 func GetRandomLedger(accountId int64) models.Ledger {
@@ -163,6 +183,28 @@ func GetRandomContact(accountId int64) models.Contact {
 }
 
 //
+// GetRandomClientPerson returns somebody at a client who receives the invoices.
+//
+func GetRandomClientPerson(accountId int64, contactId uint) models.ClientPerson {
+	first := []string{"Nora", "Leo", "Ana", "Omar", "Priya"}
+	last := []string{"Quist", "Park", "Ruiz", "Haddad", "Nair"}
+	title := []string{"Accounts payable", "Owner", "Office manager"}
+
+	person := models.ClientPerson{
+		AccountId: uint(accountId),
+		ContactId: contactId,
+		FirstName: first[rand.Intn(len(first))],
+		LastName:  last[rand.Intn(len(last))],
+		Email:     helpers.RandStr(16) + "@example.com",
+		Title:     title[rand.Intn(len(title))],
+		Phone:     "(503) 555-0190",
+		InvoiceTo: true,
+	}
+
+	return person
+}
+
+//
 // GetRandomCategory returns a random category.
 //
 func GetRandomCategory(accountId int64) models.Category {
@@ -178,6 +220,97 @@ func GetRandomCategory(accountId int64) models.Category {
 	}
 
 	return category
+}
+
+//
+// GetRandomTask returns a random task. Its name has random letters, because a business has each name only once.
+//
+func GetRandomTask(accountId int64) models.Task {
+	rates := []int64{0, 6500, 9000, 11000, 15000}
+	name := []string{"Copywriting", "Photography", "Research", "Support", "Training"}
+
+	task := models.Task{
+		AccountId:         uint(accountId),
+		Name:              name[rand.Intn(len(name))] + " " + helpers.RandStr(8),
+		BillableByDefault: rand.Intn(2) == 1,
+		DefaultRateCents:  rates[rand.Intn(len(rates))],
+		IsDefault:         rand.Intn(2) == 1,
+	}
+
+	return task
+}
+
+//
+// GetRandomProject returns a project that is billed by the hour. Its name has random letters, because a client has
+// each name only once among its active projects. It has no tasks, so nobody can track time to it.
+//
+func GetRandomProject(accountId int64, contactId uint) models.Project {
+	rates := []int64{6500, 9000, 11000, 15000}
+	name := []string{"Website refresh", "Brand guide", "Annual report", "Care plan", "Photo library"}
+
+	project := models.Project{
+		AccountId:                 uint(accountId),
+		ContactId:                 contactId,
+		Name:                      name[rand.Intn(len(name))] + " " + helpers.RandStr(8),
+		Type:                      models.ProjectTimeMaterials,
+		BillBy:                    models.BillByProject,
+		RateCents:                 rates[rand.Intn(len(rates))],
+		BudgetBy:                  models.BudgetByNone,
+		BudgetIncludesNonBillable: true,
+		BudgetAlertPercent:        models.DefaultBudgetAlertPercent,
+		FeeSchedule:               models.FeeScheduleSingle,
+	}
+
+	return project
+}
+
+//
+// GetRandomTimeEntry returns finished, billable time of one person that is on no invoice.
+//
+func GetRandomTimeEntry(accountId int64, userId uint, projectId uint, taskId uint) models.TimeEntry {
+	seconds := int64(rand.Intn(16)+1) * 15 * 60
+
+	entry := models.TimeEntry{
+		AccountId:      uint(accountId),
+		UserId:         userId,
+		ProjectId:      projectId,
+		TaskId:         taskId,
+		Date:           day.Day("2027-01-04").AddDays(rand.Intn(28)),
+		Seconds:        seconds,
+		RoundedSeconds: seconds,
+		Billable:       true,
+		RateCents:      11000,
+	}
+
+	return entry
+}
+
+//
+// GetRandomInvoice returns a draft for a client, with a number and an amount that fit together. It has no lines.
+//
+func GetRandomInvoice(accountId int64, contactId uint) models.Invoice {
+	value := int64(rand.Intn(900000) + 100000)
+	total := int64(rand.Intn(5000)+1) * 100
+	issued := day.Day("2027-01-04").AddDays(rand.Intn(28))
+
+	return models.Invoice{
+		AccountId:     uint(accountId),
+		ContactId:     contactId,
+		Number:        fmt.Sprintf("INV-%d", value),
+		NumberHead:    "INV-",
+		NumberValue:   value,
+		State:         models.InvoiceDraft,
+		IssueDate:     issued,
+		DueDate:       issued.AddDays(30),
+		Terms:         invoicing.TermsNet30,
+		Currency:      "USD",
+		SubtotalCents: total,
+		TotalCents:    total,
+		DueCents:      total,
+		PublicToken:   helpers.RandStr(32),
+		OnlineState:   models.InvoiceOnlineNone,
+		Source:        models.InvoiceSourceBlank,
+	}
 }
 
 //

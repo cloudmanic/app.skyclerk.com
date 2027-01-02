@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"app.skyclerk.com/backend/library/realip"
@@ -78,6 +79,7 @@ func (t *Controller) UpdateAccount(c *gin.Context) {
 	ownerId := gjson.Get(string(body), "owner_id").Int()
 
 	// Update object
+	isNewOwner := account.OwnerId != uint(ownerId)
 	account.OwnerId = uint(ownerId)
 	account.Name = strings.Trim(name, " ")
 	account.Locale = strings.Trim(locale, " ")
@@ -92,8 +94,24 @@ func (t *Controller) UpdateAccount(c *gin.Context) {
 		return
 	}
 
-	// Update Account
-	t.db.New().Save(&account)
+	// Only these columns are written. Saving the whole row could bring back the owner of a moment ago, when
+	// another request has just handed the account over.
+	err = t.db.Transaction(func(tx models.Datastore) error {
+		if isNewOwner {
+			if err := tx.TransferOwnership(accountId, account.OwnerId); err != nil {
+				return err
+			}
+		}
+
+		changes := map[string]interface{}{"name": account.Name, "locale": account.Locale, "currency": account.Currency}
+
+		return tx.New().Model(&models.Account{}).Where("id = ?", accountId).Updates(changes).Error
+	})
+
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 
 	// Get account - Refresh the data.
 	accountNew, err := t.db.GetAccountById(accountId)
@@ -166,6 +184,11 @@ func (t *Controller) ClearAccount(c *gin.Context) {
 	// Put default categories back in.
 	t.db.LoadDefaultCategories(account.Id)
 
+	// The next start adds the tasks when this fails, so it does not stop the request.
+	if err := t.db.LoadDefaultTasks(account.Id); err != nil {
+		services.Critical(err)
+	}
+
 	// Return happy.
 	c.JSON(http.StatusNoContent, nil)
 }
@@ -227,6 +250,22 @@ func (t *Controller) DeleteAccount(c *gin.Context) {
 }
 
 //
+// createAccount stores a new account and lets its owner in. Both succeed or both fail, because nobody could
+// open an account without an owner.
+//
+func (t *Controller) createAccount(acct *models.Account) error {
+	return t.db.Transaction(func(tx models.Datastore) error {
+		if err := tx.New().Save(acct).Error; err != nil {
+			return err
+		}
+
+		_, err := tx.AddUserToAccount(acct.Id, acct.OwnerId, models.RoleOwner)
+
+		return err
+	})
+}
+
+//
 // NewAccount will create a new account from an account that is already set.
 // Sometimes users want to have more accounts under the same billing profile.
 //
@@ -249,14 +288,11 @@ func (t *Controller) NewAccount(c *gin.Context) {
 		Name:         strings.Trim(name, " "),
 		LastActivity: time.Now(),
 	}
-	t.db.New().Save(&acct)
 
-	// Add the account look up.
-	au := models.AcctToUsers{
-		AccountId: acct.Id,
-		UserId:    uint(userID),
+	if err := t.createAccount(&acct); err != nil {
+		response.Fail(c, err)
+		return
 	}
-	t.db.New().Save(&au)
 
 	// Get Billing profile by account id.
 	billing, err := t.db.GetBillingByAccountId(accountID)
@@ -273,6 +309,11 @@ func (t *Controller) NewAccount(c *gin.Context) {
 
 	// Put default categories in.
 	t.db.LoadDefaultCategories(acct.Id)
+
+	// The next start adds the tasks when this fails, so it does not stop the request.
+	if err := t.db.LoadDefaultTasks(acct.Id); err != nil {
+		services.Critical(err)
+	}
 
 	// Get the new account.
 	a, err := t.db.GetAccountById(acct.Id)
@@ -330,6 +371,9 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 		return
 	}
 
+	// Only now read the billing profile, so that a second press sees what the first one did.
+	defer lockBilling(account.BillingId)()
+
 	// Get Billing profile by account id.
 	billing, err := t.db.GetBillingByAccountId(accountID)
 
@@ -341,8 +385,9 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 
 	// Create a new stripe customer.
 	custID := billing.StripeCustomer
+	isNew := len(custID) == 0
 
-	if len(billing.StripeCustomer) == 0 {
+	if isNew {
 		custID, err = stripe.AddCustomer(user.FirstName, user.LastName, user.Email, int(accountID))
 
 		if err != nil {
@@ -352,34 +397,49 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 		}
 	}
 
-	// Delete all cards on file with stripe.
-	cards, err := stripe.ListAllCreditCards(custID)
+	// Add the new card before the old ones go, so that a card that is declined changes nothing.
+	cardID, err := stripe.AddCreditCardByToken(custID, token)
 
 	if err != nil {
-		services.Critical(errors.New(fmt.Sprintf("Error with Stripe listng cards. AccountId: %d - %s", accountID, err.Error())))
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown error. Please contact help@skyclerk.com."})
+		services.Critical(fmt.Errorf("Error with Stripe new card. AccountId: %d - %s", accountID, err.Error()))
+		if isNew {
+			dropNewCustomer(accountID, custID)
+		}
+
+		// The bank's own words help the owner. Any other message is about our request.
+		message := stripe.DeclineMessage(err)
+
+		if len(message) == 0 {
+			message = "Unknown error. Please contact help@skyclerk.com."
+		}
+
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
 		return
 	}
 
-	for _, row := range cards {
-		err = stripe.DeleteCreditCard(custID, row)
+	// Delete the other cards on file. Stripe charges the one that is left.
+	if !isNew {
+		cards, err := stripe.ListAllCreditCards(custID)
 
 		if err != nil {
-			services.Critical(errors.New(fmt.Sprintf("Error with Stripe delete card. AccountId: %d - %s", accountID, err.Error())))
+			services.Critical(errors.New(fmt.Sprintf("Error with Stripe listng cards. AccountId: %d - %s", accountID, err.Error())))
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown error. Please contact help@skyclerk.com."})
 			return
 		}
-	}
 
-	// Add card to customer.
-	_, err = stripe.AddCreditCardByToken(custID, token)
+		for _, row := range cards {
+			if row == cardID {
+				continue
+			}
 
-	if err != nil {
-		stripe.DeleteCustomer(custID)
-		stripeErr := gjson.Get(err.Error(), "message").String()
-		services.Critical(fmt.Errorf("Error with Stripe new card. AccountId: %d - %s", accountID, err.Error()))
-		c.JSON(http.StatusBadRequest, gin.H{"error": stripeErr})
-		return
+			err = stripe.DeleteCreditCard(custID, row)
+
+			if err != nil {
+				services.Critical(errors.New(fmt.Sprintf("Error with Stripe delete card. AccountId: %d - %s", accountID, err.Error())))
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown error. Please contact help@skyclerk.com."})
+				return
+			}
+		}
 	}
 
 	// Get planID yearly or monthly
@@ -397,7 +457,12 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 		subID, err = stripe.AddSubscription(custID, planID, "", false)
 
 		if err != nil {
-			services.Critical(errors.New(fmt.Sprintf("Error with Stripe new subscription. AccountId: %d - %s", accountID, err.Error())))
+			// When only Stripe's answer got lost, the first charge was made. The customer's id is how to find it.
+			services.Critical(fmt.Errorf("Error with Stripe new subscription, look for a charge to refund. AccountId: %d, Customer: %s - %s", accountID, custID, err.Error()))
+			if isNew {
+				dropNewCustomer(accountID, custID)
+			}
+
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown error. Please contact help@skyclerk.com."})
 			return
 		}
@@ -418,6 +483,30 @@ func (t *Controller) NewStripeToken(c *gin.Context) {
 
 	// Return happy.
 	c.JSON(http.StatusNoContent, nil)
+}
+
+//
+// dropNewCustomer deletes a customer that a failed request made. We keep no note of that customer, so a
+// subscription that Stripe did start would be charged without anyone here knowing.
+//
+func dropNewCustomer(accountID uint, custID string) {
+	if err := stripe.DeleteCustomer(custID); err != nil {
+		services.Critical(fmt.Errorf("Error with Stripe delete customer. AccountId: %d, Customer: %s - %s", accountID, custID, err.Error()))
+	}
+}
+
+// billingLocks holds one lock for each billing profile.
+var billingLocks sync.Map
+
+//
+// lockBilling lets one request at a time change a billing profile, and returns the function that ends its
+// turn. Two at once would each start a subscription, or delete each other's card.
+//
+func lockBilling(ID uint) func() {
+	lock, _ := billingLocks.LoadOrStore(ID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+
+	return lock.(*sync.Mutex).Unlock
 }
 
 //
@@ -455,6 +544,8 @@ func (t *Controller) ChangeSubscription(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "You must be the account owner."})
 		return
 	}
+
+	defer lockBilling(account.BillingId)()
 
 	// Get Billing profile by account id.
 	billing, err := t.db.GetBillingByAccountId(accountID)
@@ -541,17 +632,23 @@ func (t *Controller) GetBilling(c *gin.Context) {
 		return
 	}
 
-	// Statement stuff.
-	billing.CurrentPeriodStart = time.Unix(stripeCustomer.Subscriptions.Data[0].CurrentPeriodStart, 0)
-	billing.CurrentPeriodEnd = time.Unix(stripeCustomer.Subscriptions.Data[0].CurrentPeriodEnd, 0)
+	// Statement stuff. A plan that has ended has no period that is paid for.
+	if len(billing.StripeSubscription) > 0 && !stripeCustomer.Deleted {
+		subscription, err := stripe.GetSubscription(billing.StripeSubscription)
 
-	// Do we have a credit card on file
-	if stripeCustomer.Sources.ListMeta.TotalCount > 0 {
-		billing.CardBrand = string(stripeCustomer.Sources.Data[0].Card.Brand)
-		billing.CardLast4 = stripeCustomer.Sources.Data[0].Card.Last4
-		billing.CardExpMonth = int(stripeCustomer.Sources.Data[0].Card.ExpMonth)
-		billing.CardExpYear = int(stripeCustomer.Sources.Data[0].Card.ExpYear)
+		if err != nil {
+			services.Critical(fmt.Errorf("GetBilling: Error with Stripe subscription. AccountId: %d - %s", accountID, err.Error()))
+		} else if !subscription.Ended {
+			billing.CurrentPeriodStart = subscription.PeriodStart
+			billing.CurrentPeriodEnd = subscription.PeriodEnd
+		}
 	}
+
+	// The card is empty when there is none on file.
+	billing.CardBrand = stripeCustomer.Card.Brand
+	billing.CardLast4 = stripeCustomer.Card.Last4
+	billing.CardExpMonth = stripeCustomer.Card.ExpMonth
+	billing.CardExpYear = stripeCustomer.Card.ExpYear
 
 	// Return happy JSON
 	c.JSON(200, billing)
@@ -600,53 +697,73 @@ func (t *Controller) GetBillingHistory(c *gin.Context) {
 		InvoiceURL:    "",
 	})
 
-	// If we have stripe key do this.
-	if len(os.Getenv("STRIPE_SECRET_KEY")) > 0 {
-		// Get charges by customer
-		charges, err := stripe.GetChargesByCustomer(billing.StripeCustomer)
+	// Without a customer nothing was ever charged.
+	if len(billing.StripeCustomer) == 0 {
+		c.JSON(200, invoices)
+		return
+	}
 
-		if err != nil {
-			services.Critical(fmt.Errorf("GetChargesByCustomer: Billing account not found. AccountId: %d", accountID))
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Account not found (001)."})
-			return
+	// Get charges by customer
+	charges, err := stripe.GetChargesByCustomer(billing.StripeCustomer)
+
+	if errors.Is(err, stripe.ErrNotConfigured) {
+		c.JSON(200, invoices)
+		return
+	}
+
+	if err != nil {
+		services.Critical(fmt.Errorf("GetChargesByCustomer: Error with Stripe charges. AccountId: %d - %s", accountID, err.Error()))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Account not found (001)."})
+		return
+	}
+
+	// The charges are worth showing without their links, so this error does not stop us.
+	paid, err := stripe.GetInvoicesByPayment(billing.StripeCustomer)
+
+	if err != nil {
+		services.Critical(fmt.Errorf("GetBillingHistory: Error with Stripe invoices. AccountId: %d - %s", accountID, err.Error()))
+	}
+
+	// Loop through and add invoices
+	for _, row := range charges {
+
+		// Build invoice object
+		tmp := Invoice{
+			Date:          row.Created,
+			Amount:        float64(row.Amount) / 100,
+			Transaction:   "Charge",
+			PaymentMethod: "",
+			InvoiceURL:    "",
 		}
 
-		// Loop through and add invoices
-		for _, row := range charges {
-
-			// Build invoice object
-			tmp := Invoice{
-				Date:          time.Unix(row.Created, 0),
-				Amount:        float64(row.Amount / 100),
-				Transaction:   "Charge",
-				PaymentMethod: string(row.Source.Card.Brand) + " ending " + string(row.Source.Card.Last4),
-				InvoiceURL:    "",
-			}
-
-			// is this a refund?
-			if row.Refunded {
-				tmp.Amount = float64(row.AmountRefunded/100) * -1
-				tmp.Transaction = tmp.Transaction + " Refund"
-			}
-
-			// Add invoice information
-			if row.Invoice != nil {
-				inv, err := stripe.GetInvoice(row.Invoice.ID)
-
-				if err == nil {
-					tmp.InvoiceURL = inv.InvoicePDF
-
-					// Get the date range
-					start := time.Unix(inv.Lines.Data[0].Period.Start, 0).Format("1/2/06")
-					end := time.Unix(inv.Lines.Data[0].Period.End, 0).Format("1/2/06")
-					tmp.Transaction = "Subscription " + start + " - " + end
-				}
-
-			}
-
-			invoices = append(invoices, tmp)
+		// Something other than a card can pay too.
+		if len(row.CardLast4) > 0 {
+			tmp.PaymentMethod = row.CardBrand + " ending " + row.CardLast4
 		}
 
+		// is this a refund?
+		if row.Refunded {
+			tmp.Amount = float64(row.AmountRefunded) / 100 * -1
+			tmp.Transaction = tmp.Transaction + " Refund"
+		}
+
+		// Add invoice information
+		inv, found := paid[row.PaymentIntentID]
+
+		if !found {
+			inv, found = paid[row.ID]
+		}
+
+		if found {
+			tmp.InvoiceURL = inv.PDF
+
+			// Get the date range
+			if !inv.PeriodStart.IsZero() && !inv.PeriodEnd.IsZero() {
+				tmp.Transaction = "Subscription " + inv.PeriodStart.Format("1/2/06") + " - " + inv.PeriodEnd.Format("1/2/06")
+			}
+		}
+
+		invoices = append(invoices, tmp)
 	}
 
 	// Return happy JSON

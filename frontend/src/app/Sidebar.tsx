@@ -8,14 +8,17 @@ import type { ReactNode } from 'react'
 import { Camera, ChevronsUpDown, Minus, Plus } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { switchAccount, useAccount } from '../api/core'
+import { useRole } from '../api/members'
 import { useOverlay } from '../design/overlays'
 import { Blob, Swipe } from '../design/pen'
 import { cx } from '../lib/cx'
-import { PLACES, PlaceGlyph, placeOf } from './places'
+import { PlaceGlyph, placeOf, placesFor } from './places'
 import { useShell } from './shell-context'
+import { mayLeaveForm } from './useLeaveGuard'
 
 /**
- * Returns the function that asks which business to open, and opens it.
+ * Returns the function that asks which business to open, and opens it. A form with changes is asked about first, because it
+ * belongs to the business that is open now.
  */
 export function usePickAccount(): () => Promise<void> {
   const overlay = useOverlay()
@@ -26,16 +29,17 @@ export function usePickAccount(): () => Promise<void> {
       options: accounts.map((item) => ({ value: item.id, label: item.name, detail: item.starred ? 'Starred' : undefined })),
       selected: account?.id,
     })
-    if (picked !== undefined && picked !== account?.id) switchAccount(picked)
+    if (picked !== undefined && picked !== account?.id && (await mayLeaveForm())) switchAccount(picked)
   }
 }
 
 /**
- * The dark column down the left of a wide screen: the business, the four places, and the ways to add.
+ * The dark column down the left of a wide screen: the business, the places, and the ways to add.
  */
 export function Sidebar({ className }: { className?: string }) {
   const { pathname } = useLocation()
   const { me, account, accounts } = useAccount()
+  const { canManage } = useRole()
   const shell = useShell()
   const pickAccount = usePickAccount()
   const current = placeOf(pathname)
@@ -64,7 +68,7 @@ export function Sidebar({ className }: { className?: string }) {
       )}
 
       <ul className="mt-7">
-        {PLACES.map((place) => {
+        {placesFor(canManage).map((place) => {
           const on = place.id === current
           return (
             <li key={place.id}>

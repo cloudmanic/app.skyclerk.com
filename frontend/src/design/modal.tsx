@@ -7,11 +7,35 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/cx'
+import { useLayer } from './layers'
 
-/** The open modals, oldest first. Only the last one answers the Escape key and holds the keyboard. */
+/**
+ * The open modals, oldest first. The last one holds the keyboard, even while a menu is open above it, and the
+ * page behind cannot scroll until all are closed.
+ */
 const stack: symbol[] = []
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Returns the name that ties a radio button to its group, or null for any other control.
+ */
+function groupOf(item: Element | null): string | null {
+  return item instanceof HTMLInputElement && item.type === 'radio' && item.name ? item.name : null
+}
+
+/**
+ * Leaves one radio button of each group, as Tab stops at a group once: the one that has the keyboard, or else the
+ * chosen one, or else the first.
+ */
+function oneStopPerGroup(items: HTMLElement[]): HTMLElement[] {
+  return items.filter((item) => {
+    const name = groupOf(item)
+    if (!name) return true
+    const group = items.filter((other) => groupOf(other) === name) as HTMLInputElement[]
+    return item === (group.find((radio) => radio === document.activeElement) ?? group.find((radio) => radio.checked) ?? group[0])
+  })
+}
 
 interface ModalProps {
   /** What the modal is, for screen readers. */
@@ -30,35 +54,27 @@ interface ModalProps {
  */
 export function Modal({ label, onClose, placement = 'center', children, className }: ModalProps) {
   const box = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-  // The Escape handler is set up once, so it reads the newest `onClose` from here.
-  useEffect(() => {
-    close.current = onClose
-  })
+  useLayer(true, () => onClose?.())
 
   useEffect(() => {
     const id = Symbol('modal')
     stack.push(id)
     const before = document.activeElement as HTMLElement | null
     const element = box.current
-    // The first field gets the keyboard, so a dialog with a question can be answered without the mouse.
-    const first =
-      element?.querySelector<HTMLElement>('[autofocus], input:not([type="hidden"]):not([disabled]), textarea:not([disabled])') ?? element?.querySelector<HTMLElement>(FOCUSABLE)
+    // The first field gets the keyboard, so a dialog with a question can be answered without the mouse. In a group of
+    // radio buttons that is the chosen one.
+    const fields = [...(element?.querySelectorAll<HTMLElement>('[autofocus], input:not([type="hidden"]):not([disabled]), textarea:not([disabled])') ?? [])]
+    const first = oneStopPerGroup(fields)[0] ?? element?.querySelector<HTMLElement>(FOCUSABLE)
     ;(first ?? element)?.focus({ preventScroll: true })
     // A field that is not shown cannot take the keyboard. The box takes it then, so it still leaves the page behind.
     if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: true })
     document.documentElement.style.overflow = 'hidden'
 
-    /** Handles Escape and keeps Tab inside the top modal. */
+    /** Keeps Tab inside the top modal. */
     function onKey(event: KeyboardEvent) {
-      if (stack[stack.length - 1] !== id || !element) return
-      if (event.key === 'Escape' && close.current) {
-        event.stopPropagation()
-        close.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const items = [...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.offsetParent !== null || item === document.activeElement)
+      if (event.key !== 'Tab' || stack[stack.length - 1] !== id || !element) return
+      // The items of an open menu take the keyboard but are not stops of Tab, so they do not count as the last control.
+      const items = oneStopPerGroup([...element.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.tabIndex >= 0 && (item.offsetParent !== null || item === document.activeElement)))
       if (items.length === 0) {
         event.preventDefault()
         return

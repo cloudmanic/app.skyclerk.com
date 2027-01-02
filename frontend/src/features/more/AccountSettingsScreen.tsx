@@ -7,12 +7,12 @@
 import { useState } from 'react'
 import { Eraser, Receipt, Trash2 } from 'lucide-react'
 import { useBilling } from '../../api/billing'
-import { useAccount, useRefreshMe } from '../../api/core'
+import { useAccount, useRefresh, useRefreshMe } from '../../api/core'
 import type { Account } from '../../api/types'
 import { useUsers } from '../../api/users'
 import { Pill } from '../../design/buttons'
 import { PickerRow, TextField } from '../../design/fields'
-import { Columns, RowGroup, RuledStack } from '../../design/groups'
+import { AddRow, Columns, FormSection, RowGroup, RuledStack } from '../../design/groups'
 import { Avatar, MoneyText, PenWord } from '../../design/marks'
 import { useOverlay } from '../../design/overlays'
 import { InfoRow, ListRow, NavRow } from '../../design/rows'
@@ -25,7 +25,7 @@ import { closingNote, summarizeBilling } from './billingSummary'
 import { currenciesByName, currencyByCode, currencyName } from './currencies'
 import { accountNameProblem } from './forms'
 import { LINKS } from './MoreScreen'
-import { AddRow, FormSection, LinkRow, listName, LooseText, useOwner } from './parts'
+import { LinkRow, listName, LooseText, useOwner } from './parts'
 
 /** The amount that shows how money will be written. It has thousands and cents, where formats differ most. */
 const SAMPLE_AMOUNT = 1234.56
@@ -88,6 +88,7 @@ function MemberView({ account }: { account: Account }) {
  */
 function OwnerSettings({ account }: { account: Account }) {
   const overlay = useOverlay()
+  const refresh = useRefresh()
   const refreshMe = useRefreshMe()
   const users = useUsers()
   const billing = useBilling()
@@ -128,7 +129,8 @@ function OwnerSettings({ account }: { account: Account }) {
     setBusy(true)
     try {
       await saveAccount(account, { name, ...money })
-      await refreshMe()
+      // The business profile holds the name too. Its form would save an old copy back.
+      await Promise.all([refreshMe(), refresh('business-profile')])
       overlay.toast('Your account has been updated.')
     } catch (error) {
       const forName = fieldError(error, 'name')

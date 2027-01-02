@@ -45,7 +45,8 @@ func (t *Controller) GetUsers(c *gin.Context) {
 }
 
 //
-// DeleteUser - This does not delete a user just removes from this account.
+// DeleteUser - This does not delete a user. It ends their access to this account and keeps their name for past
+// work. The owner cannot be removed.
 //
 func (t *Controller) DeleteUser(c *gin.Context) {
 	// Get the invite id
@@ -59,9 +60,13 @@ func (t *Controller) DeleteUser(c *gin.Context) {
 	// AccountId.
 	accountId := uint(c.MustGet("accountId").(int))
 
-	// Delete AcctToUsers.
-	i := models.AcctToUsers{}
-	t.db.New().Where("user_id = ? AND account_id = ?", id, accountId).Delete(&i)
+	// Archive the person. An id of nobody in the account is no error, and nobody has one below 1.
+	if id > 0 {
+		if err := t.db.ArchiveMember(accountId, uint(id)); err != nil {
+			response.Fail(c, err)
+			return
+		}
+	}
 
 	// Return happy.
 	response.RespondDeleted(c, nil)
@@ -115,6 +120,7 @@ func (t *Controller) InviteUser(c *gin.Context) {
 	var lastName string
 	var emailAddress string
 	var message string
+	var role string
 
 	// Get account id
 	accountId := uint(c.MustGet("accountId").(int))
@@ -144,10 +150,21 @@ func (t *Controller) InviteUser(c *gin.Context) {
 	lastName = gjson.Get(string(body), "last_name").String()
 	emailAddress = gjson.Get(string(body), "email").String()
 	message = gjson.Get(string(body), "message").String()
+	role = strings.TrimSpace(gjson.Get(string(body), "role").String())
 
 	// Poor man's validation
 	if (len(firstName) == 0) || (len(lastName) == 0) || (len(emailAddress) == 0) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "The following fields are required: first_name, last_name, email."})
+		return
+	}
+
+	// An app that does not know about roles sends none.
+	if len(role) == 0 {
+		role = models.RoleAdmin
+	}
+
+	if role != models.RoleAdmin && role != models.RoleMember {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "The role must be admin or member."})
 		return
 	}
 
@@ -188,8 +205,12 @@ func (t *Controller) InviteUser(c *gin.Context) {
 			Message:   msg,
 			Token:     token,
 			ExpiresAt: tExpire,
+			Role:      role,
 		}
 		t.db.New().Save(&invite)
+
+		// Every link that this person was sent gives the role that was chosen last.
+		t.db.New().Model(&models.Invite{}).Where("account_id = ? AND email = ?", account.Id, emailAddress).Update("role", role)
 
 		// Update the URL to include our token and names
 		url = fmt.Sprintf("%s?email=%s&first=%s&last=%s&token=%s", url, emailAddress, firstName, lastName, token)
@@ -214,10 +235,10 @@ func (t *Controller) InviteUser(c *gin.Context) {
 		}
 
 		// User already in the system let's just assign them to the account.
-		t.db.New().Save(&models.AcctToUsers{
-			AccountId: accountId,
-			UserId:    user.Id,
-		})
+		if _, err := t.db.AddUserToAccount(accountId, user.Id, role); err != nil {
+			response.Fail(c, err)
+			return
+		}
 
 		// Set URL
 		url = os.Getenv("SITE_URL")

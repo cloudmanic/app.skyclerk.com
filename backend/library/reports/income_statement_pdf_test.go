@@ -11,19 +11,33 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"app.skyclerk.com/backend/library/helpers"
+	"app.skyclerk.com/backend/library/pdf"
 	"app.skyclerk.com/backend/models"
+	"github.com/go-pdf/fpdf"
 	"github.com/nbio/st"
 )
 
+// pageStream finds the parts of an uncompressed PDF that hold drawing commands or other data.
+var pageStream = regexp.MustCompile(`(?s)>>\nstream\n(.*?)\nendstream`)
+
+// statementCase is one income statement, and the number of pages it takes.
+type statementCase struct {
+	name      string
+	account   models.Account
+	statement IncomeStatement
+	pages     int
+}
+
 //
-// TestRenderIncomeStatementPDF01 renders the layouts most likely to break. Set PDF_OUT to a
-// directory to keep the files and look at them.
+// statementCases returns the layouts most likely to break.
 //
-func TestRenderIncomeStatementPDF01(t *testing.T) {
+func statementCases() []statementCase {
 	usd := models.Account{Name: "Blue Heron Studio, LLC", Locale: "en-US", Currency: "USD"}
 	start := helpers.ParseDateNoError("2026-01-01")
 	end := helpers.ParseDateNoError("2026-12-31")
@@ -48,18 +62,19 @@ func TestRenderIncomeStatementPDF01(t *testing.T) {
 
 	long.NetIncome = long.TotalIncome - long.TotalExpenses
 
-	cases := []struct {
-		name      string
-		account   models.Account
-		statement IncomeStatement
-		pages     int
-	}{
+	return []statementCase{
 		{"normal", usd, normal, 1},
 		{"empty", usd, IncomeStatement{Start: start, End: start}, 1},
 		{"long", models.Account{Name: strings.Repeat("Very Long Company 🎉 ", 10), Locale: "de-DE", Currency: "EUR"}, long, 3},
 	}
+}
 
-	for _, c := range cases {
+//
+// TestRenderIncomeStatementPDF01 renders every case. Set PDF_OUT to a directory to keep the files and
+// look at them.
+//
+func TestRenderIncomeStatementPDF01(t *testing.T) {
+	for _, c := range statementCases() {
 		pdf, err := RenderIncomeStatementPDF(c.account, c.statement)
 
 		st.Expect(t, err, nil)
@@ -73,20 +88,94 @@ func TestRenderIncomeStatementPDF01(t *testing.T) {
 }
 
 //
-// TestMoneyFormatter01 checks negatives, locales, currencies without decimals and bad settings.
+// TestIncomeStatementLayout01 compares the drawing commands of every page with the files in testdata.
+// They hold each text with its font, size, color and position, so equal commands mean an equal page.
+// Run with UPDATE_GOLDEN=1 to write the files after a wanted change of the layout.
 //
-func TestMoneyFormatter01(t *testing.T) {
-	st.Expect(t, newMoneyFormatter("en-US", "USD").format(1234567.5), "$1,234,567.50")
-	st.Expect(t, newMoneyFormatter("en-US", "USD").format(-42), "($42.00)")
-	st.Expect(t, newMoneyFormatter("de-DE", "EUR").format(1234.5), "€1.234,50")
-	st.Expect(t, newMoneyFormatter("ja-JP", "JPY").format(1234), "¥1,234")
-	st.Expect(t, newMoneyFormatter("", "nope").format(1), "$1.00")
-	st.Expect(t, newMoneyFormatter("rm-CH", "CHF").symbol, "CHF\u00a0")
-	st.Expect(t, newMoneyFormatter("th-TH", "THB").format(1234.5), "THB\u00a01,234.50")
-	st.Expect(t, fontHas(robotoRegular, newMoneyFormatter("ar-EG", "EGP").format(1234567890)), true)
-	st.Expect(t, newMoneyFormatter("en-US", "USD").percent(25, 200), "12.5%")
-	st.Expect(t, newMoneyFormatter("en-US", "USD").percent(25, 0), "–")
-	st.Expect(t, newMoneyFormatter("en-US", "USD").percent(-5000, 10), "(>999%)")
+func TestIncomeStatementLayout01(t *testing.T) {
+	fpdf.SetDefaultCompression(false)
+	fpdf.SetDefaultCatalogSort(true)
+
+	defer fpdf.SetDefaultCompression(true)
+	defer fpdf.SetDefaultCatalogSort(false)
+
+	for _, c := range statementCases() {
+		pdf, err := RenderIncomeStatementPDF(c.account, c.statement)
+		st.Expect(t, err, nil)
+
+		got := drawingCommands(pdf)
+		st.Expect(t, strings.Count(got, "page "), c.pages)
+
+		file := filepath.Join("testdata", "income_statement_"+c.name+".txt")
+
+		if os.Getenv("UPDATE_GOLDEN") != "" {
+			st.Expect(t, os.MkdirAll("testdata", 0755), nil)
+			st.Expect(t, os.WriteFile(file, []byte(got), 0644), nil)
+		}
+
+		want, err := os.ReadFile(file)
+		st.Expect(t, err, nil)
+
+		if got != string(want) {
+			t.Errorf("%s: %s", file, firstDifference(got, string(want)))
+		}
+	}
+}
+
+//
+// drawingCommands returns the commands of every page, one on a line. They are quoted, because the PDF
+// holds its texts in two bytes a letter, which git would treat as a binary file.
+//
+func drawingCommands(pdf []byte) string {
+	var out strings.Builder
+	page := 0
+
+	for _, stream := range pageStream.FindAllSubmatch(pdf, -1) {
+		if !bytes.Contains(stream[1], []byte(" Tf ET")) {
+			continue
+		}
+
+		page++
+		fmt.Fprintf(&out, "page %d\n", page)
+
+		for _, line := range strings.Split(string(stream[1]), "\n") {
+			out.WriteString(strings.Trim(strconv.QuoteToASCII(line), `"`) + "\n")
+		}
+	}
+
+	return out.String()
+}
+
+//
+// firstDifference names the first line that is not the same, because a whole page is too long to read.
+//
+func firstDifference(got string, want string) string {
+	gotLines, wantLines := strings.Split(got, "\n"), strings.Split(want, "\n")
+
+	for i := 0; i < min(len(gotLines), len(wantLines)); i++ {
+		if gotLines[i] != wantLines[i] {
+			return fmt.Sprintf("line %d is %s, want %s", i+1, gotLines[i], wantLines[i])
+		}
+	}
+
+	return fmt.Sprintf("%d lines, want %d", len(gotLines), len(wantLines))
+}
+
+//
+// TestPercent01 checks shares of income, without income, and ones too large to print. The half in 6.25
+// stays down and the one in 1.15 too, because the value as it is stored is not above the half.
+//
+func TestPercent01(t *testing.T) {
+	usd := pdf.NewMoney("en-US", "USD")
+
+	st.Expect(t, percent(usd, 25, 200), "12.5%")
+	st.Expect(t, percent(usd, 25, 0), "–")
+	st.Expect(t, percent(usd, -25, 200), "(12.5%)")
+	st.Expect(t, percent(usd, -5000, 10), "(>999%)")
+	st.Expect(t, percent(usd, 625, 10000), "6.2%")
+	st.Expect(t, percent(usd, 92, 8000), "1.1%")
+	st.Expect(t, percent(usd, 84, 8000), "1.1%")
+	st.Expect(t, percent(pdf.NewMoney("de-DE", "EUR"), 25, 200), "12,5%")
 }
 
 /* End File */

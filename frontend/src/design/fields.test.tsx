@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type ReactNode } from 'react'
+import { createRef, useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toDayString } from '../lib/dates'
 import { CheckboxRow, CheckMark, DateField, FieldRow, FigureField, NoteField, PickerRow, SearchField, TextField, type TextKind } from './fields'
@@ -61,6 +61,56 @@ describe('FieldRow', () => {
       </FieldRow>,
     )
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('FieldRow with a label width', () => {
+  /** Returns the classes of the label and of the line under the field. */
+  function drawn(labelWidth?: 'regular' | 'wide', problem?: string) {
+    const { container, unmount } = render(
+      <FieldRow label="Payment terms" hint="From the invoice date." problem={problem} labelWidth={labelWidth}>
+        Net 30
+      </FieldRow>,
+    )
+    const classes = { label: container.querySelector('label')?.className, note: container.querySelector('p')?.className }
+    unmount()
+    return classes
+  }
+
+  it('lines the hint and the problem up with the value at both widths', () => {
+    // 86px of label and the gap of 10px make 96px, which is `pl-24`. Wide is 120 + 10 and 150 + 10.
+    expect(drawn().label).toContain('w-[86px]')
+    expect(drawn().note).toContain('pl-24')
+    for (const problem of [undefined, 'Choose the terms.']) {
+      expect(drawn('wide', problem).label).toContain('w-[120px] md:w-[150px]')
+      expect(drawn('wide', problem).note).toContain('pl-[130px] md:pl-40')
+    }
+  })
+
+  it('changes nothing for a field that does not ask for a width', () => {
+    expect(drawn()).toEqual(drawn('regular'))
+    expect(drawn().label).not.toContain('120px')
+  })
+
+  it('is passed on by every field', () => {
+    render(
+      <>
+        <TextField label="Text" value="" onChange={() => {}} labelWidth="wide" />
+        <NoteField label="Note" value="" onChange={() => {}} labelWidth="wide" />
+        <PickerRow label="Picker" onClick={() => {}} labelWidth="wide" />
+        <DateField label="Day" value="2026-12-30" onChange={() => {}} labelWidth="wide" />
+      </>,
+    )
+    for (const label of ['Text', 'Note', 'Picker', 'Day']) expect(screen.getByText(label)).toHaveClass('md:w-[150px]')
+  })
+
+  it('gives the line under the field an id when the control needs one', () => {
+    render(
+      <FieldRow label="Terms" htmlFor="terms" hint="From the invoice date." noteId="terms-note">
+        <input id="terms" aria-describedby="terms-note" />
+      </FieldRow>,
+    )
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('From the invoice date.')
   })
 })
 
@@ -141,6 +191,29 @@ describe('TextField', () => {
     expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByText('We never share it.')).toBeInTheDocument()
+  })
+
+  it('is named by its label without showing it when it is bare', async () => {
+    const onChange = vi.fn()
+    const ref = createRef<HTMLInputElement>()
+    render(<Held onChange={onChange}>{(value, set) => <TextField ref={ref} bare label="First name" kind="name" value={value} onChange={set} className="flex-1" />}</Held>)
+    const input = screen.getByRole('textbox', { name: 'First name' })
+    expect(ref.current).toBe(input)
+    expect(input).toHaveAttribute('placeholder', 'First name')
+    expect(screen.queryByText('First name')).toBeNull()
+    expect(input.parentElement).toHaveClass('flex-1')
+    await userEvent.type(input, 'Leo')
+    expect(onChange).toHaveBeenLastCalledWith('Leo')
+  })
+
+  it('shows what is wrong under a bare field, in place of its hint', () => {
+    const { rerender } = render(<TextField bare label="Email" kind="email" value="x" onChange={() => {}} hint="For invoices." />)
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('For invoices.')
+    rerender(<TextField bare label="Email" kind="email" value="x" onChange={() => {}} hint="For invoices." problem="This email address does not look right." />)
+    expect(screen.getByRole('alert')).toHaveTextContent('This email address does not look right.')
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('This email address does not look right.')
+    expect(screen.queryByText('For invoices.')).toBeNull()
   })
 
   it('uses the id it is given, and passes on what an input takes', () => {
@@ -298,6 +371,18 @@ describe('FigureField', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('puts words after the digits, which also describe the field', async () => {
+    const onChange = vi.fn()
+    render(<Held start="95.00" onChange={onChange}>{(value, set) => <FigureField value={value} onChange={set} symbol="$" suffix="an hour" problem={value === '95.00x' ? 'Type an amount.' : null} />}</Held>)
+    const input = screen.getByRole('textbox')
+    expect(input).toHaveAccessibleDescription('an hour')
+    await userEvent.type(input, 'x')
+    expect(onChange).toHaveBeenLastCalledWith('95.00x')
+    expect(input).toHaveAccessibleDescription('an hour Type an amount.')
+    // The unseen copy gives the field the width of its text.
+    expect(screen.getByText('95.00x')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('takes the keyboard when asked', () => {
     render(<FigureField value="" onChange={() => {}} symbol="$" autoFocus />)
     expect(screen.getByRole('textbox')).toHaveFocus()
@@ -331,6 +416,15 @@ describe('PickerRow', () => {
     expect(row).toHaveTextContent('Supplies')
     await userEvent.click(row)
     expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('has room for a line of help, which a problem takes the place of', () => {
+    const { rerender } = render(<PickerRow id="zone" label="Time zone" value="Denver" hint="Taken from this browser." onClick={() => {}} />)
+    const row = screen.getByRole('button', { name: 'Time zone: Denver' })
+    expect(row).toHaveAttribute('id', 'zone')
+    expect(row).toHaveAccessibleDescription('Taken from this browser.')
+    rerender(<PickerRow id="zone" label="Time zone" value="Denver" hint="Taken from this browser." problem="Choose a time zone from the list." onClick={() => {}} />)
+    expect(row).toHaveAccessibleDescription('Choose a time zone from the list.')
   })
 
   it.each([undefined, null, ''])('shows "Choose" when the value is %j', (value) => {

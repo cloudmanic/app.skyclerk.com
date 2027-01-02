@@ -48,6 +48,8 @@ export interface Invite {
   last_name: string
   /** The note sent with the invitation, as plain text with real line breaks. */
   message: string
+  /** What they may do once they join. */
+  role: 'admin' | 'member'
   created_at: string
   updated_at?: string
   /** The invitation stops working at this moment, a week after it was sent. */
@@ -118,6 +120,61 @@ export interface Contact {
   facebook: string
   linkedin: string
   country: string
+  /**
+   * The fields from here on are on a contact that is asked for by itself or in a list of one `kind`. A contact inside
+   * an entry has none of them.
+   */
+  address2?: string
+  /** True for somebody the business works for and sends invoices to. */
+  is_client?: boolean
+  /** When the client was archived. Only a client can be. */
+  archived_at?: string | null
+  /** The name it goes by: the company, or else the person. */
+  display_name?: string
+  /** How many of its projects are not archived. */
+  active_project_count?: number
+  /** Work that is on no invoice yet. */
+  unbilled_cents?: number
+  /** What is still to be paid on its invoices. */
+  outstanding_cents?: number
+  /** The part of `outstanding_cents` that is past its due date. */
+  late_cents?: number
+}
+
+/** Somebody at a client, beside the contact's own email. */
+export interface ClientPerson {
+  id: number
+  contact_id: number
+  first_name: string
+  last_name: string
+  email: string
+  title: string
+  phone: string
+  /** Whether they receive the invoices. */
+  invoice_to: boolean
+  /** The id that the app gave the person before they were sent. */
+  client_uuid: string | null
+}
+
+/** A kind of work, such as Design or Meetings. A business has one list of them, and each project uses some. */
+export interface Task {
+  id: number
+  name: string
+  /** What a project starts with when the task is added to it. A later change here leaves that project as it is. */
+  billable_by_default: boolean
+  /** The rate a project starts with, in the same way. 0 is no rate. */
+  default_rate_cents: number
+  /** Whether every new project starts with this task. */
+  is_default: boolean
+  /** When the task was archived, or null for one that can be picked. */
+  archived_at: string | null
+  /** How many active projects have the task, and how many do not. Together they are all active projects. */
+  active_project_count: number
+  missing_project_count: number
+  /** A task with time can only be archived. */
+  time_entry_count: number
+  /** The id that the app gave the task before it was sent. */
+  client_uuid: string | null
 }
 
 /** A stored file, such as a receipt. */
@@ -181,9 +238,9 @@ export interface Activity {
   user_id?: number
   /** The contact's name at the time. */
   name: string
-  /** "income", "expense" or "snapclerk". */
+  /** "income", "expense", "snapclerk" or "project". */
   action: string
-  /** "create", "update" or "delete". */
+  /** "create", "update", "delete" or, for a project, "reprice". */
   sub_action: string
   /** The server's own sentence for what happened. */
   message: string
@@ -223,8 +280,8 @@ export interface Billing {
   updated_at?: string
 }
 
-/** One past charge. */
-export interface BillingInvoice {
+/** One past charge for the Skyclerk subscription. */
+export interface SubscriptionCharge {
   date: string
   amount: number
   transaction: string

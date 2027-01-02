@@ -6,7 +6,8 @@
 
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useLocation, type RouteObject } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { memberFixture, profileFixture } from '../api/testing'
 import type { Me } from '../api/types'
 import { Screen } from '../design/screen'
 import { useMoney } from '../lib/money'
@@ -79,8 +80,13 @@ const APP: RouteObject[] = [
 ]
 
 /** Opens the small app at an address for a person the server answers with. */
-function renderApp({ route = '/', me = json(TEST_ME), signedIn = true }: { route?: string; me?: Handler; signedIn?: boolean } = {}) {
-  const server = mockServer({ 'GET /oauth/me': me })
+function renderApp({ route = '/', me = json(TEST_ME), signedIn = true, routes = {} }: { route?: string; me?: Handler; signedIn?: boolean; routes?: Record<string, Handler> } = {}) {
+  const server = mockServer({
+    'GET /oauth/me': me,
+    'GET /api/v3/1/business-profile': json(profileFixture()),
+    'GET /api/v3/2/members': json([memberFixture()]),
+    ...routes,
+  })
   return { ...renderScreen(null, { route, path: '/__unused', routes: APP, signedIn }), server }
 }
 
@@ -294,14 +300,70 @@ describe('AppShell', () => {
     })
   })
 
+  describe('the first time zone', () => {
+    const PROFILE = 'GET /api/v3/1/business-profile'
+    const FIRST_ZONE = 'POST /api/v3/1/business-profile/time-zone'
+    const unset = profileFixture({ time_zone: 'America/Los_Angeles', time_zone_is_set: false })
+    /** The test person in somebody else's business. */
+    const guest = json({ ...TEST_ME, accounts: [{ ...TEST_ACCOUNT, owner_id: 99 }] })
+
+    beforeEach(() => {
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'America/Denver' } as Intl.ResolvedDateTimeFormatOptions)
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('is taken from the browser once, when the business has none', async () => {
+      const { server, client } = renderApp({ routes: { [PROFILE]: json(unset), [FIRST_ZONE]: json(profileFixture({ time_zone: 'America/Denver' })) } })
+      await waitFor(() => expect(server.calls(FIRST_ZONE)).toHaveLength(1))
+      expect(server.calls(FIRST_ZONE)[0].body).toEqual({ time_zone: 'America/Denver' })
+      await waitFor(() => expect(client.getQueryData(['account', 1, 'business-profile'])).toMatchObject({ time_zone: 'America/Denver', time_zone_is_set: true }))
+
+      // Also when the server still says that there is none, it is not sent again.
+      await act(() => client.invalidateQueries({ queryKey: ['account', 1, 'business-profile'] }))
+      expect(server.calls(PROFILE)).toHaveLength(2)
+      expect(server.calls(FIRST_ZONE)).toHaveLength(1)
+    })
+
+    it('is taken from the browser of an admin too', async () => {
+      const { server } = renderApp({
+        me: guest,
+        routes: { [PROFILE]: json(unset), [FIRST_ZONE]: json(profileFixture()), 'GET /api/v3/1/members': json([memberFixture({ role: 'admin' })]) },
+      })
+      await waitFor(() => expect(server.calls(FIRST_ZONE)).toHaveLength(1))
+    })
+
+    it('leaves a time zone that is set alone', async () => {
+      const { server } = renderApp()
+      await waitFor(() => expect(server.calls(PROFILE)).toHaveLength(1))
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      expect(server.calls(FIRST_ZONE)).toHaveLength(0)
+    })
+
+    it('is never sent for a member, who may not set it', async () => {
+      const { server } = renderApp({ me: guest, routes: { [PROFILE]: json(unset), 'GET /api/v3/1/members': json([memberFixture()]) } })
+      await waitFor(() => expect(server.calls('GET /api/v3/1/members')).toHaveLength(1))
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      expect(server.calls(FIRST_ZONE)).toHaveLength(0)
+    })
+
+    it('says nothing when it could not be saved', async () => {
+      const { server } = renderApp({ routes: { [PROFILE]: json(unset), [FIRST_ZONE]: fail('The server is being updated.', 503) } })
+      await waitFor(() => expect(server.calls(FIRST_ZONE)).toHaveLength(1))
+      expect(screen.getByTestId('where')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+  })
+
   describe('the bottom bar', () => {
-    it.each(['/', '/ledger', '/snapclerk', '/more'])('shows on %s, the first screen of a place', async (route) => {
+    it.each(['/', '/ledger', '/time', '/projects', '/invoices', '/snapclerk', '/more'])('shows on %s, the first screen of a place', async (route) => {
       renderApp({ route })
       await screen.findByTestId('where')
       expect(screen.getByTestId('bottom-bar')).toBeInTheDocument()
     })
 
-    it.each(['/ledger/12', '/reports', '/settings/profile', '/snapclerk/7'])('is put away on %s, a screen further in', async (route) => {
+    it.each(['/ledger/12', '/reports', '/settings/profile', '/snapclerk/7', '/time/week', '/projects/12', '/invoices/5', '/clients/12'])('is put away on %s, a screen further in', async (route) => {
       renderApp({ route })
       await screen.findByTestId('where')
       expect(screen.queryByTestId('bottom-bar')).toBeNull()
@@ -401,18 +463,31 @@ describe('AppShell', () => {
       expect(getSession().accountId).toBe(2)
     })
 
-    it('stays on the first screen of a place', async () => {
-      const { user, location } = renderApp({ route: '/ledger', me: json(ME_WITH_TWO) })
+    it.each(['/ledger', '/time', '/projects', '/invoices'])('stays on %s, the first screen of a place', async (route) => {
+      const { user, location } = renderApp({ route, me: json(ME_WITH_TWO) })
       await user.click(await screen.findByTestId('account-switcher'))
       await user.click(screen.getByRole('radio', { name: 'Second Account GmbH' }))
-      await waitFor(() => expect(getSession().accountId).toBe(2))
-      expect(location()).toBe('/ledger')
+      await waitFor(() => expect(screen.getByTestId('account-switcher')).toHaveTextContent('Second Account GmbH'))
+      expect(location()).toBe(route)
+    })
+
+    it('takes Invoices away in a business where the person is a member', async () => {
+      const { user } = renderApp({ route: '/time', me: json(ME_WITH_TWO) })
+      const sidebar = within(await screen.findByTestId('sidebar'))
+      expect(sidebar.getByRole('link', { name: 'Invoices' })).toBeInTheDocument()
+      await user.click(screen.getByTestId('account-switcher'))
+      await user.click(screen.getByRole('radio', { name: 'Second Account GmbH' }))
+      await waitFor(() => expect(sidebar.queryByRole('link', { name: 'Invoices' })).toBeNull())
+      expect(sidebar.getByRole('link', { name: 'Time' })).toBeInTheDocument()
     })
 
     it.each([
       ['/ledger/12', '/ledger'],
+      ['/projects/12', '/time'],
+      ['/invoices/5', '/invoices'],
       ['/snapclerk/7', '/snapclerk'],
-      ['/settings/contacts/5', '/more'],
+      ['/settings/clients/5', '/more'],
+      ['/clients/12', '/more'],
       ['/reports/income-statement', '/'],
     ])('goes from %s back to %s, since the old screen was about the other business', async (from, to) => {
       const { user, location } = renderApp({ route: from, me: json(ME_WITH_TWO) })
@@ -448,10 +523,10 @@ describe('AppShell', () => {
     it('does not treat the first business being opened as a switch', async () => {
       signIn({ token: 'test-token', userId: 7 })
       mockServer({ 'GET /oauth/me': json(ME_WITH_TWO) })
-      const { location } = renderScreen(null, { route: '/settings/contacts/5', path: '/__unused', routes: APP, signedIn: false })
+      const { location } = renderScreen(null, { route: '/settings/clients/5', path: '/__unused', routes: APP, signedIn: false })
       await screen.findByTestId('where')
       await waitFor(() => expect(getSession().accountId).toBe(1))
-      expect(location()).toBe('/settings/contacts/5')
+      expect(location()).toBe('/settings/clients/5')
     })
   })
 })

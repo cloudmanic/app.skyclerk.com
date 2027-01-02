@@ -13,20 +13,31 @@ export const GENERIC_ERROR = 'Something went wrong. Please try again.'
 /** What to show when the server could not be reached at all. */
 export const OFFLINE_ERROR = 'We could not reach Skyclerk. Check your connection and try again.'
 
+/** What a refusal says beyond its message, for a screen that acts on it. */
+interface Refusal {
+  code?: string
+  details?: Record<string, unknown>
+}
+
 /**
  * A request that failed. `message` is fit to show to the user. `fields` holds the server's message for each
- * field of a form that did not pass, keyed by the field's JSON name.
+ * field of a form that did not pass, keyed by the field's JSON name. `code` names the reason, such as `in_use`, and
+ * `details` has the facts behind it. Both are empty for the older endpoints.
  */
 export class ApiError extends Error {
   status: number
   fields: Record<string, string>
+  code: string
+  details: Record<string, unknown>
 
   /** Builds the error from the status and what the server said. Status 0 means the server was not reached. */
-  constructor(status: number, message: string, fields: Record<string, string> = {}) {
+  constructor(status: number, message: string, fields: Record<string, string> = {}, { code = '', details = {} }: Refusal = {}) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.fields = fields
+    this.code = code
+    this.details = details
   }
 }
 
@@ -54,8 +65,11 @@ interface RequestOptions {
   query?: Record<string, QueryValue>
   /** Sent as JSON, or as a form when it is a `FormData`. */
   body?: unknown
-  /** `account` (the default) is under `/api/v3/{accountId}`; `root` is from the top of the server, as sign-in is. */
-  scope?: 'account' | 'root'
+  /**
+   * `account` (the default) is under `/api/v3/{accountId}`; `root` is from the top of the server, as sign-in is.
+   * `public` is from the top too and leaves the sign-in out, so a page opened with a link is the same for everyone.
+   */
+  scope?: 'account' | 'root' | 'public'
   signal?: AbortSignal
 }
 
@@ -92,10 +106,10 @@ export function apiUrl(path: string, { query, scope = 'account' }: Pick<RequestO
 
 /**
  * Turns the body of a failed response into an `ApiError`. The server answers with `{"error": "..."}` for one
- * message and `{"errors": {"field": "..."}}` for a form that did not pass.
+ * message and `{"errors": {"field": "..."}}` for a form that did not pass. A `code` and `details` can come with both.
  */
 export function toApiError(status: number, body: unknown): ApiError {
-  const data = (body && typeof body === 'object' ? body : {}) as { error?: unknown; errors?: unknown }
+  const data = (body && typeof body === 'object' ? body : {}) as { error?: unknown; errors?: unknown; code?: unknown; details?: unknown }
   const fields: Record<string, string> = {}
   if (data.errors && typeof data.errors === 'object') {
     const entries = Object.entries(data.errors as Record<string, unknown>)
@@ -105,7 +119,9 @@ export function toApiError(status: number, body: unknown): ApiError {
     }
   }
   const message = typeof data.error === 'string' && data.error ? data.error : (Object.values(fields)[0] ?? GENERIC_ERROR)
-  return new ApiError(status, message, fields)
+  const code = typeof data.code === 'string' ? data.code : ''
+  const details = data.details && typeof data.details === 'object' ? (data.details as Record<string, unknown>) : {}
+  return new ApiError(status, message, fields, { code, details })
 }
 
 /**
@@ -114,7 +130,7 @@ export function toApiError(status: number, body: unknown): ApiError {
 async function send(method: string, path: string, options: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const { token } = getSession()
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (token && options.scope !== 'public') headers.Authorization = `Bearer ${token}`
   let body: BodyInit | undefined
   if (options.body instanceof FormData) {
     body = options.body
@@ -157,7 +173,7 @@ async function readJson<Data>(response: Response): Promise<Data> {
 
 /**
  * The server's API. Paths are written as the server knows them, such as `/ledger`, and belong to the open
- * business unless `scope: 'root'` says otherwise.
+ * business unless `scope` says otherwise.
  */
 export const api = {
   /** Gets something. */

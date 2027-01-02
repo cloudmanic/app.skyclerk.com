@@ -43,6 +43,14 @@ describe('Screen on the page', () => {
     expect(screen.getByTestId('screen-title')).toBe(headings[0])
   })
 
+  it.each([
+    [false, 'max-w-[560px]'],
+    [true, 'lg:max-w-[560px]'],
+  ])('can let the buttons at the foot take the whole width while the page is narrow: %s', (fills, limit) => {
+    renderScreen(<Screen title="Profile" bottomFills={fills} bottom={<button type="button">Save</button>} />)
+    expect(screen.getByRole('button', { name: 'Save' }).parentElement?.className.split(' ')).toContain(limit)
+  })
+
   it('uses the title as the headline when there is none', () => {
     renderScreen(<Screen title="Support" />)
     expect(screen.getByRole('heading', { level: 1, name: 'Support' })).toHaveTextContent('Support')
@@ -100,6 +108,21 @@ describe('Screen on the page', () => {
     await user.click(back)
     expect(location()).toBe('/ledger?type=income')
     expect(screen.getByText('The list')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a screen of its own', '/more', 'link'],
+    ['one step back in the history', true, 'button'],
+  ] as const)('can keep Back to %s off a window that has the sidebar', (_where, back, role) => {
+    /** Says whether Back is taken away from a wide window. */
+    const isHiddenWide = (backOnlyNarrow: boolean) => {
+      const { unmount } = renderScreen(<Screen title="Time" back={back} backOnlyNarrow={backOnlyNarrow} />)
+      const classes = screen.getByRole(role, { name: 'Back' }).className.split(' ')
+      unmount()
+      return classes.includes('lg:hidden')
+    }
+    expect(isHiddenWide(true)).toBe(true)
+    expect(isHiddenWide(false)).toBe(false)
   })
 
   it('names the open business where a first screen has no Back', () => {

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"app.skyclerk.com/backend/library/helpers"
+	"app.skyclerk.com/backend/models"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"golang.org/x/crypto/bcrypt"
@@ -101,7 +102,7 @@ func (t *Controller) ChangePassword(c *gin.Context) {
 	user.Md5Password = ""
 	user.Md5Salt = ""
 	user.Password = string(hash)
-	t.db.New().Save(&user)
+	saveLogin(t.db, &user)
 
 	// Return happy JSON
 	c.JSON(204, nil)
@@ -165,8 +166,18 @@ func (t *Controller) UpdateMe(c *gin.Context) {
 	user.FirstName = strings.Trim(first, " ")
 	user.LastName = strings.Trim(last, " ")
 	user.Email = strings.Trim(email, " ")
-	t.db.New().Save(&user)
+	saveLogin(t.db, &user)
 
 	// Return happy JSON
 	c.JSON(204, nil)
 }
+
+//
+// saveLogin stores a login without the accounts that were loaded with it. Saving those too would undo a change of
+// owner, or let an archived person back in, when that happened a moment ago.
+//
+func saveLogin(db models.Datastore, user *models.User) {
+	db.New().Set("gorm:save_associations", false).Save(user)
+}
+
+/* End File */

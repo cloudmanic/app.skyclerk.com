@@ -407,6 +407,17 @@ describe('pickOne', () => {
     expect(within(screen.getByRole('dialog', { name: 'Contact' })).queryByRole('searchbox')).toBeNull()
   })
 
+  it('finds a choice by words that it does not show', async () => {
+    const { overlay, user } = renderOverlay()
+    const options = [
+      { value: 'America/Denver', label: 'Denver', keywords: 'Mountain Time America/Denver' },
+      { value: 'America/New_York', label: 'New York' },
+    ]
+    raise(() => overlay.pickOne({ title: 'Time zone', options, search: true }))
+    await user.type(screen.getByRole('searchbox'), 'mountain')
+    expect(screen.getAllByRole('radio').map((row) => row.textContent)).toEqual(['Denver'])
+  })
+
   it('narrows the list as the user types, whatever the case', async () => {
     const { overlay, user } = renderOverlay()
     const { answer } = raise(() => overlay.pickOne({ title: 'Category', options: CATEGORIES, search: true }))

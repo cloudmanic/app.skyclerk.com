@@ -11,10 +11,14 @@ package response
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 
+	"app.skyclerk.com/backend/library/apperr"
 	"app.skyclerk.com/backend/models"
+	"app.skyclerk.com/backend/services"
 	"github.com/gin-gonic/gin"
 )
 
@@ -97,6 +101,54 @@ func RespondDeleted(c *gin.Context, err error) {
 //
 func RespondError(c *gin.Context, err error) {
 	c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+}
+
+//
+// List writes a page of results with the paging headers. A page at or after the end is the last
+// one, also when there are no rows, so a client that loads "until the last page" always stops.
+//
+func List(c *gin.Context, results interface{}, meta models.QueryMetaData) {
+	meta.LastPage = meta.Page >= meta.PageCount
+	AddPagingInfoToHeaders(c, meta)
+
+	// Nil would be "null" in the JSON, and a client expects a list.
+	if rows := reflect.Indirect(reflect.ValueOf(results)); !rows.IsValid() || (rows.Kind() == reflect.Slice && rows.IsNil()) {
+		results = []interface{}{}
+	}
+
+	Results(c, results, nil)
+}
+
+//
+// Fail writes the reply for an error. An apperr.Error keeps its own status and code. Every other error
+// is logged and answered with 500, so a client never sees a database message. It also stops the
+// handlers that come next, so a check in a middleware cannot be passed by accident.
+//
+func Fail(c *gin.Context, err error) {
+	var refusal *apperr.Error
+
+	if !errors.As(err, &refusal) {
+		services.Critical(err)
+		refusal = &apperr.Error{
+			Status:  http.StatusInternalServerError,
+			Code:    apperr.CodeServerError,
+			Message: "Something went wrong on our side. Please try again.",
+		}
+	}
+
+	body := gin.H{"code": refusal.Code}
+
+	if len(refusal.Fields) > 0 {
+		body["errors"] = refusal.Fields
+	} else {
+		body["error"] = refusal.Message
+	}
+
+	if len(refusal.Details) > 0 {
+		body["details"] = refusal.Details
+	}
+
+	c.AbortWithStatusJSON(refusal.Status, body)
 }
 
 //

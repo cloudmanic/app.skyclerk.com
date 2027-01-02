@@ -79,6 +79,28 @@ export function currencySymbol(format: MoneyFormat = DEFAULT_MONEY_FORMAT): stri
   return part?.value ?? '$'
 }
 
+/**
+ * Says whether a currency is written with cents. Yen, for one, is not.
+ */
+export function hasCents(format: MoneyFormat = DEFAULT_MONEY_FORMAT): boolean {
+  return (formatter(format, true).resolvedOptions().maximumFractionDigits ?? 2) > 0
+}
+
+/**
+ * Writes a number that is not money, such as a quantity, the way a person in this locale types it. Give the least and
+ * the most decimals it may have.
+ */
+export function formatNumber(value: number, locale: string, least: number, most: number): string {
+  // A number field must be able to read what it writes, and it reads only these digits.
+  const options: Intl.NumberFormatOptions = { minimumFractionDigits: least, maximumFractionDigits: most, numberingSystem: 'latn' }
+  try {
+    return new Intl.NumberFormat(locale, options).format(value)
+  } catch {
+    // A business can have a locale that this browser does not know.
+    return new Intl.NumberFormat(DEFAULT_MONEY_FORMAT.locale, options).format(value)
+  }
+}
+
 /** The parts of a written amount, so the cents can be drawn raised beside the whole units. */
 export interface MoneyParts {
   whole: string
@@ -98,11 +120,12 @@ export function splitMoney(text: string): MoneyParts {
 }
 
 /**
- * Returns the character a locale writes before the cents: "." in the United States, "," in most of Europe.
+ * Returns the character a locale writes before the cents: "." in the United States, "," in most of Europe. It is the
+ * mark that goes with the digits 0 to 9. Arabic digits have another one, which `parseAmount` cannot read.
  */
 export function decimalSeparator(locale: string): string {
   try {
-    return new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.'
+    return new Intl.NumberFormat(locale, { numberingSystem: 'latn' }).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.'
   } catch {
     return '.'
   }
@@ -137,6 +160,45 @@ export function parseAmount(text: string, locale: string = DEFAULT_MONEY_FORMAT.
   return Number.isFinite(value) ? value : Number.NaN
 }
 
+/**
+ * Moves the decimal point of a number by moving it in the written text. `1.005 * 100` is 100.49999999999999,
+ * because 1.005 cannot be held exactly; "1.005e2" is read as the 100.5 a person means.
+ */
+function movePoint(value: number, places: number): number {
+  const [digits, exponent = '0'] = String(value).split('e')
+  return Number(`${digits}e${Number(exponent) + places}`)
+}
+
+/**
+ * Rounds a number to a count of decimals, half away from zero, the way people round money.
+ */
+export function roundTo(value: number, decimals: number): number {
+  const size = movePoint(Math.round(movePoint(Math.abs(value), decimals)), -decimals)
+  return value < 0 && size !== 0 ? -size : size
+}
+
+/**
+ * Turns a decimal amount into whole cents, half away from zero: 12.345 gives 1235. The API for time and
+ * invoices holds all money in cents, because whole numbers add up without an error.
+ */
+export function toCents(amount: number): number {
+  return movePoint(roundTo(amount, 2), 2)
+}
+
+/**
+ * Turns whole cents into a decimal amount: 1235 gives 12.35. Use it only to write an amount or to fill the ledger.
+ */
+export function fromCents(cents: number): number {
+  return cents / 100
+}
+
+/**
+ * Writes whole cents as money, such as "$12.35". It takes the same options as `formatMoney`.
+ */
+export function formatCents(cents: number, options?: MoneyOptions): string {
+  return formatMoney(fromCents(cents), options)
+}
+
 /** The money format of the account on screen. Components read it instead of taking it as a prop. */
 export const MoneyFormatContext = createContext<MoneyFormat>(DEFAULT_MONEY_FORMAT)
 
@@ -146,4 +208,12 @@ export const MoneyFormatContext = createContext<MoneyFormat>(DEFAULT_MONEY_FORMA
 export function useMoney(): (amount: number, options?: Omit<MoneyOptions, 'format'>) => string {
   const format = useContext(MoneyFormatContext)
   return (amount, options) => formatMoney(amount, { ...options, format })
+}
+
+/**
+ * Returns a function that writes whole cents in the format of the account on screen.
+ */
+export function useCents(): (cents: number, options?: Omit<MoneyOptions, 'format'>) => string {
+  const format = useContext(MoneyFormatContext)
+  return (cents, options) => formatCents(cents, { ...options, format })
 }

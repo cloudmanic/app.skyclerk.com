@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react'
 import { RotateCw } from 'lucide-react'
 import { cx } from '../lib/cx'
-import { Pill } from './buttons'
+import { Pill, TextButton } from './buttons'
 import { Slip } from './groups'
 import { PenWord } from './marks'
 
@@ -95,6 +95,31 @@ export function ErrorState({ message, onRetry, className }: ErrorStateProps) {
         )}
       </div>
     </Slip>
+  )
+}
+
+interface SectionStateProps {
+  /** Set it when the section did not load. Without it the section is still loading. */
+  onRetry?: () => void
+}
+
+/**
+ * What one section of a screen shows while it loads by itself, or when it did not load. It is small, because the rest
+ * of the screen is there already.
+ */
+export function SectionState({ onRetry }: SectionStateProps) {
+  if (!onRetry) {
+    return (
+      <div className="flex min-h-[58px] items-center">
+        <Spinner size={8} />
+      </div>
+    )
+  }
+  return (
+    <p role="alert" className="t-body flex min-h-[58px] flex-wrap items-center gap-x-2.5 text-ink2">
+      These did not load.
+      <TextButton onClick={onRetry}>Try again</TextButton>
+    </p>
   )
 }
 

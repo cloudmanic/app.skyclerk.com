@@ -47,7 +47,7 @@ func NewTestDB(dbName string) (*DB, string, error) {
 	dbPath := filepath.Join(cacheDir, dbName)
 
 	// Connect to SQLite
-	db, err = gorm.Open("sqlite3", dbPath)
+	db, err = gorm.Open("sqlite3", sqliteDSN(dbPath))
 
 	if err != nil {
 		services.Error(err)
@@ -72,8 +72,15 @@ func NewTestDB(dbName string) (*DB, string, error) {
 		log.Fatal(err)
 	}
 
+	requireTransaction(db)
+
 	// Run doMigrations
 	doMigrations(db)
+
+	if err := createOneTimerIndex(db); err != nil {
+		services.Error(err)
+		log.Fatal(err)
+	}
 
 	// Clear all tables.
 	truncateAllTables(db)
@@ -115,15 +122,28 @@ func truncateAllTables(db *gorm.DB) {
 	db.Exec("DELETE FROM Labels;")
 	db.Exec("DELETE FROM Files;")
 	db.Exec("DELETE FROM Contacts;")
+	db.Exec("DELETE FROM client_people;")
 	db.Exec("DELETE FROM Categories;")
+	db.Exec("DELETE FROM invoice_lines;")
+	db.Exec("DELETE FROM invoices;")
+	db.Exec("DELETE FROM invoice_settings;")
+	db.Exec("DELETE FROM time_entries;")
+	db.Exec("DELETE FROM time_settings;")
+	db.Exec("DELETE FROM project_members;")
+	db.Exec("DELETE FROM project_tasks;")
+	db.Exec("DELETE FROM projects;")
+	db.Exec("DELETE FROM tasks;")
 	db.Exec("DELETE FROM activities;")
 	db.Exec("DELETE FROM acct_to_users;")
+	db.Exec("DELETE FROM account_members;")
 	db.Exec("DELETE FROM invites;")
 	db.Exec("DELETE FROM sessions;")
 	db.Exec("DELETE FROM applications;")
 	db.Exec("DELETE FROM billings;")
 	db.Exec("DELETE FROM forgot_passwords;")
 	db.Exec("DELETE FROM connected_accounts;")
+	db.Exec("DELETE FROM job_runs;")
+	db.Exec("DELETE FROM email_messages;")
 	db.Exec("DELETE FROM users;")
 	db.Exec("DELETE FROM accounts;")
 	

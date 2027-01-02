@@ -86,7 +86,7 @@ export function NewContactForm({ startName, onAdded }: NewContactFormProps) {
         {/* Enter in a field presses the first submit button inside the form, and the visible one stands outside it, at the foot of the sheet. */}
         <button type="submit" hidden tabIndex={-1} />
         <FormError>{loose}</FormError>
-        <p className="t-meta text-ink2">A company name is enough, or a first and a last name. Address, phone and the rest can be added later under More, then Contacts.</p>
+        <p className="t-meta text-ink2">A company name is enough, or a first and a last name. Address, phone and the rest can be added later under More, then Clients &amp; contacts.</p>
       </form>
     </Screen>
   )

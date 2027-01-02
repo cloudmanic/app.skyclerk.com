@@ -117,7 +117,8 @@ export function readActivity(activity: Activity): ActivityLine {
     return { ...base, title: 'Receipt turned into an entry', detail: name ? `For ${name}` : '', front: { type: 'receipt', rejected: false }, to: entryId ? `/ledger/${entryId}` : '/snapclerk' }
   }
 
-  const words = change === 'other' ? (activity.name ?? '').trim() || (activity.message ?? '').trim() : (activity.message ?? '').trim() || name
+  // The name on a line about a project is only the project, and the sentence says what happened to it.
+  const words = change === 'other' && activity.action !== 'project' ? (activity.name ?? '').trim() || (activity.message ?? '').trim() : (activity.message ?? '').trim() || name
   return {
     ...base,
     title: words || 'Something changed',

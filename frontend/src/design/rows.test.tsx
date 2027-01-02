@@ -68,6 +68,18 @@ describe('NavRow', () => {
     expect(link).toHaveTextContent('Yearly')
   })
 
+  it('does nothing and has no chevron when it is switched off', async () => {
+    const onClick = vi.fn()
+    const { user } = renderScreen(<NavRow title="Add to all projects" subtitle="All your projects have it" onClick={onClick} disabled />)
+    const button = screen.getByRole('button', { name: /Add to all projects/ })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button.querySelector('svg')).toBeNull()
+    await user.click(button)
+    await user.keyboard('{Enter}')
+    expect(button).toHaveFocus()
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
   it('draws a row that destroys differently from one that does not', () => {
     renderScreen(
       <>
@@ -248,6 +260,19 @@ describe('TotalsStrip', () => {
     expect(figureFor('Income')).not.toHaveTextContent('+')
     expect(figureFor('Expenses')).toHaveTextContent(`${MINUS}$1,200.50`)
     expect(figureFor('Entries')).toHaveTextContent('32')
+  })
+
+  it('colours a text that is given a way, and no other', () => {
+    render(
+      <TotalsStrip
+        items={[
+          { label: 'outstanding', text: '$1,200.00' },
+          { label: 'late', text: '$400.00', flow: 'out' },
+        ]}
+      />,
+    )
+    expect(figureFor('late')).toHaveClass('text-out')
+    expect(figureFor('outstanding')).toHaveClass('text-ink')
   })
 
   it('writes zero for an item that has neither an amount nor text', () => {

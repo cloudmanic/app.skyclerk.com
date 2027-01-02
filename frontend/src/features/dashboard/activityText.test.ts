@@ -154,6 +154,13 @@ describe('readActivity', () => {
     expect(line).toMatchObject({ kind: 'other', stamp: 'Other', title: 'Imported 40 entries', front: { type: 'icon', icon: 'clock' } })
   })
 
+  it('shows a line about a project by the server’s sentence, because the name is only the project', () => {
+    const message = 'Jane updated the rate of unbilled time on Website refresh (+310.00).'
+    const line = readActivity(makeActivity({ action: 'project', sub_action: 'reprice', name: 'Website refresh', message, amount: 310, ledger: null, ledger_id: 0 }))
+    expect(line).toMatchObject({ kind: 'other', stamp: 'Other', title: message, detail: 'By Jane', amount: null, to: null })
+    expect(readActivity(makeActivity({ action: 'project', sub_action: 'reprice', name: 'Website refresh', message: '', ledger: null, ledger_id: 0 })).title).toBe('Website refresh')
+  })
+
   it('has something to say when the server said nothing', () => {
     expect(readActivity(makeActivity({ action: 'mystery', sub_action: 'other', name: '', message: '', ledger: null, ledger_id: 0 })).title).toBe('Something changed')
   })

@@ -4,16 +4,17 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { ArrowUpRight, Lock } from 'lucide-react'
-import { useAccount } from '../../api/core'
+import { useAccount, useRefresh } from '../../api/core'
+import { useMembers, useRole, type GivenRole, type Member, type Role } from '../../api/members'
 import type { User } from '../../api/types'
-import { useUsers } from '../../api/users'
-import { RuledStack, SectionLabel } from '../../design/groups'
+import { RadioGroup, type RadioOption } from '../../design/choices'
+import { Columns, FormSection } from '../../design/groups'
 import { Avatar } from '../../design/marks'
-import { AddDot } from '../../design/pen'
-import { ListRow, ROW_PRESS } from '../../design/rows'
-import { EmptyState } from '../../design/states'
+import { InfoRow, ROW_PRESS } from '../../design/rows'
+import { Screen } from '../../design/screen'
+import { EmptyState, ErrorState, LoadingState } from '../../design/states'
 import { cx } from '../../lib/cx'
 import { fullName } from '../../lib/text'
 
@@ -37,41 +38,27 @@ export function LooseText({ children, className }: LooseTextProps) {
   return <p className={cx('t-small max-w-prose text-ink2', className)}>{children}</p>
 }
 
-interface FormSectionProps {
-  /** Leave it out where the headline of the screen already says what the fields are. */
-  title?: string
-  hint?: ReactNode
-  children: ReactNode
-}
-
 /**
- * Lines of a paper form under a serif heading, with an optional hint below them. The heading is as high as
- * the heading of a `RowGroup`, so the two line up side by side.
+ * Sets the sections of a form in two columns, and in one on anything too narrow for two forms side by side.
  */
-export function FormSection({ title, hint, children }: FormSectionProps) {
+export function FormColumns({ left, right }: { left: ReactNode; right: ReactNode }) {
   return (
-    <section className="w-full">
-      {title && <SectionLabel className="pb-[9px]">{title}</SectionLabel>}
-      <RuledStack className={title ? 'border-t-[1.5px] border-rule2' : undefined}>{children}</RuledStack>
-      {hint && <LooseText className="mt-3">{hint}</LooseText>}
-    </section>
+    <Columns className="max-lg:!grid-cols-1">
+      <div className="flex min-w-0 flex-col gap-[26px]">{left}</div>
+      <div className="flex min-w-0 flex-col gap-[26px]">{right}</div>
+    </Columns>
   )
 }
 
-interface AddRowProps {
-  title: string
-  onClick: () => void
-  testId?: string
-}
-
 /**
- * The last row of a group: the yellow dot that means Add everywhere, and what it adds.
+ * One fact in a form section, for somebody who may read a form but not change it. A long address or website breaks
+ * where it must.
  */
-export function AddRow({ title, onClick, testId }: AddRowProps) {
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <button type="button" className={ROW_PRESS} onClick={onClick} data-testid={testId}>
-      <ListRow title={title} leading={<AddDot size={30} />} />
-    </button>
+    <dl>
+      <InfoRow label={label}>{children && <span className="block [overflow-wrap:anywhere]">{children}</span>}</InfoRow>
+    </dl>
   )
 }
 
@@ -125,8 +112,8 @@ export function RowAction({ label, icon, danger, onClick }: RowActionProps) {
 
 interface HeroPersonProps {
   name: string
-  /** A quiet line under the name. An empty one is left out. */
-  detail?: string
+  /** A quiet line under the name, which may hold links. An empty one is left out. */
+  detail?: ReactNode
   /** The picture the server made, when there is one. */
   url?: string | null
   /** Larger where the name stands in for the headline of the screen. */
@@ -149,20 +136,24 @@ export function HeroPerson({ name, detail, url, big }: HeroPersonProps) {
 }
 
 interface OwnerOnlyProps {
-  /** What the owner looks after, as in "The owner of this account looks after the subscription." */
-  message: string
+  title?: string
+  /**
+   * What the owner looks after, as in "The owner of this account looks after the subscription." A function gets the
+   * name of the owner to use in the sentence, or "the owner" while it is not known.
+   */
+  message: string | ((owner: string) => string)
 }
 
 /**
- * What a member who is not the owner sees in place of something only the owner may change. It names the
- * owner, so the member knows whom to ask.
+ * What a person sees in place of something they may not open. It names the owner, so they know whom to ask.
  */
-export function OwnerOnly({ message }: OwnerOnlyProps) {
+export function OwnerOnly({ title = 'For the owner only', message }: OwnerOnlyProps) {
   const { account } = useAccount()
   const owner = useOwner(account?.owner_id)
+  const isSentence = typeof message === 'function'
   return (
-    <EmptyState icon={<Lock size={22} strokeWidth={2.4} aria-hidden="true" />} title="For the owner only" message={message}>
-      {owner && (
+    <EmptyState icon={<Lock size={22} strokeWidth={2.4} aria-hidden="true" />} title={title} message={isSentence ? message(listName(owner) || 'the owner') : message}>
+      {owner && !isSentence && (
         <p className="t-body-strong text-ink" data-testid="owner-name">
           The owner is {listName(owner)}.
         </p>
@@ -172,20 +163,70 @@ export function OwnerOnly({ message }: OwnerOnlyProps) {
 }
 
 /**
- * The person who owns the open business, once the people have loaded. The business only holds the owner's id.
+ * The person who owns the open business, once the people have loaded. The business only holds the owner's id. It
+ * reads the members, because the list of users is closed to a member.
  */
-export function useOwner(ownerId?: number): User | undefined {
-  const { data: users } = useUsers({ enabled: ownerId !== undefined })
-  return users?.find((user) => user.id === ownerId)
+export function useOwner(ownerId?: number): Member | undefined {
+  const { data: members } = useMembers('active', { enabled: ownerId !== undefined })
+  return members?.find((member) => member.user_id === ownerId)
 }
 
-interface LaterChipProps {
+interface ManagersOnlyProps {
+  title: string
+  back: string
+  width?: 'form' | 'regular' | 'wide'
+  /** What to say while the role loads, and when it does not. Use the words of the screen, so that they do not change under the reader. */
+  loadingText?: string
+  errorText?: string
+  /** The screen. It is not drawn and asks the server for nothing until the role is known. */
   children: ReactNode
 }
 
 /**
- * A dashed pill for something the app does not have yet. It is no button, so nobody waits for a click to do something.
+ * Opens a screen to the owner and the admins only. It waits for the role, so that
+ * a member never sees the screen go away.
  */
-export function LaterChip({ children }: LaterChipProps) {
-  return <span className="t-small-strong inline-flex items-center rounded-full border-[1.5px] border-dashed border-(--dashed) px-[15px] py-[7px] whitespace-nowrap text-ink2">{children}</span>
+export function ManagersOnly({ title, back, width, loadingText = 'Getting everyone…', errorText = 'We could not load the people. Please try again.', children }: ManagersOnlyProps) {
+  const { account } = useAccount()
+  const { role, canManage, isLoading } = useRole()
+  const refresh = useRefresh()
+  // Another business starts the screen again, so nothing typed for one can be saved in the other.
+  if (canManage) return <Fragment key={account?.id}>{children}</Fragment>
+  return (
+    <Screen title={title} back={back} width={width}>
+      {role ? (
+        <OwnerOnly title="For the owner and admins" message={(owner) => `Ask ${owner} if something here should change.`} />
+      ) : isLoading ? (
+        <LoadingState text={loadingText} />
+      ) : (
+        <ErrorState message={errorText} onRetry={() => void refresh('members')} />
+      )}
+    </Screen>
+  )
+}
+
+/** The word for each role. */
+export const ROLE_NAMES: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+
+const ROLE_OPTIONS: Array<RadioOption<GivenRole>> = [
+  { value: 'admin', label: ROLE_NAMES.admin, detail: 'Sees and changes everything. Billing and closing the business stay with the owner.' },
+  { value: 'member', label: ROLE_NAMES.member, detail: 'Tracks their own time. Sees no rates, no amounts and no invoices.' },
+]
+
+interface RoleSectionProps {
+  title: string
+  value: GivenRole
+  onChange: (role: GivenRole) => void
+  problem?: string | null
+}
+
+/**
+ * The choice of what a person may do, in the same words for an invite and for somebody who is in the business.
+ */
+export function RoleSection({ title, value, onChange, problem }: RoleSectionProps) {
+  return (
+    <FormSection title={title} hint="Some screens are not ready for members yet.">
+      <RadioGroup label={title} value={value} options={ROLE_OPTIONS} onChange={onChange} problem={problem} />
+    </FormSection>
+  )
 }

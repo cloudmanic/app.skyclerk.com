@@ -5,24 +5,25 @@
 //
 
 import { useQueryClient } from '@tanstack/react-query'
-import { Building2, ChartColumn, Contact, CreditCard, FileText, Hand, History, Lock, LogOut, MessageCircle, ScrollText, Star, Tag, User, Users } from 'lucide-react'
+import { Building2, ChartColumn, Clock, Contact, CreditCard, FileText, Hand, History, ListChecks, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, Timer, User, Users } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { version } from '../../../package.json'
 import { useBilling } from '../../api/billing'
 import { logout, splitByStar, switchAccount, useAccount } from '../../api/core'
 import { serverLogout } from '../../api/me'
+import { useRole } from '../../api/members'
 import type { Account } from '../../api/types'
 import { Pill, pillClass } from '../../design/buttons'
-import { Columns, RowGroup } from '../../design/groups'
+import { AddRow, Columns, RowGroup } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
-import { HandNote, Marked, PenArrow, PenSign } from '../../design/pen'
+import { HandNote, Marked, PenSign } from '../../design/pen'
 import { NavRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { cx } from '../../lib/cx'
 import { getSession } from '../../lib/session'
 import { useAddAccount, useStarAccount } from './accountActions'
 import { summarizeBilling } from './billingSummary'
-import { AddRow, LaterChip, LinkRow, listName } from './parts'
+import { LinkRow, listName } from './parts'
 
 /** The pages on skyclerk.com the app links to. */
 export const LINKS = {
@@ -42,6 +43,7 @@ const ICON = { size: 20, strokeWidth: 2.3, 'aria-hidden': true } as const
  */
 export function MoreScreen() {
   const { me, account, accounts, isOwner } = useAccount()
+  const { canManage } = useRole()
   const overlay = useOverlay()
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -63,7 +65,7 @@ export function MoreScreen() {
   /** Draws the rows of some of the person's accounts. */
   function rows(list: Account[]) {
     return list.map((item) => (
-      <AccountRow key={item.id} account={item} isOpen={item.id === account?.id} role={item.owner_id === me?.id ? 'Owner' : 'Member'} onOpen={() => open(item)} onStar={() => void starAccount(item)} />
+      <AccountRow key={item.id} account={item} isOpen={item.id === account?.id} isOwned={item.owner_id === me?.id} onOpen={() => open(item)} onStar={() => void starAccount(item)} />
     ))
   }
 
@@ -79,6 +81,11 @@ export function MoreScreen() {
 
   return (
     <Screen title="More" headline="Everything else." width="wide" hero={<MorePerson name={listName(me)} email={me?.email ?? ''} marksOwner={!several && isOwner} />}>
+      {/* The sidebar of a wide window already has both, and the bar of a phone has no room for them. */}
+      <RowGroup title="Your work" className="lg:hidden">
+        <NavRow title="Time" subtitle="Hours and timers" icon={<Clock {...ICON} />} to="/time" />
+        {canManage && <NavRow title="Invoices" subtitle="What you are owed" icon={<FileText {...ICON} />} to="/invoices" />}
+      </RowGroup>
       {several && starred.length > 0 && (
         <RowGroup title="Starred accounts">
           {rows(starred)}
@@ -98,13 +105,16 @@ export function MoreScreen() {
             <NavRow title="Password" icon={<Lock {...ICON} />} to="/settings/password" />
           </RowGroup>
           <RowGroup title="Your business">
+            <NavRow title="Business profile" subtitle="What prints on your invoices" icon={<Store {...ICON} />} to="/settings/business" />
+            <NavRow title="Time settings" subtitle="How hours look, and how they round" icon={<Timer {...ICON} />} to="/settings/time" />
             <NavRow title="Account settings" subtitle="Name, currency and owner" icon={<Building2 {...ICON} />} to="/settings/account" />
-            <NavRow title="Users" subtitle="Who can open these books" icon={<Users {...ICON} />} to="/settings/users" />
+            {canManage && <NavRow title="People" subtitle="Roles and hourly rates" icon={<Users {...ICON} />} to="/settings/users" />}
             {isOwner && <NavRow title="Billing" icon={<CreditCard {...ICON} />} value={billing.data ? summarizeBilling(billing.data).shortStatus : undefined} to="/settings/billing" />}
             {isOwner && !several && <AddRow title="Add account" onClick={() => void addAccount()} testId="add-account" />}
           </RowGroup>
           <RowGroup title="Your books">
-            <NavRow title="Contacts" subtitle="Everyone you pay or bill" icon={<Contact {...ICON} />} to="/settings/contacts" />
+            {canManage && <NavRow title="Clients & contacts" subtitle="Who you bill and who you pay" icon={<Contact {...ICON} />} to="/settings/clients" />}
+            {canManage && <NavRow title="Tasks" subtitle="The kinds of work you do" icon={<ListChecks {...ICON} />} to="/settings/tasks" />}
             <NavRow title="Categories & labels" subtitle="How your entries are sorted" icon={<Tag {...ICON} />} to="/settings/categories-labels" />
           </RowGroup>
         </div>
@@ -121,7 +131,6 @@ export function MoreScreen() {
           </RowGroup>
         </div>
       </Columns>
-      <ComingLater />
       <div className="flex flex-col items-start gap-3">
         <Pill variant="danger" icon={<LogOut size={17} strokeWidth={2.5} aria-hidden="true" />} onClick={() => void signOut()} className="w-full md:w-auto" data-testid="logout">
           Sign out
@@ -152,8 +161,8 @@ function MorePerson({ name, email, marksOwner }: { name: string; email: string; 
 interface AccountRowProps {
   account: Account
   isOpen: boolean
-  /** The signed-in person's part in the account. */
-  role: 'Owner' | 'Member'
+  /** True when the signed-in person owns the account. What they are in the others is not known here. */
+  isOwned: boolean
   onOpen: () => void
   /** Turns the star of the account on or off. */
   onStar: () => void
@@ -166,11 +175,12 @@ const PART_PRESS = 'transition-colors hover:bg-rule/60 active:bg-rule'
  * One of the person's accounts. The open one is highlighted and ticked; a click on another one opens it.
  * The star at the end is a button of its own, so starring never switches the account.
  */
-function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) {
+function AccountRow({ account, isOpen, isOwned, onOpen, onStar }: AccountRowProps) {
   const starred = Boolean(account.starred)
+  const spoken = isOwned ? `${account.name}, Owner` : account.name
   return (
     <div className="-mx-2 flex w-[calc(100%+1rem)] items-stretch">
-      <button type="button" className={cx('min-w-0 flex-1 px-2 text-left', PART_PRESS)} onClick={onOpen} aria-current={isOpen ? 'true' : undefined} aria-label={isOpen ? `${account.name}, ${role}, open now` : `Switch to ${account.name}, ${role}`} data-testid={`account-${account.id}`}>
+      <button type="button" className={cx('min-w-0 flex-1 px-2 text-left', PART_PRESS)} onClick={onOpen} aria-current={isOpen ? 'true' : undefined} aria-label={isOpen ? `${spoken}, open now` : `Switch to ${spoken}`} data-testid={`account-${account.id}`}>
         <span className="flex min-h-[54px] items-center gap-3 py-[5px]">
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3.5 gap-y-1">
             <span className={cx('t-name min-w-0 break-words', isOpen ? 'text-on-sun' : 'text-ink')}>
@@ -178,7 +188,7 @@ function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) 
                 {account.name}
               </Marked>
             </span>
-            <span className="t-label text-ink2">{role}</span>
+            {isOwned && <span className="t-label text-ink2">Owner</span>}
           </span>
           {isOpen ? (
             <>
@@ -196,26 +206,5 @@ function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) 
         <Star size={21} strokeWidth={2.2} aria-hidden="true" className={starred ? 'fill-sun text-ink' : 'text-ink2'} />
       </button>
     </div>
-  )
-}
-
-/**
- * What Skyclerk will do one day. Nothing here can be clicked.
- */
-function ComingLater() {
-  return (
-    <section className="flex flex-col gap-2.5">
-      <h2 className="t-business text-ink2">Coming later</h2>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <LaterChip>Invoices</LaterChip>
-        <LaterChip>Time Tracking</LaterChip>
-        <span className="flex items-center gap-2.5">
-          <PenArrow width={34} height={24} from={[0.88, 0.67]} bend={[0.47, 0.83]} to={[0.09, 0.5]} weight={0.9} />
-          <HandNote small className="whitespace-nowrap">
-            we’re on it
-          </HandNote>
-        </span>
-      </div>
-    </section>
   )
 }

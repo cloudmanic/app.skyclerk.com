@@ -32,3 +32,17 @@ export function fullName(first: string | null | undefined, last: string | null |
 export function plural(count: number, one: string, many: string = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
 }
+
+/**
+ * Joins words the way a sentence does: "a, b and c".
+ */
+export function joinWords(words: string[]): string {
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? '')
+}
+
+/**
+ * Returns text without its accents and capitals, so that a search for "sao" finds "São Paulo".
+ */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}

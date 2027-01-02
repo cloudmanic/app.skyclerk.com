@@ -74,6 +74,7 @@ func (t *Controller) GetLedgers(c *gin.Context) {
 
 		// Add a signed avatar path
 		results[key].Contact.AvatarUrl = t.db.GetSignedFileUrl(row.Contact.Avatar)
+		results[key].Contact = withApiMoments(results[key].Contact)
 	}
 
 	// Return json based on if this was a good result or not.
@@ -105,6 +106,7 @@ func (t *Controller) GetLedger(c *gin.Context) {
 
 	// Add a signed avatar path
 	l.Contact.AvatarUrl = t.db.GetSignedFileUrl(l.Contact.Avatar)
+	l.Contact = withApiMoments(l.Contact)
 
 	// Return happy.
 	response.Results(c, l, nil)
@@ -122,7 +124,8 @@ func (t *Controller) CreateLedger(c *gin.Context) {
 		return
 	}
 
-	// Make sure the AccountId is correct.
+	// Make sure the AccountId is correct. A new entry gets its id from the database.
+	o.Id = 0
 	o.AccountId = uint(c.MustGet("accountId").(int))
 
 	// Add in auto fields
@@ -179,6 +182,7 @@ func (t *Controller) CreateLedger(c *gin.Context) {
 	services.InfoMsg(fmt.Sprintf("New Ledger submission. Account: %d, Email: %s", o.AccountId, user.Email))
 
 	// Return happy.
+	j.Contact = withApiMoments(j.Contact)
 	response.RespondCreated(c, j, nil)
 }
 
@@ -210,7 +214,8 @@ func (t *Controller) UpdateLedger(c *gin.Context) {
 		return
 	}
 
-	// Make sure the AccountId is correct.
+	// Make sure the AccountId is correct. The entry is the one in the address, which was checked above.
+	o.Id = org.Id
 	o.AccountId = uint(c.MustGet("accountId").(int))
 
 	// Change some CreatedAt dates. This is hacky. Maybe find a better way some day.
@@ -247,6 +252,7 @@ func (t *Controller) UpdateLedger(c *gin.Context) {
 	})
 
 	// Return happy.
+	o.Contact = withApiMoments(o.Contact)
 	response.RespondUpdated(c, o, nil)
 }
 

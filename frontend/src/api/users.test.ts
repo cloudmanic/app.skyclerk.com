@@ -10,7 +10,7 @@ import { track } from '../lib/analytics'
 import { signInForTest } from '../test/render'
 import { fail, failFields, json, mockServer, NO_CONTENT } from '../test/server'
 import { renderApiHook } from './testing'
-import { deleteInvite, deleteUser, inviteUser, listInvites, listUsers, useInvites, useUsers } from './users'
+import { deleteInvite, inviteUser, listInvites, listUsers, useInvites, useUsers } from './users'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
@@ -21,6 +21,7 @@ const RAW_INVITE = {
   email: 'sam@example.com',
   first_name: 'S&#233;amus',
   last_name: 'O&#39;Neil',
+  role: 'member',
   message: 'Hi S&#233;amus,<br>Here are the &quot;books&quot;.<br />Thanks &amp; regards',
   created_at: '2026-12-20T10:00:00Z',
   updated_at: '2026-12-20T10:00:00Z',
@@ -74,24 +75,24 @@ describe('listInvites', () => {
 })
 
 describe('inviteUser', () => {
-  it('posts the person and the note, trimmed, and records it', async () => {
+  it('posts the person, the role and the note, trimmed, and records it', async () => {
     const server = mockServer({ 'POST /api/v3/1/users/invite': NO_CONTENT })
-    await expect(inviteUser({ first_name: ' Sam ', last_name: ' Ortiz ', email: ' sam@example.com ', message: ' Here are the books.\nThanks ' })).resolves.toBeUndefined()
+    await expect(inviteUser({ first_name: ' Sam ', last_name: ' Ortiz ', email: ' sam@example.com ', role: 'member', message: ' Here are the books.\nThanks ' })).resolves.toBeUndefined()
     expect(server.requests).toHaveLength(1)
-    expect(server.requests[0].body).toEqual({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam@example.com', message: 'Here are the books.\nThanks' })
+    expect(server.requests[0].body).toEqual({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam@example.com', role: 'member', message: 'Here are the books.\nThanks' })
     expect(track).toHaveBeenCalledTimes(1)
     expect(track).toHaveBeenCalledWith('user-invite')
   })
 
   it('sends an empty note when there is none', async () => {
     const server = mockServer({ 'POST /api/v3/1/users/invite': NO_CONTENT })
-    await inviteUser({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam@example.com' })
-    expect(server.requests[0].body).toEqual({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam@example.com', message: '' })
+    await inviteUser({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam@example.com', role: 'admin' })
+    expect(server.requests[0].body).toEqual({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam@example.com', role: 'admin', message: '' })
   })
 
   it('throws the message for each field and records nothing', async () => {
     mockServer({ 'POST /api/v3/1/users/invite': failFields({ email: 'A valid email address is required.' }) })
-    await expect(inviteUser({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam' })).rejects.toMatchObject({ status: 400, fields: { email: 'A valid email address is required.' } })
+    await expect(inviteUser({ first_name: 'Sam', last_name: 'Ortiz', email: 'sam', role: 'member' })).rejects.toMatchObject({ status: 400, fields: { email: 'A valid email address is required.' } })
     expect(track).not.toHaveBeenCalled()
   })
 })
@@ -107,21 +108,6 @@ describe('deleteInvite', () => {
   it('throws what the server said and records nothing', async () => {
     mockServer({ 'DELETE /api/v3/1/user-invite/14': fail('Invite not found.', 404) })
     await expect(deleteInvite(14)).rejects.toMatchObject({ status: 404, message: 'Invite not found.' })
-    expect(track).not.toHaveBeenCalled()
-  })
-})
-
-describe('deleteUser', () => {
-  it('removes the person from the business and records it', async () => {
-    const server = mockServer({ 'DELETE /api/v3/1/users/12': NO_CONTENT })
-    await expect(deleteUser(12)).resolves.toBeUndefined()
-    expect(server.requests).toHaveLength(1)
-    expect(track).toHaveBeenCalledWith('user-delete')
-  })
-
-  it('throws what the server said and records nothing', async () => {
-    mockServer({ 'DELETE /api/v3/1/users/12': fail('User not found.') })
-    await expect(deleteUser(12)).rejects.toMatchObject({ message: 'User not found.' })
     expect(track).not.toHaveBeenCalled()
   })
 })
