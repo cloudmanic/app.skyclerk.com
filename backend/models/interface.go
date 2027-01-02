@@ -122,6 +122,9 @@ type Datastore interface {
 	DeleteProjectByAccountAndId(accountId uint, id uint) error
 	CheckTrackable(accountId uint, projectId uint, taskId uint) error
 
+	// Timer picker
+	GetTimerPicker(accountId uint, userId uint, search string) (TimerPicker, error)
+
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
 	DeleteLabelByAccountAndId(accountId uint, labelId uint) error

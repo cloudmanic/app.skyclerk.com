@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -248,6 +249,47 @@ func TestBindAndValidate07(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("PUT", "/public/things/secret", strings.NewReader(`{"name":"Web"}`)))
 	st.Expect(t, w.Code, 204)
 	st.Expect(t, obj.seen, []interface{}{"update", uint(0), uint(0), uint(0)})
+}
+
+//
+// TestAddMiddleware01 - a page on another address may ask whether its copy is still good, and may read the ETag.
+//
+func TestAddMiddleware01(t *testing.T) {
+	t.Setenv("SITE_URL", "https://app.skyclerk.example")
+	gin.SetMode("release")
+
+	c := &Controller{}
+	r := gin.New()
+	c.addMiddleware(r)
+	r.GET("/things", func(g *gin.Context) { g.Header("ETag", `W/"abc"`) })
+
+	// send makes a request from the address of the web app.
+	send := func(method string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/things", nil)
+		req.Header.Set("Origin", "https://app.skyclerk.example")
+
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		return w
+	}
+
+	w := send("OPTIONS", map[string]string{"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization,if-none-match"})
+	st.Expect(t, w.Code < 300, true)
+	st.Expect(t, w.Header().Get("Access-Control-Allow-Origin"), "https://app.skyclerk.example")
+	allowed := strings.Split(strings.ToLower(w.Header().Get("Access-Control-Allow-Headers")), ",")
+	st.Expect(t, slices.Contains(allowed, "if-none-match"), true)
+	st.Expect(t, slices.Contains(allowed, "authorization"), true)
+
+	w = send("GET", nil)
+	st.Expect(t, w.Code, 200)
+	exposed := strings.Split(strings.ToLower(w.Header().Get("Access-Control-Expose-Headers")), ",")
+	st.Expect(t, slices.Contains(exposed, "etag"), true)
+	st.Expect(t, slices.Contains(exposed, "x-last-page"), true)
 }
 
 /* End File */

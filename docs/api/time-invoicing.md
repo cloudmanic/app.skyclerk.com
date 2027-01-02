@@ -81,6 +81,7 @@ only between groups of three digits, and at most 10 billion.
 | 200 | Done. Also the reply to a repeated create |
 | 201 | Created |
 | 204 | Deleted; no body |
+| 304 | Your copy is still good; no body. Only for a request with `If-None-Match` |
 | 400 | The request is wrong: bad JSON, a bad parameter, or a field that fails its check |
 | 401 | Not signed in, or not a member of this business. For a call from another service: a wrong secret |
 | 403 | Signed in, but this role may not do it |
@@ -1065,8 +1066,91 @@ All problems of one request come together in `errors`. A problem in a list has i
 - `POST /timer/start` — not built yet
 - `POST /timer/stop` — not built yet
 - `POST /timer/confirm` — not built yet
-- `GET /timer-picker` — not built yet
+- `GET /timer-picker`
 - `GET /time-bootstrap` — not built yet
+
+#### `GET /timer-picker`
+
+Everything that the caller can track time to, and what they used last. Every timer uses this one call.
+
+Who: every role. The reply holds no money and no contact details, and is the same for everybody, apart from `recent`
+and `last_used`.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `search` | none | Only projects with this text in the name, the code or the name of the client, in any letter case. Needed only when `truncated` is true |
+
+```json
+{
+  "recent": [
+    { "project_id": 5, "task_id": 23 },
+    { "project_id": 12, "task_id": 22 }
+  ],
+  "last_used": { "project_id": 5, "task_id": 23 },
+  "clients": [
+    {
+      "id": 14,
+      "name": "Acme Studio",
+      "projects": [
+        {
+          "id": 5,
+          "name": "Website refresh",
+          "code": "WEB",
+          "billable": true,
+          "tasks": [
+            { "id": 26, "name": "Admin", "billable": false },
+            { "id": 23, "name": "Development", "billable": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Bluebird Coffee",
+      "projects": [
+        {
+          "id": 12,
+          "name": "Menu boards",
+          "code": "",
+          "billable": false,
+          "tasks": [{ "id": 22, "name": "Design", "billable": false }]
+        }
+      ]
+    }
+  ],
+  "truncated": false
+}
+```
+
+- `clients` has every pair of project and task that time can go to, and no other. An archived project, an archived task,
+  a task that was removed from the project, and a client with nothing left are not in it.
+- Clients, projects and tasks are sorted by name, without regard to letter case.
+- `id` of a task is the value to send as `task_id`.
+- `billable` of a task says what an entry would be: the project is not `non_billable`, and the task is billable on it.
+- `recent` has at most five different pairs that the caller used last, by when the entry was made and not by its date. It
+  looks at their newest 200 entries. Each pair is in `clients` too, also when it does not match `search`.
+- `last_used` is the first of `recent`, or `null`. It is for a small client that wants one default and no list.
+- `truncated` is true when more than 1,000 projects match. The rest is left out, in the order of the list. There are no
+  pages and there is no `updated_since`.
+- A business without projects gets empty lists, and not an error.
+
+The reply has an `ETag`, which changes when anything in the reply does. Send it back as `If-None-Match`, and the reply is
+304 without a body when your copy is still good:
+
+```
+ETag: W/"5f0c2b6c9a1e4d7788c1f0a2b3d4e5f6"
+Cache-Control: private, no-cache
+```
+
+`no-cache` means "keep it, but ask before using it". The header can hold several values or `*`, with or without `W/`.
+
+How a client uses it:
+
+- Load it at the start, when the picker opens, and when the window gets the focus. Send the `ETag` each time.
+- Keep the copy on the device, for each business and each person, so that the picker works without a connection.
+- Do not check whether a pair is still allowed. Send it. If the project was archived a minute ago, the server answers 409
+  `project_archived`, and the client loads the picker again.
+- After a timer starts, move its pair to the front of `recent` yourself. The next load confirms it.
 
 ### Time settings
 
