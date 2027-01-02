@@ -14,6 +14,7 @@ import (
 
 	"app.skyclerk.com/backend/library/day"
 	"app.skyclerk.com/backend/library/helpers"
+	"app.skyclerk.com/backend/library/invoicing"
 	"app.skyclerk.com/backend/models"
 )
 
@@ -282,6 +283,34 @@ func GetRandomTimeEntry(accountId int64, userId uint, projectId uint, taskId uin
 	}
 
 	return entry
+}
+
+//
+// GetRandomInvoice returns a draft for a client, with a number and an amount that fit together. It has no lines.
+//
+func GetRandomInvoice(accountId int64, contactId uint) models.Invoice {
+	value := int64(rand.Intn(900000) + 100000)
+	total := int64(rand.Intn(5000)+1) * 100
+	issued := day.Day("2027-01-04").AddDays(rand.Intn(28))
+
+	return models.Invoice{
+		AccountId:     uint(accountId),
+		ContactId:     contactId,
+		Number:        fmt.Sprintf("INV-%d", value),
+		NumberHead:    "INV-",
+		NumberValue:   value,
+		State:         models.InvoiceDraft,
+		IssueDate:     issued,
+		DueDate:       issued.AddDays(30),
+		Terms:         invoicing.TermsNet30,
+		Currency:      "USD",
+		SubtotalCents: total,
+		TotalCents:    total,
+		DueCents:      total,
+		PublicToken:   helpers.RandStr(32),
+		OnlineState:   models.InvoiceOnlineNone,
+		Source:        models.InvoiceSourceBlank,
+	}
 }
 
 //
