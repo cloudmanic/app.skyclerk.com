@@ -132,7 +132,8 @@ Codes that many endpoints use:
 | 403 | `forbidden` | This role may not do it |
 | 404 | `not_found` | No such row in this business |
 | 409 | `in_use` | Something still refers to the row |
-| 409 | `locked` | The row is locked |
+| 409 | `locked` | The row is locked. For time, `details.lock_code` says [why](#when-time-is-locked) |
+| 409 | `changed_elsewhere` | Somebody else changed the row first. `details` has it as it is now |
 | 409 | `duplicate` | The value is already taken |
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 409 | `owner_required` | The change would leave the business without its owner |
@@ -175,7 +176,7 @@ Reply headers: `X-Limit`, `X-Offset`, `X-No-Limit-Count` (the number of rows on 
 
 To stay in step, keep the newest `updated_at` you have seen and send it as `updated_since` with
 `order=updated_at&sort=asc`. The newest row comes again, so match rows by `id`. Deleted rows are not in the
-lists.
+lists, except in `GET /time-entries` with `include_deleted=true`.
 
 Filters with the value zero or false work: `billable=false` means "only what is not billable".
 
@@ -1148,7 +1149,7 @@ The reply is 200:
   what the hours are worth, and not what will be invoiced.
 - `became_billable` and `became_non_billable` say how many of them switch.
 - `skipped` counts the entries in range that would change, but may not. `invoiced` are on an invoice. `locked` are marked
-  as billed by hand, or are for a task that is archived or was removed from the project.
+  as billed by hand, approved or on a closed day, or are for a task that is archived or was removed from the project.
 - A running timer is included, with the time stored so far. Deleted time is left out.
 - The call changes only `billable`, `rate_cents`, `rate_source` and `updated_at`. Calling it twice changes nothing more.
 - A change writes a line in the activity feed. A preview does not.
@@ -1209,16 +1210,281 @@ owner who works alone and raises their rate must also change the projects that g
 
 ### Time entries and the timer
 
-- `GET POST /time-entries` — not built yet
-- `GET PUT DELETE /time-entries/:id` — not built yet
+- `GET POST /time-entries`
+- `GET PUT DELETE /time-entries/:id`
 - `POST /time-entries/:id/resume` — not built yet
-- `GET /time-totals` — not built yet
+- `GET /time-totals`
 - `GET /timer` — not built yet
 - `POST /timer/start` — not built yet
 - `POST /timer/stop` — not built yet
 - `POST /timer/confirm` — not built yet
 - `GET /timer-picker`
 - `GET /time-bootstrap` — not built yet
+
+A time entry is one person, one project, one task, one day and a duration, with optional notes. A timer that runs is an
+entry too.
+
+Who: every role. A `member` sees and changes only their own time, and never sees money. Owners and admins see and change
+everybody's.
+
+#### The time entry object
+
+Every endpoint about time returns this shape:
+
+```json
+{
+  "id": 4812,
+  "client_uuid": "0b0f6f0e-6f0a-4f7e-9a51-3f1d2c7b8e10",
+  "date": "2027-03-02",
+  "user": { "id": 109, "name": "Jane Baker" },
+  "client": { "id": 12, "name": "Acme Studio" },
+  "project": { "id": 5, "name": "Website refresh", "code": "WEB-01" },
+  "task": { "id": 3, "name": "Design" },
+  "seconds": 5400,
+  "hours": 1.5,
+  "rounded_seconds": 5400,
+  "notes": "Home page, second round",
+  "is_running": false,
+  "timer_started_at": null,
+  "running_seconds": 0,
+  "stopped_at_limit": false,
+  "started_at": null,
+  "ended_at": null,
+  "billable": true,
+  "rate_cents": 9500,
+  "rate_source": "project",
+  "amount_cents": 14250,
+  "is_billed": false,
+  "invoice": null,
+  "approval_status": "unsubmitted",
+  "is_locked": false,
+  "lock_code": null,
+  "locked_reason": null,
+  "edit_level": "all",
+  "external": null,
+  "created_at": "2027-03-02T17:04:05.120394Z",
+  "updated_at": "2027-03-02T17:04:05.120394Z",
+  "deleted_at": null
+}
+```
+
+- `seconds`, `hours` and `rounded_seconds` are counted time. For a running entry they leave out the part that runs now.
+- `running_seconds` is the whole seconds since `timer_started_at`, by the clock of the server, and 0 when nothing runs. The
+  time so far is `seconds` + `running_seconds`, which is never more than 86,400.
+- `rounded_seconds` is `seconds` after the rounding of the business. Amounts are worked out with it. Show `seconds` on a
+  timesheet.
+- `rate_cents`, `rate_source` and `amount_cents` are `null` for a `member`. That means "you may not see this". A `rate_cents`
+  of 0 means that there is no rate. [What an hour is worth](#what-an-hour-is-worth) explains the three.
+- `amount_cents` is 0 for time that is not billable.
+- `stopped_at_limit` is true when a timer was cut off at 24 hours and nobody has saved the entry since.
+- `is_billed` is true when the entry is on an invoice or was marked as billed by hand.
+- `invoice` is always `null` for now. Later it is `{"id": 31, "number": "HS-0042"}` for time on an invoice, and still `null`
+  for a `member`.
+- `approval_status` is `unsubmitted`, `submitted` or `approved`.
+- `external` is the work item in another service that the time is for, or `null`:
+  `{"service": "github.com", "id": "482", "group_id": "hilltop/site", "permalink": "https://github.com/hilltop/site/issues/482"}`.
+- `updated_at` has more digits than a whole second. Send it back as `base_updated_at` exactly as it came: a JavaScript `Date`
+  loses digits.
+- A name is always there. A person whose login is gone is "Former member". A deleted entry can have a "Deleted project", a
+  "Deleted client" or a "Deleted task".
+
+#### When time is locked
+
+`lock_code` and `locked_reason` say why an entry is locked. With more than one reason, the first one in this table counts.
+
+| `lock_code` | When | `locked_reason` |
+|---|---|---|
+| `invoiced` | It is on an invoice | "This time has been invoiced." |
+| `billed_by_hand` | It is marked as billed | "This time is marked as billed." |
+| `approved` | It was approved | "This time has been approved." |
+| `closed_period` | Its day is the lock date of the business, or before it | "Time up to Feb 28, 2027 is closed." |
+| `project_archived` | The project is archived | "Website refresh is archived." |
+| `task_archived` | The task is archived in the business | "Design is archived." |
+
+`edit_level` says what the person who asks may do with it now. Use it to choose which fields a form opens.
+
+| `edit_level` | What they may do | Who gets it |
+|---|---|---|
+| `all` | Everything | Everybody, when the entry is not locked |
+| `limited` | Change `seconds`, `notes` and `external`, and delete it | An owner or admin, for every lock but `invoiced` |
+| `none` | Nothing | Everybody for `invoiced` time, a `member` for every lock, and everybody for a deleted entry |
+
+- What is not allowed answers 409 `locked` with the sentence and `details.lock_code`. For invoiced time an owner or admin also
+  reads "Take it off the invoice to change it."
+- With `limited`, sending the project, task and day that the entry already has is fine.
+- Nobody, also not an owner, can add time to a closed day or move it there. That is 409 `locked` with the `lock_code`
+  `closed_period` and "Time up to Feb 28, 2027 is closed. Move the lock date to add time there."
+- An invoice locks only its own entries. New time can go on the same project and the same days.
+- `submitted` does not lock. Removing a task from a project does not lock its time either.
+
+#### `GET /time-entries`
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `from`, `to` | none | Days, both included. Either can be sent alone |
+| `user_id` | the caller, or `all` with an `invoice_id` or `invoice_line_id` above 0 | One id, several with commas, or `all`. Only an owner or admin may ask for somebody else |
+| `client_id`, `project_id`, `task_id` | none | One id, or several with commas |
+| `billable` | none | `true` or `false` |
+| `invoiced` | none | `true` is the time with `is_billed`, `false` the time without it |
+| `invoice_id`, `invoice_line_id` | none | The time on one invoice, or behind one of its lines. 0 is the time on none. Owner and admin only |
+| `status` | `all` | `running`, `stopped` or `all` |
+| `external_service`, `external_id` | none | The time on one outside work item |
+| `include_deleted` | `false` | `true` also returns deleted entries, which have a `deleted_at` |
+| `search` | none | Text in the notes, in any letter case |
+| `order` | `date` | `date`, `seconds`, `created_at`, `updated_at` or `id`. Entries with the same value are sorted by `id`, oldest first |
+| `sort` | `desc` | |
+| `page`, `limit`, `updated_since` | | As in [Lists](#lists) |
+
+The reply is an array of time entries. Without a `user_id` an owner also gets only their own time.
+
+To keep a copy in step, call it with `updated_since=<newest updated_at>&include_deleted=true&order=updated_at&sort=asc`. An
+owner or admin who keeps everybody's time adds `user_id=all`.
+
+#### `GET /time-entries/:id`
+
+The reply is the time entry. A deleted one answers 404.
+
+#### `POST /time-entries`
+
+Adds finished time.
+
+```json
+{
+  "client_uuid": "0b0f6f0e-6f0a-4f7e-9a51-3f1d2c7b8e10",
+  "project_id": 5,
+  "task_id": 3,
+  "date": "2027-03-02",
+  "seconds": 5400,
+  "notes": "Home page, second round",
+  "user_id": 109,
+  "external": {
+    "service": "github.com",
+    "id": "482",
+    "group_id": "hilltop/site",
+    "permalink": "https://github.com/hilltop/site/issues/482"
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `project_id`, `task_id` | Required. A pair from [the picker](#get-timer-picker) |
+| `date` | Required. Any day that is not closed, also one in the past or the future |
+| `seconds` | Required. A whole number from 0 to 86,400. A day can have more in total. Typed text such as `1h 30m` is for the [client to read](#text-that-a-person-typed) |
+| `notes` | At most 2,000 characters. Spaces at both ends go, line breaks stay |
+| `user_id` | Whose time it is. Default: the caller. Only an owner or admin may send somebody else |
+| `external` | `service` up to 50 characters, `id` and `group_id` up to 200, `permalink` up to 500. The link starts with `https://` or `http://` |
+| `client_uuid` | See [Safe retries](#safe-retries) |
+
+The reply is 201 with the time entry. The server works out `billable`, `rate_cents` and everything else, and ignores them in
+the body. Entries are never joined, also not two with the same day, project and task.
+
+#### `PUT /time-entries/:id`
+
+```json
+{
+  "project_id": 5,
+  "task_id": 3,
+  "date": "2027-03-02",
+  "seconds": 7200,
+  "notes": "Home page, second and third round",
+  "base_updated_at": "2027-03-02T17:04:05.120394Z"
+}
+```
+
+- `project_id`, `task_id`, `date`, `seconds` and `notes` are all required, because a field that was forgotten would wipe a
+  value.
+- `external` can be left out, and then stays. `null` takes it off, and an object replaces it as a whole.
+- `base_updated_at` is the `updated_at` of the copy that was changed. Always send it. When the entry has changed since, the
+  answer is 409 `changed_elsewhere`, and `details.entry` is the whole entry as it is now. Without it, the last one wins.
+- `user_id` is ignored: time does not change hands.
+- The entry gets a new price only when its project or its task changes. The checks of the project and the task are also
+  made only then.
+- A body that changes nothing leaves `updated_at` as it is.
+
+The reply is 200 with the time entry.
+
+#### `DELETE /time-entries/:id`
+
+The reply is 204, also for an entry that was deleted before. A timer that runs on it is gone too. There is no undo.
+
+#### `GET /time-totals`
+
+Adds up time, so that a screen does not have to load every entry of a week or a month.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `from`, `to` | required | Days, both included, at most 366 days |
+| `group_by` | `day` | `day`, `project`, `task`, `client` or `person` |
+| `user_id`, `client_id`, `project_id`, `task_id`, `billable`, `invoiced` | as in the list | |
+
+`GET /time-totals?from=2027-03-01&to=2027-03-02`:
+
+```json
+{
+  "from": "2027-03-01",
+  "to": "2027-03-02",
+  "group_by": "day",
+  "groups": [
+    {
+      "day": "2027-03-01",
+      "seconds": 20700,
+      "hours": 5.75,
+      "rounded_seconds": 20700,
+      "billable_seconds": 18000,
+      "amount_cents": 47500,
+      "entries": 4,
+      "is_running": false
+    },
+    {
+      "day": "2027-03-02",
+      "seconds": 5400,
+      "hours": 1.5,
+      "rounded_seconds": 5400,
+      "billable_seconds": 5400,
+      "amount_cents": 14250,
+      "entries": 2,
+      "is_running": true
+    }
+  ],
+  "total": {
+    "seconds": 26100,
+    "hours": 7.25,
+    "rounded_seconds": 26100,
+    "billable_seconds": 23400,
+    "amount_cents": 61750,
+    "entries": 6,
+    "is_running": true
+  }
+}
+```
+
+- By `day`, every day of the range is there in order, also with zeros. Otherwise only groups with entries are, the longest
+  first and then by name.
+- In place of `day`, a group has `project` and `client`, or `task`, or `client`, or `user`: the small objects of a time entry.
+- `billable_seconds` is exact time, as `seconds` is. `amount_cents` adds the amounts of the entries, each rounded by itself. It
+  is `null` for a `member`.
+- The part of a timer that runs now is never in the numbers. `is_running` says that one runs in the group, so that a client
+  can add its seconds.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | `project_id`: "Choose a project.", or "Project not found." The same for `task_id` |
+| 400 | `validation_failed` | `date`: "The date field is required.", or "Use a date such as 2027-03-02." |
+| 400 | `validation_failed` | `seconds`: "The seconds field is required.", "A day has 24 hours." or "Time cannot be less than zero." |
+| 400 | `validation_failed` | `notes`: "The notes field is required." in a `PUT`, or "Notes can have up to 2,000 characters." |
+| 400 | `validation_failed` | `user_id`: "That person is not in this business." Also for somebody who is archived |
+| 400 | `validation_failed` | `external`: "The link must start with https:// or http://.", or "The outside item is too long." |
+| 400 | `invalid_parameter` | A parameter is wrong, `to` is before `from`, or the totals have no range or one of more than 366 days |
+| 403 | `forbidden` | A `member` asks for the time of somebody else, for `all`, or for an invoice |
+| 404 | `not_found` | No such entry in this business, it was deleted, or it is not the time of the `member` who asks |
+| 409 | `locked` | See [When time is locked](#when-time-is-locked) |
+| 409 | `changed_elsewhere` | `base_updated_at` is old. `details.entry` is the entry as it is now |
+| 409 | `client_uuid_in_use` | A `member` repeats the `client_uuid` of somebody else |
+| 409 | `project_archived`, `task_archived` | New time on it, or a move to it |
+| 422 | `task_not_on_project` | The task was never on the project, or was removed from it |
 
 #### `GET /timer-picker`
 
