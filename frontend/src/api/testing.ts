@@ -10,6 +10,7 @@ import { createElement, type ReactNode } from 'react'
 import { signInForTest } from '../test/render'
 import type { BusinessProfile } from './business-profile'
 import type { Member } from './members'
+import type { TimeSettings } from './time'
 import type { Category, Contact, Label, LedgerEntry, StoredFile, Task } from './types'
 
 /**
@@ -149,6 +150,21 @@ export function taskFixture(overrides: Partial<Task> = {}): Task {
     missing_project_count: 3,
     time_entry_count: 0,
     client_uuid: null,
+    ...overrides,
+  }
+}
+
+/** The time settings as the server sends them for a business that never changed them. */
+export function timeSettingsFixture(overrides: Partial<TimeSettings> = {}): TimeSettings {
+  return {
+    time_format: 'hhmm',
+    timer_mode: 'duration',
+    rounding_mode: 'none',
+    rounding_minutes: 15,
+    long_timer_enabled: true,
+    long_timer_hours: 10,
+    lock_date: '',
+    updated_at: null,
     ...overrides,
   }
 }

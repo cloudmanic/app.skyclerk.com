@@ -10,9 +10,9 @@ import { useAccount, useRefresh } from '../../api/core'
 import { useMembers, useRole, type GivenRole, type Member, type Role } from '../../api/members'
 import type { User } from '../../api/types'
 import { RadioGroup, type RadioOption } from '../../design/choices'
-import { FormSection } from '../../design/groups'
+import { Columns, FormSection } from '../../design/groups'
 import { Avatar } from '../../design/marks'
-import { ROW_PRESS } from '../../design/rows'
+import { InfoRow, ROW_PRESS } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { EmptyState, ErrorState, LoadingState } from '../../design/states'
 import { cx } from '../../lib/cx'
@@ -36,6 +36,30 @@ interface LooseTextProps {
  */
 export function LooseText({ children, className }: LooseTextProps) {
   return <p className={cx('t-small max-w-prose text-ink2', className)}>{children}</p>
+}
+
+/**
+ * Sets the sections of a form in two columns, and in one on anything too narrow for two forms side by side.
+ */
+export function FormColumns({ left, right }: { left: ReactNode; right: ReactNode }) {
+  return (
+    <Columns className="max-lg:!grid-cols-1">
+      <div className="flex min-w-0 flex-col gap-[26px]">{left}</div>
+      <div className="flex min-w-0 flex-col gap-[26px]">{right}</div>
+    </Columns>
+  )
+}
+
+/**
+ * One fact in a form section, for somebody who may read a form but not change it. A long address or website breaks
+ * where it must.
+ */
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <dl>
+      <InfoRow label={label}>{children && <span className="block [overflow-wrap:anywhere]">{children}</span>}</InfoRow>
+    </dl>
+  )
 }
 
 interface LinkRowProps {
