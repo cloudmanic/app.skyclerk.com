@@ -110,6 +110,21 @@ describe('Screen on the page', () => {
     expect(screen.getByText('The list')).toBeInTheDocument()
   })
 
+  it.each([
+    ['a screen of its own', '/more', 'link'],
+    ['one step back in the history', true, 'button'],
+  ] as const)('can keep Back to %s off a window that has the sidebar', (_where, back, role) => {
+    /** Says whether Back is taken away from a wide window. */
+    const isHiddenWide = (backOnlyNarrow: boolean) => {
+      const { unmount } = renderScreen(<Screen title="Time" back={back} backOnlyNarrow={backOnlyNarrow} />)
+      const classes = screen.getByRole(role, { name: 'Back' }).className.split(' ')
+      unmount()
+      return classes.includes('lg:hidden')
+    }
+    expect(isHiddenWide(true)).toBe(true)
+    expect(isHiddenWide(false)).toBe(false)
+  })
+
   it('names the open business where a first screen has no Back', () => {
     renderScreen(
       <ScreenEnvProvider businessName="Hilltop Bakery">

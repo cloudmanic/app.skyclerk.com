@@ -97,6 +97,13 @@ describe('apiUrl', () => {
     expect(apiUrl('/oauth/token', { scope: 'root' })).toBe('/oauth/token')
   })
 
+  it('gives a public address from the top of the server too, whether or not a business is open', () => {
+    expect(apiUrl('/public/invoices/abc', { scope: 'public' })).toBe('/public/invoices/abc')
+    signInForTest()
+    config.apiBase = 'https://api.example.test'
+    expect(apiUrl('/public/invoices/abc', { scope: 'public', query: { page: 2 } })).toBe('https://api.example.test/public/invoices/abc?page=2')
+  })
+
   it('refuses an address of a business when none is open', () => {
     signInForTest(null)
     const error = (() => {
@@ -201,6 +208,13 @@ describe('api.get', () => {
     const server = mockServer({ 'GET /registration-config': json({ site_key: 'k' }) })
     await api.get('/registration-config', { scope: 'root' })
     expect(server.requests[0].headers).not.toHaveProperty('Authorization')
+  })
+
+  it.each([true, false])('leaves the sign-in out of a public call, signed in: %s', async (signedIn) => {
+    if (signedIn) signInForTest()
+    const server = mockServer({ 'GET /public/invoices/abc': json({ number: 'HS-0042' }) })
+    await expect(api.get('/public/invoices/abc', { scope: 'public' })).resolves.toEqual({ number: 'HS-0042' })
+    expect(server.requests[0].headers).toEqual({ Accept: 'application/json' })
   })
 
   it('sends the query', async () => {
@@ -374,6 +388,14 @@ describe('api.post, api.put and api.delete', () => {
     expect(server.requests[0]).toMatchObject({ path: '/oauth/token', query: { source: 'web' }, body: { username: 'jane@example.com' } })
   })
 
+  it('leaves the sign-in out of a public call that changes something', async () => {
+    signInForTest()
+    const server = mockServer({ 'POST /public/invoices/abc/comments': NO_CONTENT })
+    await api.post('/public/invoices/abc/comments', { text: 'Thanks' }, { scope: 'public' })
+    expect(server.requests[0].body).toEqual({ text: 'Thanks' })
+    expect(server.requests[0].headers).not.toHaveProperty('Authorization')
+  })
+
   it('puts a body as JSON', async () => {
     signInForTest()
     const server = mockServer({ 'PUT /api/v3/1/labels/9': json({ id: 9, name: 'Shop' }) })
@@ -420,6 +442,13 @@ describe('api.blob', () => {
     expect(file.type).toBe('application/pdf')
     expect(server.requests[0].headers).toMatchObject({ Authorization: 'Bearer test-token' })
     expect(server.requests[0].query).toEqual({ start: '2026-01-01' })
+  })
+
+  it('gets a public file without the sign-in', async () => {
+    signInForTest()
+    const server = mockServer({ 'GET /public/invoices/abc/pdf': { body: new Blob(['%PDF-1.7'], { type: 'application/pdf' }) } })
+    expect(await (await api.blob('/public/invoices/abc/pdf', { scope: 'public' })).text()).toBe('%PDF-1.7')
+    expect(server.requests[0].headers).not.toHaveProperty('Authorization')
   })
 
   it('fails with the server\'s message when the file cannot be made', async () => {

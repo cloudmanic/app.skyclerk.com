@@ -8,7 +8,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer } from '../../test/server'
-import { AddRow, FormSection, HeroPerson, LaterChip, LinkRow, listName, LooseText, OwnerOnly, RowAction } from './parts'
+import { AddRow, FormSection, HeroPerson, LinkRow, listName, LooseText, OwnerOnly, RowAction } from './parts'
 import { at, JANE, ME_MEMBER, meRoute, SAM } from './testData'
 
 describe('listName', () => {
@@ -80,13 +80,11 @@ describe('LinkRow', () => {
   })
 })
 
-describe('HeroPerson and LaterChip', () => {
-  it('show the name with its quiet line, and leave an empty line out', () => {
-    const { rerender } = renderScreen(<HeroPerson name="Jane Baker" detail="jane@example.com" />, { signedIn: false })
+describe('HeroPerson', () => {
+  it('shows the name with its quiet line', () => {
+    renderScreen(<HeroPerson name="Jane Baker" detail="jane@example.com" />, { signedIn: false })
     expect(screen.getByText('Jane Baker')).toBeInTheDocument()
     expect(screen.getByText('jane@example.com')).toBeInTheDocument()
-    rerender(<LaterChip>Invoices</LaterChip>)
-    expect(screen.getByText('Invoices').tagName).toBe('SPAN')
   })
 
   it('draws no second line without a detail', () => {

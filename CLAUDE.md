@@ -86,7 +86,9 @@ npm run lint       # oxlint
 - `frontend/src/api/` holds typed calls and data hooks; `frontend/src/lib/api.ts` is the server client
 - `frontend/src/features/<area>/` holds the screens; `frontend/src/app/router.tsx` lists every route
 - One test file per source file, beside it (`Thing.tsx` → `Thing.test.tsx`); tests use `src/test/server.ts` and never the network
-- Main routes: `/`, `/ledger`, `/snapclerk`, `/more`, `/reports`, `/settings/*`; signed-out: `/login`, `/register`, `/forgot-password`, `/reset-password`
+- Main routes: `/`, `/ledger`, `/time`, `/projects`, `/invoices`, `/snapclerk`, `/more`, `/reports`, `/settings/*`; signed-out: `/login`, `/register`, `/forgot-password`, `/reset-password`
+- `frontend/src/app/places.tsx` says which place of the sidebar and of the phone bar an address belongs to
+- Pages for people without an account, such as `/i/:token`, go inside `PublicArea` in the router, and their calls use `scope: 'public'`
 
 ## Commit Message Guidelines
 - Create commit messages that are detailed and explain the purpose of the change
