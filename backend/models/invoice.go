@@ -56,7 +56,7 @@ const (
 	maxTaxName        = 40
 	maxInvoiceNotes   = 5000
 	publicTokenLength = 32
-	maxNumberTries    = 5
+	maxNumberRetries  = 5
 	chooseDay         = "Choose a day."
 )
 
@@ -647,7 +647,7 @@ func (t *DB) PlanNewInvoice(accountId uint, userId uint, input InvoiceInput) (In
 func (t *DB) CreateInvoice(accountId uint, userId uint, input InvoiceInput) (Invoice, bool, error) {
 	uuid, uuidErr := CleanClientUuid(input.ClientUuid)
 
-	for try := 1; ; try++ {
+	for retry := 0; ; retry++ {
 		invoice, created := Invoice{}, false
 
 		// A transaction holds the write lock from its start, so two creates never see the same number as free.
@@ -681,7 +681,7 @@ func (t *DB) CreateInvoice(accountId uint, userId uint, input InvoiceInput) (Inv
 		})
 
 		// The index is the last word on a number. One that the server chose can be another one.
-		if isDuplicateNumber(err) && input.Number == nil && try < maxNumberTries {
+		if isDuplicateNumber(err) && input.Number == nil && retry < maxNumberRetries {
 			continue
 		}
 
@@ -824,6 +824,14 @@ func valueOr[T any](value *T, fallback T) T {
 	}
 
 	return *value
+}
+
+//
+// oneLine puts a space in the place of line breaks and other control characters. These texts print on one line, and one
+// of them can become the subject of an email, where a line break would start another header.
+//
+func oneLine(text string) string {
+	return strings.TrimSpace(strings.Join(strings.FieldsFunc(text, unicode.IsControl), " "))
 }
 
 //
@@ -1061,11 +1069,11 @@ func (i Invoice) changesFrom(before Invoice) map[string]interface{} {
 // to problems for each that is wrong. A wrong percentage counts as 0 and a wrong day as none.
 //
 func (i InvoiceInput) copyTo(invoice *Invoice, defaults InvoiceDefaults, problems map[string]string) {
-	invoice.PoNumber = strings.TrimSpace(valueOr(i.PoNumber, ""))
-	invoice.Subject = strings.TrimSpace(valueOr(i.Subject, defaults.Subject))
+	invoice.PoNumber = oneLine(valueOr(i.PoNumber, ""))
+	invoice.Subject = oneLine(valueOr(i.Subject, defaults.Subject))
 	invoice.Notes = strings.TrimSpace(valueOr(i.Notes, defaults.Notes))
-	invoice.TaxName = strings.TrimSpace(valueOr(i.TaxName, defaults.TaxName))
-	invoice.Tax2Name = strings.TrimSpace(valueOr(i.Tax2Name, defaults.Tax2Name))
+	invoice.TaxName = oneLine(valueOr(i.TaxName, defaults.TaxName))
+	invoice.Tax2Name = oneLine(valueOr(i.Tax2Name, defaults.Tax2Name))
 	invoice.Tax2Compound = valueOr(i.Tax2Compound, defaults.Tax2Compound)
 
 	invoice.DiscountPercent = checkPercent(valueOr(i.DiscountPercent, defaults.DiscountPercent), "discount_percent", problems)
@@ -1478,16 +1486,17 @@ func (p InvoicePlan) numberTaken(db Datastore) error {
 }
 
 //
-// followNumber lets the next number go on from the one that somebody typed. Call it before the invoice is stored.
+// followNumber lets the next number go on from the one that somebody typed. Call it before the invoice is stored. An
+// invoice that gets another number counts here as well, so an edit never sets the prefix.
 //
 func (p InvoicePlan) followNumber(tx Datastore) error {
-	others := 0
+	invoices := 0
 
-	if err := tx.New().Model(&Invoice{}).Where("account_id = ? AND id != ?", p.Invoice.AccountId, p.Invoice.Id).Count(&others).Error; err != nil {
+	if err := tx.New().Model(&Invoice{}).Where("account_id = ?", p.Invoice.AccountId).Count(&invoices).Error; err != nil {
 		return err
 	}
 
-	return followTypedNumber(tx, p.Invoice.AccountId, p.numbersInUse(tx), p.Invoice.Number, others == 0)
+	return followTypedNumber(tx, p.Invoice.AccountId, p.numbersInUse(tx), p.Invoice.Number, invoices == 0)
 }
 
 //

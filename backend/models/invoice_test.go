@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jinzhu/gorm"
 	"github.com/nbio/st"
 
 	"app.skyclerk.com/backend/library/apperr"
@@ -208,6 +209,18 @@ func TestNextInvoiceNumber04(t *testing.T) {
 	st.Expect(t, err.Error(), "0002 is already used. The next free number is 00003.")
 	st.Expect(t, err.(*apperr.Error).Details, map[string]interface{}{"field": "number", "suggested_number": "00003"})
 
+	// The number that the invoice itself gives up is not suggested to it.
+	st.Expect(t, rename("0003"), nil)
+	err = rename("0002")
+	expectRefusal(t, err, 409, "duplicate")
+	st.Expect(t, err.(*apperr.Error).Details["suggested_number"], "0004")
+
+	// An edit never sets the prefix, also when there is no other invoice.
+	s = newInvoiceTest(t)
+	invoice = s.bill(nil)
+	st.Expect(t, rename("HS-0007"), nil)
+	s.expectNext("0001")
+
 	// These numbers have another head than the prefix, so the highest number does not see them.
 	s = newInvoiceTest(t)
 	st.Assert(t, s.db.New().Create(&InvoiceSettings{AccountId: 33, NumberPrefix: "2027", NextNumber: 1, NumberPadding: 3}).Error, nil)
@@ -262,25 +275,6 @@ func TestCreateInvoice02(t *testing.T) {
 	copied.Id, copied.AccountId, copied.Number, copied.PublicToken = 0, 34, "HS-0042", "a third"
 	st.Expect(t, s.db.New().Create(&copied).Error, nil)
 	s.expectNext("HS-0043")
-}
-
-//
-// TestCreateInvoice05 - when the index refuses a number all the same, somebody who typed it can choose another one, and
-// the server does not try for ever. The trigger plays a second save that is faster.
-//
-func TestCreateInvoice05(t *testing.T) {
-	s := newInvoiceTest(t)
-	s.write(s.bill(nil).Id, map[string]interface{}{"account_id": 34})
-	st.Assert(t, s.db.New().Exec(`CREATE TRIGGER faster BEFORE INSERT ON invoices BEGIN
-		UPDATE invoices SET account_id = 33, number = NEW.number WHERE account_id = 34; END`).Error, nil)
-
-	_, created, err := s.db.CreateInvoice(33, s.owner.Id, s.input(func(i *InvoiceInput) { i.Number = new("HS-0042") }))
-	expectRefusal(t, err, 409, "duplicate")
-	st.Expect(t, created, false)
-
-	_, created, err = s.db.CreateInvoice(33, s.owner.Id, s.input(nil))
-	st.Expect(t, isDuplicateNumber(err), true)
-	st.Expect(t, created, false)
 }
 
 //
@@ -342,6 +336,49 @@ func TestCreateInvoice04(t *testing.T) {
 	count := 0
 	st.Expect(t, s.db.New().Model(&Invoice{}).Count(&count).Error, nil)
 	st.Expect(t, count, 0)
+}
+
+//
+// TestCreateInvoice05 - when the index refuses a number all the same, the server takes the next one and tries five times
+// more. Somebody who typed the number chooses another one. The callback plays a second save that is faster.
+//
+func TestCreateInvoice05(t *testing.T) {
+	s := newInvoiceTest(t)
+	s.bill(nil)
+	tries, lost := 0, 0
+
+	s.db.New().Callback().Create().Before("gorm:create").Register("test:faster", func(scope *gorm.Scope) {
+		if _, isInvoice := scope.Value.(*Invoice); !isInvoice {
+			return
+		}
+
+		if tries++; tries <= lost {
+			scope.SetColumn("Number", "0001")
+		}
+	})
+
+	for _, row := range []struct {
+		lost   int
+		tries  int
+		number string
+	}{{0, 1, "0002"}, {2, 3, "0003"}, {5, 6, "0004"}} {
+		tries, lost = 0, row.lost
+		st.Expect(t, s.bill(nil).Number, row.number)
+		st.Expect(t, tries, row.tries)
+	}
+
+	tries, lost = 0, 100
+	_, created, err := s.db.CreateInvoice(33, s.owner.Id, s.input(nil))
+	st.Expect(t, isDuplicateNumber(err), true)
+	st.Expect(t, created, false)
+	st.Expect(t, tries, 6)
+
+	tries = 0
+	_, created, err = s.db.CreateInvoice(33, s.owner.Id, s.input(func(i *InvoiceInput) { i.Number = new("0042") }))
+	expectRefusal(t, err, 409, "duplicate")
+	st.Expect(t, created, false)
+	st.Expect(t, tries, 1)
+	s.expectNext("0005")
 }
 
 //
@@ -607,6 +644,15 @@ func TestAddressLines01(t *testing.T) {
 	} {
 		p := row.parts
 		st.Expect(t, strings.Join(addressLines(p[0], p[1], p[2], p[3], p[4], p[5], p[6]), "|"), row.lines)
+	}
+}
+
+//
+// TestOneLine01 - a line break becomes one space, and spaces that somebody typed stay.
+//
+func TestOneLine01(t *testing.T) {
+	for text, line := range map[string]string{"a\r\n\r\nBcc: x": "a Bcc: x", "\n a  b\t": "a  b", "\n": "", "Überweisung für Mai": "Überweisung für Mai"} {
+		st.Expect(t, oneLine(text), line)
 	}
 }
 

@@ -109,7 +109,7 @@ func numberTaken(number string, suggested string) error {
 //
 // followTypedNumber lets the series go on in the style of a number that somebody typed, and must run before the invoice
 // with that number is stored. The value itself is not kept: the next number comes from the highest one in use, so that a
-// typing mistake that is corrected leaves nothing behind.
+// value that was too high and is corrected does not leave a gap.
 //
 func followTypedNumber(tx Datastore, accountId uint, used numbersInUse, number string, isFirst bool) error {
 	before, err := tx.GetInvoiceSettings(accountId)

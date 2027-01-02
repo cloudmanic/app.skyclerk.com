@@ -216,6 +216,10 @@ func TestCreateInvoice03(t *testing.T) {
 	st.Expect(t, reply.Get("tax_name").String()+"/"+reply.Get("tax2_name").String(), "Tax/Tax 2")
 	st.Expect(t, []int64{reply.Get("tax_cents").Int(), reply.Get("tax2_cents").Int(), reply.Get("total_cents").Int()}, []int64{5000, 10474, 115474})
 
+	// These four print on one line.
+	reply = s.bill(`,"subject":"A\nB","po_number":"A\r\nB","tax_percent":5,"tax_name":"A\nB","tax2_percent":5,"tax2_name":"A\nB"`)
+	st.Expect(t, reply.Get("subject").String()+reply.Get("po_number").String()+reply.Get("tax_name").String()+reply.Get("tax2_name").String(), "A BA BA BA B")
+
 	// An empty last row of a form is no line, and does not move the others.
 	reply = s.bill(`,"lines":[{"description":" ","unit_price_cents":0},{"description":"Work"},{}]`)
 	st.Expect(t, reply.Get("lines.#").Int(), int64(1))
@@ -567,6 +571,11 @@ func TestUpdateInvoice04(t *testing.T) {
 	st.Expect(t, reply.Get("state").String()+reply.Get("paid_on").String(), "paid2027-02-01")
 	st.Expect(t, reply.Get("paid_at").Type, gjson.String)
 	st.Expect(t, reply.Get("due_cents").Int(), int64(0))
+
+	// Without a payment that has a day, the day of being paid follows the issue date.
+	paidAt := reply.Get("paid_at").String()
+	reply = s.edit(200, id, s.editBody("0001", `,"issue_date":"2027-02-08","edit_paid":true,"lines":[{"description":"A","unit_price_cents":50000}]`))
+	st.Expect(t, reply.Get("paid_on").String()+reply.Get("paid_at").String(), "2027-02-08"+paidAt)
 }
 
 //

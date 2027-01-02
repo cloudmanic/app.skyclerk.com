@@ -1861,6 +1861,7 @@ The reply is 201 with the invoice, or 200 with the first one when the `client_uu
   open tabs never get the same one.
 - A new line with a blank description and a price of 0 is skipped, so an empty last row of a form does no harm.
 - A tax above 0 without a name is called "Tax", and the second one "Tax 2".
+- A line break in `subject`, `po_number` or the name of a tax becomes a space.
 - Totals, `state`, `currency`, `source` and every other field of the server are ignored when they are sent.
 - The contact becomes a client. An archived client, or an archived project on a line, is fine.
 
@@ -1870,7 +1871,9 @@ Numbers:
   a deleted invoice is free, and the highest one is offered again.
 - Somebody can type any number that is not taken, up to 30 characters. Two numbers are the same only when every letter is.
 - A typed number with the prefix of the business, and not below the next number, moves the series: after `HS-00500` comes
-  `HS-00501`. Any other typed number changes nothing. The first number that a business ever types also sets the prefix.
+  `HS-00501`. Any other typed number changes nothing.
+- A number that is typed for the very first invoice also sets the prefix, unless the numbering was set before. A later
+  change of that number does not change the prefix.
 
 #### `preview: true`
 
