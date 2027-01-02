@@ -111,6 +111,7 @@ type invoiceReply struct {
 	RemindersOff    bool                   `json:"reminders_off"`
 	Source          string                 `json:"source"`
 	CreatedBy       *models.UserRef        `json:"created_by"`
+	Actions         []string               `json:"actions"` // What the server accepts now, so that no screen works the rules out again
 	CreatedAt       *time.Time             `json:"created_at"`
 	UpdatedAt       *time.Time             `json:"updated_at"`
 }
@@ -270,15 +271,9 @@ func (t *Controller) CreateInvoice(c *gin.Context) {
 //
 func (t *Controller) UpdateInvoice(c *gin.Context) {
 	accountId := uint(c.MustGet("accountId").(int))
-	id, ok := idInAddress(c)
+	id, ok := t.findInvoice(c)
 
 	if !ok {
-		return
-	}
-
-	// An invoice that is not there is a 404, whatever the body holds.
-	if _, err := t.db.GetInvoiceByAccountAndId(accountId, id); err != nil {
-		response.Fail(c, err)
 		return
 	}
 
@@ -339,6 +334,25 @@ func (t *Controller) DeleteInvoice(c *gin.Context) {
 }
 
 // ------------------ Helper Functions --------------------- //
+
+//
+// findInvoice reads the id of the address and makes sure that the business has the invoice. An invoice that is not there is a
+// 404, whatever the body holds. It writes the error reply itself and returns false when the handler must stop.
+//
+func (t *Controller) findInvoice(c *gin.Context) (uint, bool) {
+	id, ok := idInAddress(c)
+
+	if !ok {
+		return 0, false
+	}
+
+	if _, err := t.db.GetInvoiceByAccountAndId(uint(c.MustGet("accountId").(int)), id); err != nil {
+		response.Fail(c, err)
+		return 0, false
+	}
+
+	return id, true
+}
 
 //
 // invoiceQuery reads the parameters of the list. A wrong value is an error and is not ignored.
@@ -548,6 +562,7 @@ func newInvoiceReply(invoice models.InvoiceDetails) invoiceReply {
 		RemindersOff:    invoice.RemindersOff,
 		Source:          invoice.Source,
 		CreatedBy:       invoice.CreatedBy,
+		Actions:         invoice.Actions,
 		CreatedAt:       momentOrNil(invoice.CreatedAt),
 		UpdatedAt:       momentOrNil(invoice.UpdatedAt),
 	}

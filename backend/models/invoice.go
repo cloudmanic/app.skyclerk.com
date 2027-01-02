@@ -8,6 +8,7 @@ package models
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,10 +45,16 @@ const (
 )
 
 // What an invoice was made from.
-const InvoiceSourceBlank = "blank"
+const (
+	InvoiceSourceBlank     = "blank"
+	InvoiceSourceDuplicate = "duplicate"
+)
 
-// InvoiceOnlineNone is the online state while nobody is paying on a payment page.
-const InvoiceOnlineNone = "none"
+// What happens on the payment page of an invoice.
+const (
+	InvoiceOnlineNone       = "none"
+	InvoiceOnlineProcessing = "processing" // A payment is on its way, which takes days from a bank
+)
 
 const (
 	maxInvoiceNumber  = 30
@@ -177,35 +184,7 @@ type InvoicePlan struct {
 	ClientUnknown bool              // The business has no such client
 	before        []InvoiceLine
 	business      Account
-}
-
-// InvoiceSender is who an invoice comes from, as it prints.
-type InvoiceSender struct {
-	Name         string   `json:"name"`
-	AddressLine1 string   `json:"address_line1"`
-	AddressLine2 string   `json:"address_line2"`
-	City         string   `json:"city"`
-	State        string   `json:"state"`
-	Zip          string   `json:"zip"`
-	Country      string   `json:"country"`
-	Phone        string   `json:"phone"`
-	Email        string   `json:"email"`
-	Website      string   `json:"website"`
-	TaxId        string   `json:"tax_id"`
-	LogoUrl      *string  `json:"logo_url"`      // Signed, and works for 5 minutes
-	AddressLines []string `json:"address_lines"` // Ready to draw
-}
-
-// InvoiceReceiver is who an invoice is for, as it prints.
-type InvoiceReceiver struct {
-	Name         string   `json:"name"`
-	AddressLine1 string   `json:"address_line1"`
-	AddressLine2 string   `json:"address_line2"`
-	City         string   `json:"city"`
-	State        string   `json:"state"`
-	Zip          string   `json:"zip"`
-	Country      string   `json:"country"`
-	AddressLines []string `json:"address_lines"`
+	origin        map[string]interface{} // For the history of a new invoice: what else is known about its source
 }
 
 // InvoiceDetails is an invoice with everything that its page shows.
@@ -218,6 +197,7 @@ type InvoiceDetails struct {
 	Lines          []InvoiceLineDetails
 	CreatedBy      *UserRef // Nil when nobody is known to have made it
 	Today          day.Day  // In the time zone of the business, for IsLate
+	Actions        []string // What can be done with it now
 }
 
 // InvoiceQuery says which invoices a list wants. Order and Sort go into the SQL, so they never come straight from a
@@ -395,16 +375,20 @@ func (t *DB) GetInvoiceDetails(accountId uint, id uint, now time.Time) (InvoiceD
 // DescribeInvoice adds what a page shows to an invoice, which does not have to be stored.
 //
 func (t *DB) DescribeInvoice(invoice Invoice, lines []InvoiceLine, now time.Time) (InvoiceDetails, error) {
-	details := InvoiceDetails{Invoice: invoice, DetailsAreLive: true, Lines: []InvoiceLineDetails{}}
+	details := InvoiceDetails{Invoice: invoice, Lines: []InvoiceLineDetails{}}
 	business, err := findBusiness(t, invoice.AccountId)
 
 	if err != nil {
 		return InvoiceDetails{}, err
 	}
 
-	logo, err := findLogo(t, business)
+	parties, err := t.InvoiceParties(invoice)
 
 	if err != nil {
+		return InvoiceDetails{}, err
+	}
+
+	if details.Actions, err = InvoiceActions(t, invoice, len(lines)); err != nil {
 		return InvoiceDetails{}, err
 	}
 
@@ -461,9 +445,7 @@ func (t *DB) DescribeInvoice(invoice Invoice, lines []InvoiceLine, now time.Time
 
 	details.Today = business.Today(now)
 	details.Client = ClientRef{Id: invoice.ContactId, Name: contact.DisplayName()}
-	details.From, details.To = newInvoiceSender(business, logo), newInvoiceReceiver(contact)
-	details.From.AddressLines = addressLines(business.Address, business.AddressLine2, business.City, business.State, business.Zip, business.Country, contact.Country)
-	details.To.AddressLines = addressLines(contact.Address, contact.Address2, contact.City, contact.State, contact.Zip, contact.Country, business.Country)
+	details.From, details.To, details.DetailsAreLive = parties.From, parties.To, parties.AreLive
 
 	return details, nil
 }
@@ -645,52 +627,9 @@ func (t *DB) PlanNewInvoice(accountId uint, userId uint, input InvoiceInput) (In
 // used before, it returns that invoice instead, looks at nothing else and returns false.
 //
 func (t *DB) CreateInvoice(accountId uint, userId uint, input InvoiceInput) (Invoice, bool, error) {
-	uuid, uuidErr := CleanClientUuid(input.ClientUuid)
-
-	for retry := 0; ; retry++ {
-		invoice, created := Invoice{}, false
-
-		// A transaction holds the write lock from its start, so two creates never see the same number as free.
-		err := t.Transaction(func(tx Datastore) error {
-			found, err := tx.FindByClientUuid(&invoice, accountId, uuid)
-
-			if err != nil || found {
-				return err
-			}
-
-			plan, err := planNewInvoice(tx, accountId, userId, input)
-
-			if err != nil {
-				return err
-			}
-
-			if uuidErr != nil {
-				plan.Problems["client_uuid"] = uuidErr.(*apperr.Error).Fields["client_uuid"]
-			}
-
-			plan.Invoice.ClientUuid = uuid
-			created = true
-
-			if err := createInvoice(tx, &plan, input.Number != nil); err != nil {
-				return err
-			}
-
-			invoice = plan.Invoice
-
-			return nil
-		})
-
-		// The index is the last word on a number. One that the server chose can be another one.
-		if isDuplicateNumber(err) && input.Number == nil && retry < maxNumberRetries {
-			continue
-		}
-
-		if err != nil {
-			return Invoice{}, false, err
-		}
-
-		return invoice, created, nil
-	}
+	return storeNewInvoice(t, accountId, input.ClientUuid, input.Number != nil, func(tx Datastore) (InvoicePlan, error) {
+		return planNewInvoice(tx, accountId, userId, input)
+	})
 }
 
 //
@@ -760,7 +699,7 @@ func (t *DB) DeleteInvoice(accountId uint, id uint) error {
 // in the transaction of every change to its total or its payments, after that change is stored. Drafts and invoices that
 // were written off stay as they are.
 //
-func SettleInvoice(tx Datastore, invoice *Invoice) error {
+func SettleInvoice(tx Datastore, invoice *Invoice, now time.Time) error {
 	payments, err := findInvoicePayments(tx, *invoice)
 
 	if err != nil {
@@ -768,7 +707,7 @@ func SettleInvoice(tx Datastore, invoice *Invoice) error {
 	}
 
 	before := *invoice
-	invoice.settle(payments, time.Now())
+	invoice.settle(payments, now)
 
 	if invoice.State == before.State && invoice.PaidOn == before.PaidOn && (invoice.PaidAt == nil) == (before.PaidAt == nil) {
 		return nil
@@ -874,46 +813,6 @@ func isDuplicateNumber(err error) bool {
 	return errors.As(err, &failure) &&
 		failure.ExtendedCode == sqlite3.ErrConstraintUnique &&
 		strings.Contains(failure.Error(), "invoices.number")
-}
-
-//
-// newInvoiceSender copies what an invoice prints about the business, without the lines of the address.
-//
-func newInvoiceSender(business Account, logo *BusinessLogo) InvoiceSender {
-	sender := InvoiceSender{
-		Name:         business.Name,
-		AddressLine1: business.Address,
-		AddressLine2: business.AddressLine2,
-		City:         business.City,
-		State:        business.State,
-		Zip:          business.Zip,
-		Country:      business.Country,
-		Phone:        business.Phone,
-		Email:        business.Email,
-		Website:      business.Website,
-		TaxId:        business.TaxId,
-	}
-
-	if logo != nil {
-		sender.LogoUrl = &logo.Url
-	}
-
-	return sender
-}
-
-//
-// newInvoiceReceiver copies what an invoice prints about the client, without the lines of the address.
-//
-func newInvoiceReceiver(contact Contact) InvoiceReceiver {
-	return InvoiceReceiver{
-		Name:         contact.DisplayName(),
-		AddressLine1: contact.Address,
-		AddressLine2: contact.Address2,
-		City:         contact.City,
-		State:        contact.State,
-		Zip:          contact.Zip,
-		Country:      contact.Country,
-	}
 }
 
 //
@@ -1130,19 +1029,26 @@ func (i InvoiceInput) copyDates(invoice *Invoice, problems map[string]string) {
 		problems["due_date"] = "Set the terms to custom to choose a due date."
 	}
 
-	if invoice.IssueDate.IsZero() {
-		return
+	invoice.DueDate = dueDateAfter(invoice.IssueDate, term.Days, problems)
+}
+
+//
+// dueDateAfter returns the day that is some days after the issue date, and none without an issue date. The last days that a
+// Day can hold have no day 30 days later. Then the issue date gets a message in problems.
+//
+func dueDateAfter(issueDate day.Day, days int, problems map[string]string) day.Day {
+	if issueDate.IsZero() {
+		return ""
 	}
 
-	// The last days that a Day can hold have no day 30 days later.
-	due, err := day.Parse(string(invoice.IssueDate.AddDays(term.Days)))
+	due, err := day.Parse(string(issueDate.AddDays(days)))
 
 	if err != nil || due.IsZero() {
 		problems["issue_date"] = chooseDay
-		return
+		return ""
 	}
 
-	invoice.DueDate = due
+	return due
 }
 
 //
@@ -1500,6 +1406,59 @@ func (p InvoicePlan) followNumber(tx Datastore) error {
 }
 
 //
+// storeNewInvoice stores what the plan returns and returns true. When the client_uuid was used before, it returns that
+// invoice instead, asks for no plan and returns false. The plan is made inside the transaction, and again for each try.
+//
+func storeNewInvoice(t *DB, accountId uint, clientUuid *string, numberIsTyped bool, plan func(tx Datastore) (InvoicePlan, error)) (Invoice, bool, error) {
+	uuid, uuidErr := CleanClientUuid(clientUuid)
+
+	for retry := 0; ; retry++ {
+		invoice, created := Invoice{}, false
+
+		// A transaction holds the write lock from its start, so two creates never see the same number as free.
+		err := t.Transaction(func(tx Datastore) error {
+			found, err := tx.FindByClientUuid(&invoice, accountId, uuid)
+
+			if err != nil || found {
+				return err
+			}
+
+			plan, err := plan(tx)
+
+			if err != nil {
+				return err
+			}
+
+			if uuidErr != nil {
+				plan.Problems["client_uuid"] = uuidErr.(*apperr.Error).Fields["client_uuid"]
+			}
+
+			plan.Invoice.ClientUuid = uuid
+			created = true
+
+			if err := createInvoice(tx, &plan, numberIsTyped); err != nil {
+				return err
+			}
+
+			invoice = plan.Invoice
+
+			return nil
+		})
+
+		// The index is the last word on a number. One that the server chose can be another one.
+		if isDuplicateNumber(err) && !numberIsTyped && retry < maxNumberRetries {
+			continue
+		}
+
+		if err != nil {
+			return Invoice{}, false, err
+		}
+
+		return invoice, created, nil
+	}
+}
+
+//
 // createInvoice stores a new invoice inside its transaction, and fills in the ids.
 //
 func createInvoice(tx Datastore, plan *InvoicePlan, numberIsTyped bool) error {
@@ -1538,7 +1497,10 @@ func createInvoice(tx Datastore, plan *InvoicePlan, numberIsTyped bool) error {
 		return err
 	}
 
-	return RecordInvoiceEvent(tx, *invoice, InvoiceEventCreated, invoice.CreatedById, map[string]interface{}{"source": invoice.Source})
+	detail := map[string]interface{}{"source": invoice.Source}
+	maps.Copy(detail, plan.origin)
+
+	return RecordInvoiceEvent(tx, *invoice, InvoiceEventCreated, invoice.CreatedById, detail)
 }
 
 //
@@ -1580,7 +1542,7 @@ func updateInvoice(tx Datastore, plan *InvoicePlan, userId uint) error {
 	// The plan has the new state already. What is stored is still the old one.
 	invoice.State, invoice.PaidAt, invoice.PaidOn = before.State, before.PaidAt, before.PaidOn
 
-	if err := SettleInvoice(tx, &invoice); err != nil {
+	if err := SettleInvoice(tx, &invoice, time.Now()); err != nil {
 		return err
 	}
 
