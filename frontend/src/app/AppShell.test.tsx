@@ -486,7 +486,7 @@ describe('AppShell', () => {
       ['/projects/12', '/time'],
       ['/invoices/5', '/invoices'],
       ['/snapclerk/7', '/snapclerk'],
-      ['/settings/contacts/5', '/more'],
+      ['/settings/clients/5', '/more'],
       ['/clients/12', '/more'],
       ['/reports/income-statement', '/'],
     ])('goes from %s back to %s, since the old screen was about the other business', async (from, to) => {
@@ -523,10 +523,10 @@ describe('AppShell', () => {
     it('does not treat the first business being opened as a switch', async () => {
       signIn({ token: 'test-token', userId: 7 })
       mockServer({ 'GET /oauth/me': json(ME_WITH_TWO) })
-      const { location } = renderScreen(null, { route: '/settings/contacts/5', path: '/__unused', routes: APP, signedIn: false })
+      const { location } = renderScreen(null, { route: '/settings/clients/5', path: '/__unused', routes: APP, signedIn: false })
       await screen.findByTestId('where')
       await waitFor(() => expect(getSession().accountId).toBe(1))
-      expect(location()).toBe('/settings/contacts/5')
+      expect(location()).toBe('/settings/clients/5')
     })
   })
 })

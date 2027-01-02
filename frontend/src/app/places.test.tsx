@@ -60,7 +60,7 @@ const MARKS: [string, PlaceId, PlaceId][] = [
   ['/snapclerk/7', 'snapclerk', 'snapclerk'],
   ['/more', 'more', 'more'],
   ['/settings/profile', 'more', 'more'],
-  ['/settings/contacts/5', 'more', 'more'],
+  ['/settings/clients/5', 'more', 'more'],
   ['/clients', 'more', 'more'],
   ['/clients/12', 'more', 'more'],
   ['/support', 'more', 'more'],

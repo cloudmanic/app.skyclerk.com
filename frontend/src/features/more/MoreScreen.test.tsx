@@ -47,7 +47,7 @@ describe('MoreScreen', () => {
       'Business profile': '/settings/business',
       'Account settings': '/settings/account',
       People: '/settings/users',
-      Contacts: '/settings/contacts',
+      'Clients & contacts': '/settings/clients',
       'Categories & labels': '/settings/categories-labels',
       Reports: '/reports',
       'Income statement': '/reports/income-statement',
@@ -130,6 +130,17 @@ describe('MoreScreen', () => {
     expect(screen.getByText('Account settings')).toBeInTheDocument()
     expect(screen.queryByText('People')).not.toBeInTheDocument()
     expect(server.calls(`GET ${at('/users')}`)).toHaveLength(0)
+  })
+
+  it('shows Clients & contacts to the owner, and never to a member', async () => {
+    const asked = renderMore()
+    expect(await screen.findByText('Who you bill and who you pay')).toBeInTheDocument()
+    asked.unmount()
+
+    const { client } = renderMore(ME_MEMBER)
+    await waitFor(() => expect(client.getQueryState(['account', 1, 'members', 'list', 'active'])?.status).toBe('success'))
+    expect(screen.getByText('Categories & labels')).toBeInTheDocument()
+    expect(screen.queryByText('Clients & contacts')).not.toBeInTheDocument()
   })
 
   it('lists the accounts, says which ones the person owns and marks the open one', async () => {

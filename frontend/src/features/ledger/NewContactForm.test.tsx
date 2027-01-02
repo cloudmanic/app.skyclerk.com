@@ -30,7 +30,7 @@ describe('NewContactForm', () => {
   it('starts with what was typed in the search as the company', () => {
     renderForm('Zebra Supply')
     expect(screen.getByLabelText('Company')).toHaveValue('Zebra Supply')
-    expect(screen.getByText(/can be added later under More, then Contacts/)).toBeInTheDocument()
+    expect(screen.getByText(/can be added later under More, then Clients & contacts/)).toBeInTheDocument()
   })
 
   it('adds a company by its name alone and hands the stored contact over', async () => {

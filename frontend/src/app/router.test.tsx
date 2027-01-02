@@ -48,9 +48,10 @@ const IN_THE_APP = [
   '/settings/account',
   '/settings/users',
   '/settings/users/add',
-  '/settings/contacts',
-  '/settings/contacts/new',
-  '/settings/contacts/5',
+  '/settings/clients',
+  '/settings/clients/new',
+  '/settings/clients/5',
+  '/clients/5',
   '/settings/categories-labels',
   '/settings/billing',
   '/support',
@@ -150,9 +151,8 @@ describe('the route table', () => {
     expect(matched('/settings/profile/').at(-1)?.path).toBe('settings/profile')
   })
 
-  it('reads "new" as a new contact and anything else there as the contact to open', () => {
-    expect(matched('/settings/contacts/new').at(-1)?.path).toBe('settings/contacts/new')
-    expect(matched('/settings/contacts/5').at(-1)?.path).toBe('settings/contacts/:id')
+  it('keeps the form of a contact open when a new one gets its own address', () => {
+    expect(matched('/settings/clients/new').at(-1)).toBe(matched('/settings/clients/5').at(-1))
   })
 
   it('answers any other address with the rule for unknown ones, never with nothing', () => {
@@ -238,6 +238,20 @@ describe('the public area, signed in', () => {
 })
 
 describe('the app, signed in', () => {
+  it.each([
+    ['/settings/contacts', '/settings/clients?tab=everyone', '/settings/clients'],
+    ['/settings/contacts?search=acme%20st', '/settings/clients?tab=everyone&search=acme%20st', '/settings/clients'],
+    ['/settings/contacts/new', '/settings/clients/new', '/settings/clients/:id'],
+    ['/settings/contacts/new?from=mail', '/settings/clients/new?from=mail', '/settings/clients/:id'],
+    ['/settings/contacts/12', '/settings/clients/12', '/settings/clients/:id'],
+    ['/settings/contacts/12?x=1&y=2', '/settings/clients/12?x=1&y=2', '/settings/clients/:id'],
+  ])('sends the old address %s to %s', async (from, to, shown) => {
+    const { location, router } = renderApp(from)
+    await waitFor(() => expect(location()).toBe(to))
+    expect(router.state.historyAction).toBe('REPLACE')
+    await waitFor(() => expect(screensShown()).toEqual([shown]))
+  })
+
   it.each(IN_THE_APP.filter((address) => !/^\/(ledger|snapclerk)\/./.test(address)))('shows %s inside the frame', async (address) => {
     const { location } = renderApp(address)
     await waitFor(() => expect(screensShown()).toHaveLength(1))
@@ -313,7 +327,7 @@ describe('the app, signed in', () => {
   })
 
   it('checks in with the server from any screen, and shows the paywall to a business that has to pay', async () => {
-    const { location } = renderApp('/settings/contacts', { ping: json({ status: 'delinquent' }) })
+    const { location } = renderApp('/settings/clients', { ping: json({ status: 'delinquent' }) })
     await waitFor(() => expect(location()).toBe('/paywall'))
     expect(screensShown()).toEqual(['/paywall'])
     expect(screen.queryByTestId('sidebar')).toBeNull()

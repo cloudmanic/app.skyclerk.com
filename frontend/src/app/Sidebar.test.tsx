@@ -121,7 +121,7 @@ describe('Sidebar', () => {
     ['/invoices/5', 'Invoices'],
     ['/snapclerk', 'Snap!Clerk'],
     ['/more', 'More'],
-    ['/settings/contacts', 'More'],
+    ['/settings/clients', 'More'],
     ['/clients/12', 'More'],
     ['/support', 'More'],
   ])('marks the place %s belongs to as the current one', async (route, title) => {
