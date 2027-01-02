@@ -354,7 +354,7 @@ function useTaskColumns(isWide: boolean, actions: (task: Task) => MenuItem[]): C
           task.name
         ) : (
           <>
-            <span className="t-name block truncate text-ink">{task.name}</span>
+            <span className="t-name line-clamp-2 break-words text-ink">{task.name}</span>
             <span className="mt-1 block">
               <Billing task={task} />
             </span>
