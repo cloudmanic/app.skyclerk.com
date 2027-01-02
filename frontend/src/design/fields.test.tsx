@@ -125,6 +125,15 @@ describe('TextField', () => {
     expect(onChange).toHaveBeenCalledTimes(4)
   })
 
+  it('reads out its help, or what is wrong, with the field', () => {
+    const { rerender } = render(<TextField label="Company" value="" onChange={() => {}} />)
+    expect(screen.getByLabelText('Company')).not.toHaveAttribute('aria-describedby')
+    rerender(<TextField label="Company" value="" onChange={() => {}} hint="As it should appear on invoices." />)
+    expect(screen.getByLabelText('Company')).toHaveAccessibleDescription('As it should appear on invoices.')
+    rerender(<TextField label="Company" value="" onChange={() => {}} problem="The name field is required." />)
+    expect(screen.getByLabelText('Company')).toHaveAccessibleDescription('The name field is required.')
+  })
+
   it.each<[TextKind, string, string | null]>([
     ['text', 'text', null],
     ['name', 'text', null],

@@ -108,7 +108,7 @@ export function TextField({ label, value, onChange, kind = 'text', problem, hint
       spellCheck={kind === 'text' ? undefined : false}
       aria-label={bare ? label : undefined}
       aria-invalid={problem ? true : undefined}
-      aria-describedby={bare && note ? `${inputId}note` : undefined}
+      aria-describedby={note ? `${inputId}note` : undefined}
       placeholder={bare ? label : undefined}
       className={INPUT_CLASS}
       {...rest}
@@ -127,7 +127,7 @@ export function TextField({ label, value, onChange, kind = 'text', problem, hint
     )
   }
   return (
-    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} labelWidth={labelWidth} className={cx(rest.disabled && 'opacity-60', className)}>
+    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} noteId={`${inputId}note`} labelWidth={labelWidth} className={cx(rest.disabled && 'opacity-60', className)}>
       {input}
       {isSecret && (
         <button

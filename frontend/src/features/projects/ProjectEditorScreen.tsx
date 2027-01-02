@@ -256,8 +256,8 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
     }
   }
 
-  /** Sends the project, and then changes its older time when that was asked for. */
-  async function send(ready: ProjectDraft) {
+  /** Sends the project, and then changes its older time when that was asked for. Says whether the project was saved. */
+  async function send(ready: ProjectDraft): Promise<boolean> {
     const input = inputOf(ready)
     let saved: Project
     try {
@@ -266,7 +266,7 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
       const refusal = refusalOf(error, ready, input)
       form.refuse(refusal.problems)
       refuse(refusal.problems, refusal.message)
-      return
+      return false
     }
     const changed = canReprice && reprice.isOn ? await changeOlderTime(saved.id) : null
     void refresh('projects')
@@ -274,19 +274,21 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
     if (changed) void refresh('time')
     overlay.toast(changed && changed.entries > 0 ? `Saved. ${plural(changed.entries, 'entry has', 'entries have')} the new rate.` : project ? 'Saved.' : `${saved.name} has been added.`)
     withoutAsking(() => void navigate(LIST, { replace: true }))
+    return true
   }
 
-  /** Checks the form and saves it. A second press while that runs does nothing. */
+  /** Checks the form and saves it once. After a save the form is on its way out, so a second press does nothing then either. */
   async function save() {
     if (isSaving.current || isLocked) return
     const { ready, problems } = form.check()
     if (!ready) return refuse(problems)
     isSaving.current = true
     setMessage('')
+    let isSaved = false
     try {
-      await send(ready)
+      isSaved = await send(ready)
     } finally {
-      isSaving.current = false
+      isSaving.current = isSaved
     }
   }
 
