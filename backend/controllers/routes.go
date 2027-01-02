@@ -127,6 +127,14 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		// Timer picker
 		apiV1.GET("/:account/timer-picker", t.GetTimerPicker)
 
+		// Time
+		apiV1.GET("/:account/time-entries", t.GetTimeEntries)
+		apiV1.GET("/:account/time-entries/:id", t.GetTimeEntry)
+		apiV1.POST("/:account/time-entries", t.CreateTimeEntry)
+		apiV1.PUT("/:account/time-entries/:id", t.UpdateTimeEntry)
+		apiV1.DELETE("/:account/time-entries/:id", t.DeleteTimeEntry)
+		apiV1.GET("/:account/time-totals", t.GetTimeTotals)
+
 		// Files
 		admin.POST("/:account/files", t.CreateFile)
 

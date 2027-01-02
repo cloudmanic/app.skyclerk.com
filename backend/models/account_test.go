@@ -234,4 +234,20 @@ func TestClearAccount04(t *testing.T) {
 	st.Expect(t, s.rows(theirs.Id), "[1 1 1 1]")
 }
 
+//
+// TestClearAccount05 - clearing the books removes the time settings of this business only.
+//
+func TestClearAccount05(t *testing.T) {
+	db := newTaskTestDB(t)
+	st.Assert(t, db.New().Create(&TimeSettings{AccountId: 33, LockDate: "2027-02-28"}).Error, nil)
+	st.Assert(t, db.New().Create(&TimeSettings{AccountId: 34, LockDate: "2027-02-28"}).Error, nil)
+
+	db.ClearAccount(33)
+
+	left := []TimeSettings{}
+	st.Assert(t, db.New().Find(&left).Error, nil)
+	st.Assert(t, len(left), 1)
+	st.Expect(t, left[0].AccountId, uint(34))
+}
+
 /* End File */

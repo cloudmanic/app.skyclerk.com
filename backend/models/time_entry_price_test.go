@@ -374,6 +374,8 @@ func TestRepriceProject03(t *testing.T) {
 		s.oldTime(project.Id, s.meetings.Id, nil),
 		s.oldTime(project.Id, s.writing.Id, nil),
 		s.oldTime(project.Id, development.Id, nil), // Never on the project
+		s.oldTime(project.Id, s.design.Id, func(e *TimeEntry) { e.ApprovalStatus = ApprovalApproved }),
+		s.oldTime(project.Id, s.design.Id, func(e *TimeEntry) { e.Date = "2026-12-31" }),
 		s.oldTime(project.Id, s.design.Id, func(e *TimeEntry) { e.InvoiceId, e.RateCents = 7, 11000 }),
 		s.oldTime(project.Id, s.design.Id, func(e *TimeEntry) { e.BilledManually, e.RateCents = true, 11000 }),
 		s.oldTime(project.Id, s.meetings.Id, same),
@@ -381,6 +383,8 @@ func TestRepriceProject03(t *testing.T) {
 		s.oldTime(project.Id, s.design.Id, same),
 	}
 	open := s.oldTime(project.Id, s.design.Id, nil)
+
+	st.Assert(t, s.db.New().Create(&TimeSettings{AccountId: 33, LockDate: "2026-12-31"}).Error, nil)
 
 	// Meetings is removed from the project, and Writing is archived in the business.
 	st.Assert(t, s.db.UpdateProjectTasks(33, project.Id, []ProjectTaskInput{{TaskId: s.design.Id}, {TaskId: s.writing.Id}}), nil)
@@ -390,7 +394,7 @@ func TestRepriceProject03(t *testing.T) {
 		result := s.reprice(project.Id, since("", preview))
 		st.Expect(t, result.Entries, 1)
 		st.Expect(t, result.DifferenceCents, int64(6800))
-		st.Expect(t, result.Skipped, RepriceSkipped{Invoiced: 3, Locked: 4})
+		st.Expect(t, result.Skipped, RepriceSkipped{Invoiced: 3, Locked: 6})
 	}
 
 	for _, entry := range skipped {
@@ -405,7 +409,7 @@ func TestRepriceProject03(t *testing.T) {
 	result := s.reprice(project.Id, since("", false))
 	st.Expect(t, result.Entries, 2)
 	st.Expect(t, result.BecameNonBillable, 1)
-	st.Expect(t, result.Skipped, RepriceSkipped{Invoiced: 2, Locked: 3})
+	st.Expect(t, result.Skipped, RepriceSkipped{Invoiced: 2, Locked: 5})
 }
 
 //

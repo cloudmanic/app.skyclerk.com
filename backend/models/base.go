@@ -204,6 +204,7 @@ func doMigrations(db *gorm.DB) {
 	db.AutoMigrate(&ProjectMember{})
 	db.AutoMigrate(&TimeEntry{})
 	db.Exec(timeEntryUserIndex)
+	db.AutoMigrate(&TimeSettings{})
 	db.AutoMigrate(&SnapClerk{})
 	db.AutoMigrate(&Invite{})
 	db.AutoMigrate(&AccountMember{})
