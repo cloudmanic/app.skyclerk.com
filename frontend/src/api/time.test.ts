@@ -10,7 +10,7 @@ import { setAccountId } from '../lib/session'
 import { signInForTest } from '../test/render'
 import { failFields, json, mockServer } from '../test/server'
 import { renderApiHook, timeSettingsFixture } from './testing'
-import { saveTimeSettings, useKeepTimeSettings, useTimeSettings } from './time'
+import { getTimeSettings, saveTimeSettings, useKeepTimeSettings, useTimeSettings } from './time'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
@@ -61,6 +61,18 @@ describe('useKeepTimeSettings', () => {
     expect(result.current.settings.data?.rounding_mode).toBe('up')
     for (const key of others) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
     expect(client.getQueryState(['account', 2, 'time', 'entries'])?.isInvalidated).toBe(false)
+  })
+
+  it('stops a load that no screen waits for any more, which would bring the old settings back', async () => {
+    let answerOld: (reply: ReturnType<typeof json>) => void = () => {}
+    mockServer({ [`GET ${SETTINGS}`]: () => new Promise((resolve) => (answerOld = resolve)), [`PUT ${SETTINGS}`]: json({ ...timeSettingsFixture({ rounding_mode: 'up' }), rounded_entries: 0 }) })
+    const { result, client } = renderApiHook(() => useKeepTimeSettings())
+    const load = client.fetchQuery({ queryKey: ['account', 1, 'time', 'settings'], queryFn: getTimeSettings }).catch(() => undefined)
+    await act(() => result.current(saveTimeSettings(timeSettingsFixture({ rounding_mode: 'up' }))))
+    answerOld(json(timeSettingsFixture()))
+    await load
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(client.getQueryData(['account', 1, 'time', 'settings'])).toMatchObject({ rounding_mode: 'up' })
   })
 
   it('keeps the reply with the business it is about, also when another one is open by then', async () => {

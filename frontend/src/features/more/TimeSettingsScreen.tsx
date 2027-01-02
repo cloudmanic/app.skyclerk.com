@@ -128,9 +128,15 @@ function SettingsForm({ settings, profile }: { settings: TimeSettings; profile: 
   const hasChanges = FIELDS.some((field) => draft[field] !== settings[field])
   useLeaveGuard(hasChanges)
 
-  /** Changes fields and takes away the messages about what was in them before. */
+  /**
+   * Changes fields and takes away the messages about what was in them before. A choice that is taken back is no change
+   * any more, so that it follows the server again. During a save it stays, because the stored value is about to change.
+   */
   function change(next: Partial<Draft>) {
-    setEdits((now) => ({ ...now, ...next }))
+    setEdits((now) => {
+      const all = { ...now, ...next }
+      return busy ? all : Object.fromEntries(Object.entries(all).filter(([field, value]) => value !== settings[field as keyof Draft]))
+    })
     setProblems((now) => ({ ...now, ...Object.fromEntries(Object.keys(next).map((field) => [field, undefined])) }))
   }
 
@@ -153,7 +159,8 @@ function SettingsForm({ settings, profile }: { settings: TimeSettings; profile: 
   async function save() {
     if (busy || !hasChanges) return
     setFormProblem('')
-    const { long_timer_hours: hours } = draft
+    // The warning can also be turned off by somebody else, and then no field is left to put the hours right.
+    const hours = draft.long_timer_hours ?? (draft.long_timer_enabled ? null : settings.long_timer_hours)
     if (hours === null) {
       refuse({ long_timer_hours: HOURS_PROBLEM })
       return

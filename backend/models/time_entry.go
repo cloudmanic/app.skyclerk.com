@@ -779,7 +779,7 @@ func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input T
 			}
 		}
 
-		// Another rounding since then must not change what billed or closed time is worth when only its notes change.
+		// Locked time can have an older rounding, such as the one it was billed with. New notes must not change what it is worth.
 		if !lock.IsLocked() || entry.Seconds != before.Seconds {
 			entry.round(settings)
 		}

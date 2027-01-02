@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { memberFixture, profileFixture, timeSettingsFixture } from '../../api/testing'
 import type { TimeSettings } from '../../api/time'
@@ -259,6 +259,44 @@ describe('TimeSettingsScreen', () => {
     await screen.findByTestId('toast')
     expect(answer('To the nearest step')).toBeChecked()
     expect(save).toBeEnabled()
+  })
+
+  it('follows a save by somebody else, also after a choice that was taken back', async () => {
+    const { user, server, client } = renderSettings()
+    const save = await saveButton()
+    await user.click(answer('1.50'))
+    await user.click(answer('1:30'))
+    server.on({ [GET]: json(timeSettingsFixture({ time_format: 'decimal' })) })
+    await act(() => client.invalidateQueries({ queryKey: ['account', 1, 'time'] }))
+    await waitFor(() => expect(answer('1.50')).toBeChecked())
+    expect(save).toBeDisabled()
+  })
+
+  it('keeps a choice that is taken back during the save', async () => {
+    let finish: () => void = () => {}
+    const { user, server } = renderSettings({}, { routes: { [PUT]: () => new Promise((resolve) => (finish = () => resolve(json({ ...timeSettingsFixture({ time_format: 'decimal' }), rounded_entries: 0 })))) } })
+    const save = await saveButton()
+    await user.click(answer('1.50'))
+    await user.click(save)
+    await user.click(answer('1:30'))
+    server.on({ [GET]: json(timeSettingsFixture({ time_format: 'decimal' })) })
+    finish()
+    await screen.findByTestId('toast')
+    expect(answer('1:30')).toBeChecked()
+    await waitFor(() => expect(save).toBeEnabled())
+  })
+
+  it('can still save when somebody else turned the warning off over hours that cannot be read', async () => {
+    const { user, server, client } = renderSettings()
+    const save = await saveButton()
+    await user.clear(screen.getByLabelText('After'))
+    await user.type(screen.getByLabelText('After'), '99')
+    server.on({ [GET]: json(timeSettingsFixture({ long_timer_enabled: false, long_timer_hours: 8 })) })
+    await act(() => client.invalidateQueries({ queryKey: ['account', 1, 'time'] }))
+    await waitFor(() => expect(screen.queryByLabelText('After')).not.toBeInTheDocument())
+    await user.click(save)
+    expect(await screen.findByTestId('toast')).toBeInTheDocument()
+    expect(server.calls(PUT)[0].body).toMatchObject({ long_timer_enabled: false, long_timer_hours: 8 })
   })
 
   it('asks before it is left with a change, and not when nothing changed', async () => {
