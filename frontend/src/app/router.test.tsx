@@ -52,6 +52,7 @@ const IN_THE_APP = [
   '/settings/clients/new',
   '/settings/clients/5',
   '/clients/5',
+  '/settings/tasks',
   '/settings/categories-labels',
   '/settings/billing',
   '/support',

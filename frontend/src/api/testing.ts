@@ -10,7 +10,7 @@ import { createElement, type ReactNode } from 'react'
 import { signInForTest } from '../test/render'
 import type { BusinessProfile } from './business-profile'
 import type { Member } from './members'
-import type { Category, Contact, Label, LedgerEntry, StoredFile } from './types'
+import type { Category, Contact, Label, LedgerEntry, StoredFile, Task } from './types'
 
 /**
  * Runs a read hook the way the app does, inside the data cache, so a test can wait for what it loads.
@@ -132,6 +132,23 @@ export function memberFixture(overrides: Partial<Member> = {}): Member {
     is_me: true,
     created_at: '2027-01-04T18:20:11Z',
     updated_at: '2027-01-04T18:20:11Z',
+    ...overrides,
+  }
+}
+
+/** A task as the server sends one, for tests: billable with a rate, on every new project, and without time. */
+export function taskFixture(overrides: Partial<Task> = {}): Task {
+  return {
+    id: 31,
+    name: 'Consulting',
+    billable_by_default: true,
+    default_rate_cents: 12000,
+    is_default: true,
+    archived_at: null,
+    active_project_count: 5,
+    missing_project_count: 3,
+    time_entry_count: 0,
+    client_uuid: null,
     ...overrides,
   }
 }

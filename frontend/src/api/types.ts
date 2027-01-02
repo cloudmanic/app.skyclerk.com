@@ -156,6 +156,27 @@ export interface ClientPerson {
   client_uuid: string | null
 }
 
+/** A kind of work, such as Design or Meetings. A business has one list of them, and each project uses some. */
+export interface Task {
+  id: number
+  name: string
+  /** What a project starts with when the task is added to it. A later change here leaves that project as it is. */
+  billable_by_default: boolean
+  /** The rate a project starts with, in the same way. 0 is no rate. */
+  default_rate_cents: number
+  /** Whether every new project starts with this task. */
+  is_default: boolean
+  /** When the task was archived, or null for one that can be picked. */
+  archived_at: string | null
+  /** How many active projects have the task, and how many do not. Together they are all active projects. */
+  active_project_count: number
+  missing_project_count: number
+  /** A task with time can only be archived. */
+  time_entry_count: number
+  /** The id that the app gave the task before it was sent. */
+  client_uuid: string | null
+}
+
 /** A stored file, such as a receipt. */
 export interface StoredFile {
   id: number

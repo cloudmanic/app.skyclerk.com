@@ -85,6 +85,31 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('row')).toHaveLength(1)
   })
 
+  it('puts the last row across all columns, after the rows and before the totals', () => {
+    draw({ totalTitle: 'Total', lastRow: <button type="button">Add a project</button> })
+    const rows = screen.getAllByRole('row')
+    expect(rows.map((row) => row.children[0].textContent)).toEqual(['Project', 'Website refresh', 'Brand guide', 'Add a project', 'Total'])
+    expect(rows[3].children).toHaveLength(1)
+    expect(rows[3].children[0]).toHaveAttribute('colspan', '4')
+    expect(rows[3].closest('tbody')).not.toBeNull()
+  })
+
+  it('draws one line between the rows, the last row and the totals', () => {
+    const { rerender } = draw({ totalTitle: 'Total' })
+    /** Says for each row between the titles and the totals if it has a line under it. */
+    const lines = () => [...document.querySelectorAll('tbody tr')].map((row) => row.children[0].classList.contains('border-b'))
+    expect(lines()).toEqual([true, false])
+    rerender(<DataTable label="Projects" columns={COLUMNS} rows={PROJECTS} rowKey={(project) => project.id} totalTitle="Total" lastRow="Add a project" />)
+    expect(lines()).toEqual([true, true, false])
+    rerender(<DataTable label="Projects" columns={COLUMNS} rows={PROJECTS} rowKey={(project) => project.id} lastRow="Add a project" />)
+    expect(lines()).toEqual([true, true, true])
+  })
+
+  it('has the last row without other rows too, after what it says about having none', () => {
+    draw({ rows: [], empty: <p>No projects yet</p>, lastRow: <button type="button">Add a project</button> })
+    expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual(['ProjectHoursUnbilledActions', 'No projects yet', 'Add a project'])
+  })
+
   it('opens a row by a press on its name, and by Enter', async () => {
     const onRowPress = vi.fn()
     const { user } = draw({ onRowPress })
