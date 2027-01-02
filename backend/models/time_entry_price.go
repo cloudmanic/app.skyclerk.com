@@ -451,8 +451,10 @@ func (r repricing) run(tx Datastore) (RepriceResult, error) {
 		changes[rate] = append(changes[rate], entry.Id)
 	}
 
+	result.Projects = slices.AppendSeq(result.Projects, maps.Values(touched))
+
 	// Two clients can have a project with the same name, and the id keeps their order the same in every reply.
-	result.Projects = slices.SortedFunc(maps.Values(touched), func(a RepricedProject, b RepricedProject) int {
+	slices.SortFunc(result.Projects, func(a RepricedProject, b RepricedProject) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Id, b.Id))
 	})
 
