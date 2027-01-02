@@ -6,7 +6,7 @@
 
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { Billing, BillingInvoice, Me } from '../../api/types'
+import type { Billing, Me, SubscriptionCharge } from '../../api/types'
 import { renderScreen, TEST_ME } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
 import { BillingScreen } from './BillingScreen'
@@ -177,14 +177,14 @@ describe('BillingScreen when the server fails', () => {
 })
 
 describe('BillingScreen payments', () => {
-  const invoices: BillingInvoice[] = [
+  const charges: SubscriptionCharge[] = [
     { date: '2026-10-09T12:00:00Z', amount: 0, transaction: 'in_1', payment_method: '', invoice_url: '' },
     { date: '2026-12-09T12:00:00Z', amount: 6, transaction: 'in_3', payment_method: 'Visa ending in 4242', invoice_url: 'https://pay.example/in_3' },
     { date: '2026-11-09T12:00:00Z', amount: 60, transaction: 'in_2', payment_method: 'Visa ending in 4242', invoice_url: '' },
   ]
 
   it('lists them newest first with the amount in dollars and a receipt where there is one', async () => {
-    await renderBilling(STRIPE_ACTIVE, { [HISTORY]: json(invoices) })
+    await renderBilling(STRIPE_ACTIVE, { [HISTORY]: json(charges) })
     const first = await screen.findByText('Dec 9, 2026')
     const rows = [first, screen.getByText('Nov 9, 2026'), screen.getByText('Oct 9, 2026')]
     expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

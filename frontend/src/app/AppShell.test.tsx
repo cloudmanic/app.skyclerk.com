@@ -357,13 +357,13 @@ describe('AppShell', () => {
   })
 
   describe('the bottom bar', () => {
-    it.each(['/', '/ledger', '/snapclerk', '/more'])('shows on %s, the first screen of a place', async (route) => {
+    it.each(['/', '/ledger', '/time', '/projects', '/invoices', '/snapclerk', '/more'])('shows on %s, the first screen of a place', async (route) => {
       renderApp({ route })
       await screen.findByTestId('where')
       expect(screen.getByTestId('bottom-bar')).toBeInTheDocument()
     })
 
-    it.each(['/ledger/12', '/reports', '/settings/profile', '/snapclerk/7'])('is put away on %s, a screen further in', async (route) => {
+    it.each(['/ledger/12', '/reports', '/settings/profile', '/snapclerk/7', '/time/week', '/projects/12', '/invoices/5', '/clients/12'])('is put away on %s, a screen further in', async (route) => {
       renderApp({ route })
       await screen.findByTestId('where')
       expect(screen.queryByTestId('bottom-bar')).toBeNull()
@@ -463,18 +463,31 @@ describe('AppShell', () => {
       expect(getSession().accountId).toBe(2)
     })
 
-    it('stays on the first screen of a place', async () => {
-      const { user, location } = renderApp({ route: '/ledger', me: json(ME_WITH_TWO) })
+    it.each(['/ledger', '/time', '/projects', '/invoices'])('stays on %s, the first screen of a place', async (route) => {
+      const { user, location } = renderApp({ route, me: json(ME_WITH_TWO) })
       await user.click(await screen.findByTestId('account-switcher'))
       await user.click(screen.getByRole('radio', { name: 'Second Account GmbH' }))
-      await waitFor(() => expect(getSession().accountId).toBe(2))
-      expect(location()).toBe('/ledger')
+      await waitFor(() => expect(screen.getByTestId('account-switcher')).toHaveTextContent('Second Account GmbH'))
+      expect(location()).toBe(route)
+    })
+
+    it('takes Invoices away in a business where the person is a member', async () => {
+      const { user } = renderApp({ route: '/time', me: json(ME_WITH_TWO) })
+      const sidebar = within(await screen.findByTestId('sidebar'))
+      expect(sidebar.getByRole('link', { name: 'Invoices' })).toBeInTheDocument()
+      await user.click(screen.getByTestId('account-switcher'))
+      await user.click(screen.getByRole('radio', { name: 'Second Account GmbH' }))
+      await waitFor(() => expect(sidebar.queryByRole('link', { name: 'Invoices' })).toBeNull())
+      expect(sidebar.getByRole('link', { name: 'Time' })).toBeInTheDocument()
     })
 
     it.each([
       ['/ledger/12', '/ledger'],
+      ['/projects/12', '/time'],
+      ['/invoices/5', '/invoices'],
       ['/snapclerk/7', '/snapclerk'],
       ['/settings/contacts/5', '/more'],
+      ['/clients/12', '/more'],
       ['/reports/income-statement', '/'],
     ])('goes from %s back to %s, since the old screen was about the other business', async (from, to) => {
       const { user, location } = renderApp({ route: from, me: json(ME_WITH_TWO) })

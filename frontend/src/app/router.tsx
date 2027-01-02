@@ -9,6 +9,7 @@ import { Navigate, Outlet, ScrollRestoration, useLocation, type RouteObject } fr
 import { LoadingState } from '../design/states'
 import { AppShell, GuestOnly, RequireSignIn } from './AppShell'
 import { Ping } from './Ping'
+import { PublicArea } from './PublicArea'
 import { RouteError } from './RouteError'
 
 /**
@@ -95,6 +96,9 @@ export const routes: RouteObject[] = [
                   { path: ':id/edit', lazy: screen(() => import('../features/ledger/EntryScreen'), (m) => m.EntryScreen) },
                 ],
               },
+              { path: 'time', lazy: screen(() => import('../features/time/TimeScreen'), (m) => m.TimeScreen) },
+              { path: 'projects', lazy: screen(() => import('../features/projects/ProjectsScreen'), (m) => m.ProjectsScreen) },
+              { path: 'invoices', lazy: screen(() => import('../features/invoices/InvoicesScreen'), (m) => m.InvoicesScreen) },
               {
                 path: 'snapclerk',
                 lazy: screen(() => import('../features/snapclerk/SnapClerkScreen'), (m) => m.SnapClerkScreen),
@@ -120,5 +124,12 @@ export const routes: RouteObject[] = [
         ],
       },
     ],
+  },
+  // Pages for the clients of a business, who have no account here.
+  {
+    Component: PublicArea,
+    ErrorBoundary: RouteError,
+    HydrateFallback: Splash,
+    children: [{ path: 'i/:token', lazy: screen(() => import('../features/public-invoice/PublicInvoiceScreen'), (m) => m.PublicInvoiceScreen) }],
   },
 ]

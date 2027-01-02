@@ -54,8 +54,11 @@ interface RequestOptions {
   query?: Record<string, QueryValue>
   /** Sent as JSON, or as a form when it is a `FormData`. */
   body?: unknown
-  /** `account` (the default) is under `/api/v3/{accountId}`; `root` is from the top of the server, as sign-in is. */
-  scope?: 'account' | 'root'
+  /**
+   * `account` (the default) is under `/api/v3/{accountId}`; `root` is from the top of the server, as sign-in is.
+   * `public` is from the top too and leaves the sign-in out, so a page opened with a link is the same for everyone.
+   */
+  scope?: 'account' | 'root' | 'public'
   signal?: AbortSignal
 }
 
@@ -114,7 +117,7 @@ export function toApiError(status: number, body: unknown): ApiError {
 async function send(method: string, path: string, options: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const { token } = getSession()
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (token && options.scope !== 'public') headers.Authorization = `Bearer ${token}`
   let body: BodyInit | undefined
   if (options.body instanceof FormData) {
     body = options.body
@@ -157,7 +160,7 @@ async function readJson<Data>(response: Response): Promise<Data> {
 
 /**
  * The server's API. Paths are written as the server knows them, such as `/ledger`, and belong to the open
- * business unless `scope: 'root'` says otherwise.
+ * business unless `scope` says otherwise.
  */
 export const api = {
   /** Gets something. */

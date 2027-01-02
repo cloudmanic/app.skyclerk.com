@@ -8,10 +8,11 @@ import type { ReactNode } from 'react'
 import { Camera, ChevronsUpDown, Minus, Plus } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { switchAccount, useAccount } from '../api/core'
+import { useRole } from '../api/members'
 import { useOverlay } from '../design/overlays'
 import { Blob, Swipe } from '../design/pen'
 import { cx } from '../lib/cx'
-import { PLACES, PlaceGlyph, placeOf } from './places'
+import { PlaceGlyph, placeOf, placesFor } from './places'
 import { useShell } from './shell-context'
 
 /**
@@ -31,11 +32,12 @@ export function usePickAccount(): () => Promise<void> {
 }
 
 /**
- * The dark column down the left of a wide screen: the business, the four places, and the ways to add.
+ * The dark column down the left of a wide screen: the business, the places, and the ways to add.
  */
 export function Sidebar({ className }: { className?: string }) {
   const { pathname } = useLocation()
   const { me, account, accounts } = useAccount()
+  const { canManage } = useRole()
   const shell = useShell()
   const pickAccount = usePickAccount()
   const current = placeOf(pathname)
@@ -64,7 +66,7 @@ export function Sidebar({ className }: { className?: string }) {
       )}
 
       <ul className="mt-7">
-        {PLACES.map((place) => {
+        {placesFor(canManage).map((place) => {
           const on = place.id === current
           return (
             <li key={place.id}>

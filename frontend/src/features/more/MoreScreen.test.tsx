@@ -4,9 +4,10 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { version } from '../../../package.json'
+import { memberFixture } from '../../api/testing'
 import type { Me } from '../../api/types'
 import { getSession } from '../../lib/session'
 import { renderScreen, TEST_ACCOUNT, TEST_ME } from '../../test/render'
@@ -14,9 +15,12 @@ import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/ser
 import { LINKS, MoreScreen } from './MoreScreen'
 import { at, JANE_MEMBER, makeBilling, ME_MEMBER, ME_TWO, meRoute, OTHER_ACCOUNT, SAM_OWNS } from './testData'
 
-/** Draws the More screen for a person, with a trial as their subscription. */
+const MEMBERS = `GET ${at('/members')}`
+
+/** Draws the More screen for a person, with a trial as their subscription. In somebody else's business they are a member. */
 function renderMore(me: Me = TEST_ME, routes: Record<string, Handler> = {}) {
-  const server = mockServer({ ...meRoute(me), [`GET ${at('/account/billing')}`]: json(makeBilling()), [`GET ${at('/members')}`]: json(SAM_OWNS), ...routes })
+  const members = json(SAM_OWNS)
+  const server = mockServer({ ...meRoute(me), [`GET ${at('/account/billing')}`]: json(makeBilling()), [MEMBERS]: members, 'GET /api/v3/2/members': members, ...routes })
   return { server, ...renderScreen(<MoreScreen />, { route: '/more' }) }
 }
 
@@ -32,10 +36,12 @@ describe('MoreScreen', () => {
     expect(screen.queryByText('Your accounts')).not.toBeInTheDocument()
   })
 
-  it('links to every settings screen, the reports and the help pages', async () => {
+  it('links to the places the phone bar has no room for, every settings screen, the reports and the help pages', async () => {
     renderMore()
     expect(await screen.findByText('Roles and hourly rates')).toBeInTheDocument()
+    expect(screen.getByText('Invoices').closest('a')).toHaveAttribute('href', '/invoices')
     const links: Record<string, string> = {
+      Time: '/time',
       Profile: '/settings/profile',
       Password: '/settings/password',
       'Business profile': '/settings/business',
@@ -55,6 +61,37 @@ describe('MoreScreen', () => {
     expect(screen.getByText('Terms of service').closest('a')).toHaveAttribute('href', LINKS.terms)
     expect(screen.getByText('Privacy policy').closest('a')).toHaveAttribute('href', LINKS.privacy)
     expect(screen.getByText('Privacy policy').closest('a')).toHaveAttribute('target', '_blank')
+  })
+
+  it('has Time and Invoices first, and only where there is no sidebar', async () => {
+    renderMore(ME_TWO)
+    await screen.findByText('Invoices')
+    const work = screen.getByRole('heading', { level: 2, name: 'Your work' }).closest('section') as HTMLElement
+    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Your work')
+    expect(work).toHaveClass('lg:hidden')
+    expect(within(work).getAllByRole('link').map((link) => link.textContent)).toEqual(['TimeHours and timers', 'InvoicesWhat you are owed'])
+  })
+
+  it('shows Invoices to an admin', async () => {
+    renderMore(ME_MEMBER, { [MEMBERS]: json([memberFixture({ role: 'admin' })]) })
+    expect(await screen.findByText('Invoices')).toBeInTheDocument()
+  })
+
+  it('never shows Invoices to a member, also not before the role is known', async () => {
+    let answer: (reply: ReturnType<typeof json>) => void = () => {}
+    renderMore(ME_MEMBER, { [MEMBERS]: () => new Promise((resolve) => (answer = resolve)) })
+    await waitFor(() => expect(screen.getByTestId('person')).toHaveTextContent('Jane Baker'))
+    expect(screen.queryByText('Invoices')).toBeNull()
+    await act(async () => answer(json([memberFixture()])))
+    expect(screen.queryByText('Invoices')).toBeNull()
+    expect(screen.getByText('Time').closest('a')).toHaveAttribute('href', '/time')
+  })
+
+  it('promises nothing for later', async () => {
+    renderMore()
+    await screen.findByText('Invoices')
+    expect(screen.queryByText('Coming later')).toBeNull()
+    expect(screen.queryByText('Time Tracking')).toBeNull()
   })
 
   it('says where the subscription stands beside Billing', async () => {
