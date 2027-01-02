@@ -985,8 +985,10 @@ nothing, also not `updated_at`.
   of the task. In the row of a task that is there, or was there before, it keeps its value.
 - A `budget_seconds` or `budget_cents` that is left out becomes `null`.
 - A task that is not sent leaves the project. Without time its row is deleted. With time it moves to `removed_tasks`; its
-  time stays, and sending the task again brings it back with its settings.
-- At least one task in the list must be active in the business. A project can have 200 tasks.
+  time stays, and sending the task again brings it back with its rate and its billable switch. Send its budget too.
+- At least one task in the list must be active in the business. Only a project whose tasks were all archived or deleted in
+  the business can be sent back without one.
+- A list can have 200 tasks. A project can get more from `add-to-projects`, and its list can then be sent back.
 - A task that is archived in the business can stay in the list, and cannot be added to it.
 
 #### `PUT /projects/:id/members`

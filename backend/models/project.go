@@ -337,7 +337,7 @@ func (t *DB) CreateProject(draft *ProjectDraft) (bool, error) {
 
 		created = true
 
-		return createProject(tx, draft)
+		return createProject(tx, draft, maxProjectTasks)
 	})
 
 	return created && err == nil, err
@@ -477,7 +477,7 @@ func (t *DB) DuplicateProject(accountId uint, id uint, wanted ProjectCopy) (Proj
 			return err
 		}
 
-		if err := createProject(tx, &draft); err != nil {
+		if err := createProject(tx, &draft, len(draft.Tasks)); err != nil {
 			return err
 		}
 
@@ -641,9 +641,9 @@ func findProjectByUuid(tx Datastore, project *Project) (bool, error) {
 }
 
 //
-// createProject does the work of CreateProject inside its transaction.
+// createProject does the work of CreateProject inside its transaction. The limit is for the task list of the draft.
 //
-func createProject(tx Datastore, draft *ProjectDraft) error {
+func createProject(tx Datastore, draft *ProjectDraft, taskLimit int) error {
 	project := &draft.Project
 	project.tidy()
 	problems := project.problems()
@@ -665,9 +665,11 @@ func createProject(tx Datastore, draft *ProjectDraft) error {
 		if inputs, err = defaultProjectTasks(tx, project.AccountId); err != nil {
 			return err
 		}
+
+		taskLimit = len(inputs)
 	}
 
-	tasks, err := planProjectTasks(tx, project.AccountId, 0, inputs, problems)
+	tasks, err := planProjectTasks(tx, project.AccountId, 0, inputs, taskLimit, problems)
 
 	if err != nil {
 		return err
@@ -723,7 +725,7 @@ func updateProject(tx Datastore, before Project, draft ProjectDraft) error {
 	var err error
 
 	if draft.Tasks != nil {
-		if tasks, err = planProjectTasks(tx, project.AccountId, project.Id, draft.Tasks, problems); err != nil {
+		if tasks, err = planProjectTasks(tx, project.AccountId, project.Id, draft.Tasks, maxProjectTasks, problems); err != nil {
 			return err
 		}
 	}

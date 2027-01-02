@@ -16,7 +16,8 @@ import (
 	"app.skyclerk.com/backend/library/apperr"
 )
 
-// maxProjectTasks is how many tasks one list can hold.
+// maxProjectTasks is how many tasks somebody can give a project. It can get more from the server, which adds a task to
+// every project or copies a list, and nobody could shorten such a list if it were refused.
 const maxProjectTasks = 200
 
 // ProjectTask is a task on a project, with the switch, the rate and the budget it has there. It is active when
@@ -141,17 +142,11 @@ func (t *DB) AddTaskToActiveProjects(accountId uint, id uint) (added int, restor
 
 //
 // planProjectTasks checks a task list and works out what it changes. A project that is not saved yet has the id 0
-// and no rows. Every problem is added to problems, and the plan may be used only when there are none.
+// and no rows. The list can be as long as the limit, or as the one that the project has. Every problem is added to
+// problems, and the plan may be used only when there are none.
 //
-func planProjectTasks(tx Datastore, accountId uint, projectId uint, inputs []ProjectTaskInput, problems map[string]string) (projectTaskPlan, error) {
+func planProjectTasks(tx Datastore, accountId uint, projectId uint, inputs []ProjectTaskInput, limit int, problems map[string]string) (projectTaskPlan, error) {
 	plan := projectTaskPlan{names: map[uint]string{}}
-
-	// Thousands of rows would only give thousands of messages.
-	if len(inputs) > maxProjectTasks {
-		problems["tasks"] = "A project can have 200 tasks at most."
-		return plan, nil
-	}
-
 	tasks, err := businessTasks(tx, accountId)
 
 	if err != nil {
@@ -162,6 +157,20 @@ func planProjectTasks(tx Datastore, accountId uint, projectId uint, inputs []Pro
 
 	if err != nil {
 		return plan, err
+	}
+
+	present := 0
+
+	for _, row := range rows {
+		if row.ArchivedAt == nil {
+			present++
+		}
+	}
+
+	// Thousands of rows would only give thousands of messages.
+	if len(inputs) > max(limit, present) {
+		problems["tasks"] = "A project can have 200 tasks at most."
+		return plan, nil
 	}
 
 	sent := map[uint]bool{}
@@ -199,17 +208,17 @@ func planProjectTasks(tx Datastore, accountId uint, projectId uint, inputs []Pro
 		}
 	}
 
-	// Time always goes on a task, so a list without an active one would close the project for tracking. A wrong
-	// row has its own message.
-	if active == 0 && !wrong {
-		problems["tasks"] = "Pick at least one task."
-	}
-
 	for taskId, row := range rows {
 		if row.ArchivedAt == nil && !sent[taskId] {
 			plan.remove = append(plan.remove, taskId)
 			plan.names[taskId] = tasks[taskId].Name
 		}
+	}
+
+	// Time always goes on a task, so a list without an active one would close the project for tracking. When its tasks
+	// were archived in the business, it is closed already and can be sent back. A wrong row has its own message.
+	if active == 0 && !wrong && (projectId == 0 || len(plan.remove) > 0) {
+		problems["tasks"] = "Pick at least one task."
 	}
 
 	sort.Slice(plan.remove, func(i, j int) bool {

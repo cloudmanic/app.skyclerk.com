@@ -198,6 +198,72 @@ func TestUpdateProjectTasks04(t *testing.T) {
 }
 
 //
+// TestUpdateProjectTasks05 - a project whose tasks were all archived or deleted in the business can be sent back as it
+// is, and a list that would close a project cannot.
+//
+func TestUpdateProjectTasks05(t *testing.T) {
+	s := newProjectTest(t)
+	draft := s.draft("Website")
+	draft.Tasks = []ProjectTaskInput{{TaskId: s.design.Id}, {TaskId: s.meetings.Id}}
+	project := s.create(draft)
+	none := map[string]string{"tasks": "Pick at least one task."}
+
+	st.Assert(t, s.db.ArchiveTask(33, s.design.Id), nil)
+	expectProblem(t, s.db.UpdateProjectTasks(33, project.Id, draft.Tasks[:1]), none)
+	st.Assert(t, s.db.ArchiveTask(33, s.meetings.Id), nil)
+
+	draft.Project.Id, draft.Project.Name = project.Id, "Renamed"
+	st.Expect(t, s.db.UpdateProject(draft), nil)
+	st.Expect(t, s.details(project.Id).Name, "Renamed")
+	expectProblem(t, s.db.UpdateProjectTasks(33, project.Id, draft.Tasks[:1]), none)
+	expectProblem(t, s.db.UpdateProjectTasks(33, project.Id, nil), none)
+
+	st.Assert(t, s.db.DeleteTaskByAccountAndId(33, s.design.Id), nil)
+	st.Assert(t, s.db.DeleteTaskByAccountAndId(33, s.meetings.Id), nil)
+	st.Expect(t, s.db.UpdateProjectTasks(33, project.Id, nil), nil)
+}
+
+//
+// TestUpdateProjectTasks06 - nobody can send a list of more than 200 tasks, but a project can get more from the server.
+// It can then still be sent back, shortened and copied, and not grow.
+//
+func TestUpdateProjectTasks06(t *testing.T) {
+	s := newProjectTest(t)
+	inputs := []ProjectTaskInput{}
+
+	for number := range 202 {
+		task := Task{AccountId: 33, Name: fmt.Sprint("Task ", number), IsDefault: true}
+		st.Assert(t, s.db.New().Create(&task).Error, nil)
+		inputs = append(inputs, ProjectTaskInput{TaskId: task.Id})
+	}
+
+	tooMany := map[string]string{"tasks": "A project can have 200 tasks at most."}
+	draft := s.draft("Website")
+	draft.Tasks = inputs[:201]
+	_, err := s.db.CreateProject(&draft)
+	expectProblem(t, err, tooMany)
+
+	draft = s.draft("Website")
+	draft.Tasks = inputs[:200]
+	project := s.create(draft)
+	expectProblem(t, s.db.UpdateProjectTasks(33, project.Id, inputs[:201]), tooMany)
+
+	_, _, _, err = s.db.AddTaskToActiveProjects(33, inputs[200].TaskId)
+	st.Assert(t, err, nil)
+	st.Expect(t, s.db.UpdateProjectTasks(33, project.Id, inputs[:201]), nil)
+	expectProblem(t, s.db.UpdateProjectTasks(33, project.Id, inputs), tooMany)
+
+	copied, _, err := s.db.DuplicateProject(33, project.Id, ProjectCopy{})
+	st.Assert(t, err, nil)
+	st.Expect(t, len(s.details(copied.Id).Tasks), 201)
+	st.Expect(t, s.db.UpdateProjectTasks(33, project.Id, inputs[:5]), nil)
+	expectProblem(t, s.db.UpdateProjectTasks(33, project.Id, inputs[:201]), tooMany)
+
+	// Without a list, a new project gets every default task: these, Design and Meetings.
+	st.Expect(t, len(s.details(s.create(s.draft("Defaults")).Id).Tasks), 204)
+}
+
+//
 // TestAddTaskToActiveProjects01 - a project gets the task, gets its old row back, or stays as it is. Archived
 // projects and other businesses are left alone, and only what changed has a new date.
 //
