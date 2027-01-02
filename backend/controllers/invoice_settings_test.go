@@ -17,8 +17,8 @@ import (
 	"app.skyclerk.com/backend/models"
 )
 
-// defaultSettings is the reply for a business that never saved its settings.
-const defaultSettings = `{"number_prefix":"","next_number":1,"number_padding":4,"next_invoice_number":"0001","default_terms":"net_30",` +
+// firstInvoiceSettings is the reply for a business that never saved its settings.
+const firstInvoiceSettings = `{"number_prefix":"","next_number":1,"number_padding":4,"next_invoice_number":"0001","default_terms":"net_30",` +
 	`"default_tax_name":"","default_tax_percent":0,"default_tax2_name":"","default_tax2_percent":0,"tax2_compound":false,"default_discount_percent":0,` +
 	`"default_subject":"","default_notes":"","accent_color":"#2e6ea5","page_size":"letter","income_category_id":0,` +
 	`"income_category":{"id":0,"name":"Sales"},"updated_at":null}`
@@ -88,7 +88,7 @@ func (s *invoicesTest) category(accountId uint, name string, kind string) uint {
 //
 func TestGetInvoiceSettings01(t *testing.T) {
 	s := newInvoicesTest(t)
-	st.Expect(t, s.send(200, "GET", "/invoice-settings", "").Raw, defaultSettings)
+	st.Expect(t, s.send(200, "GET", "/invoice-settings", "").Raw, firstInvoiceSettings)
 	st.Expect(t, s.count("invoice_settings"), 0)
 }
 
@@ -308,7 +308,7 @@ func TestPutInvoiceSettings07(t *testing.T) {
 		st.Expect(t, s.call(s.owner, method, "/34/invoice-settings", `{"default_terms":"net_7"}`).Code >= 400, true)
 	}
 
-	st.Expect(t, s.send(200, "GET", "/invoice-settings", "").Raw, defaultSettings)
+	st.Expect(t, s.send(200, "GET", "/invoice-settings", "").Raw, firstInvoiceSettings)
 	st.Expect(t, s.ask(s.roleTest.admin, 200, "PUT", "/invoice-settings", `{"default_terms":"net_15","number_prefix":"HS-"}`).Get("default_terms").String(), "net_15")
 
 	stored := models.InvoiceSettings{}

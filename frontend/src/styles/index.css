@@ -284,10 +284,11 @@
   .t-chip { font-size: 12px; font-weight: 600; line-height: 1.5; }
   .t-tab { font-size: 10.5px; font-weight: 600; line-height: 1; }
 
-  .t-button-big { font-size: 22px; font-weight: 800; line-height: 1; letter-spacing: -0.005em; }
-  .t-button-main { font-size: 19px; font-weight: 800; line-height: 1; letter-spacing: -0.005em; }
-  .t-button { font-size: 15.5px; font-weight: 650; line-height: 1; }
-  .t-button-sm { font-size: 14.5px; font-weight: 650; line-height: 1; }
+  /* A label that is too long is cut off with its box, so the box must have room for the tail of a g. */
+  .t-button-big { font-size: 22px; font-weight: 800; line-height: 1.25; letter-spacing: -0.005em; }
+  .t-button-main { font-size: 19px; font-weight: 800; line-height: 1.25; letter-spacing: -0.005em; }
+  .t-button { font-size: 15.5px; font-weight: 650; line-height: 1.25; }
+  .t-button-sm { font-size: 14.5px; font-weight: 650; line-height: 1.25; }
 
   .t-money { font-size: 16.5px; font-weight: 650; line-height: 1.1; }
   .t-money-sm { font-size: 14px; font-weight: 650; line-height: 1.1; }

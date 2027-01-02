@@ -5,7 +5,7 @@
 //
 
 import { useQueryClient } from '@tanstack/react-query'
-import { Building2, ChartColumn, Clock, Contact, CreditCard, FileSliders, FileText, Hand, History, ListChecks, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, User, Users } from 'lucide-react'
+import { Building2, ChartColumn, Clock, Contact, CreditCard, FileSliders, FileText, Hand, History, ListChecks, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, Timer, User, Users } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { version } from '../../../package.json'
 import { useBilling } from '../../api/billing'
@@ -107,6 +107,7 @@ export function MoreScreen() {
           <RowGroup title="Your business">
             <NavRow title="Business profile" subtitle="What prints on your invoices" icon={<Store {...ICON} />} to="/settings/business" />
             {canManage && <NavRow title="Invoice settings" subtitle="Numbers, terms, taxes and the look" icon={<FileSliders {...ICON} />} to="/settings/invoices" />}
+            <NavRow title="Time settings" subtitle="How hours look, and how they round" icon={<Timer {...ICON} />} to="/settings/time" />
             <NavRow title="Account settings" subtitle="Name, currency and owner" icon={<Building2 {...ICON} />} to="/settings/account" />
             {canManage && <NavRow title="People" subtitle="Roles and hourly rates" icon={<Users {...ICON} />} to="/settings/users" />}
             {isOwner && <NavRow title="Billing" icon={<CreditCard {...ICON} />} value={billing.data ? summarizeBilling(billing.data).shortStatus : undefined} to="/settings/billing" />}

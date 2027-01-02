@@ -8,7 +8,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer } from '../../test/server'
-import { HeroPerson, LinkRow, listName, LooseText, ManagersOnly, OwnerOnly, RoleSection, RowAction } from './parts'
+import { Fact, FormColumns, HeroPerson, LinkRow, listName, LooseText, ManagersOnly, OwnerOnly, RoleSection, RowAction } from './parts'
 import { at, JANE_MEMBER, ME_MEMBER, meRoute, SAM, SAM_MEMBER, SAM_OWNS } from './testData'
 
 const MEMBERS = `GET ${at('/members')}`
@@ -26,6 +26,27 @@ describe('LooseText', () => {
   it('draws its text', () => {
     renderScreen(<LooseText>Quiet words</LooseText>, { signedIn: false })
     expect(screen.getByText('Quiet words')).toBeInTheDocument()
+  })
+})
+
+describe('FormColumns', () => {
+  it('keeps the left column before the right one', () => {
+    const { container } = renderScreen(<FormColumns left={<p>First</p>} right={<p>Second</p>} />, { signedIn: false })
+    expect(container).toHaveTextContent('FirstSecond')
+  })
+})
+
+describe('Fact', () => {
+  it('shows a value with its label, and says so when there is none', () => {
+    renderScreen(
+      <>
+        <Fact label="City">Newberg</Fact>
+        <Fact label="Phone">{''}</Fact>
+      </>,
+      { signedIn: false },
+    )
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(['City', 'Phone'])
+    expect(screen.getAllByRole('definition').map((value) => value.textContent)).toEqual(['Newberg', 'None'])
   })
 })
 

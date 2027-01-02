@@ -1271,8 +1271,8 @@ Every endpoint about time returns this shape:
 - `seconds`, `hours` and `rounded_seconds` are counted time. For a running entry they leave out the part that runs now.
 - `running_seconds` is the whole seconds since `timer_started_at`, by the clock of the server, and 0 when nothing runs. The
   time so far is `seconds` + `running_seconds`, which is never more than 86,400.
-- `rounded_seconds` is `seconds` after the rounding of the business. Amounts are worked out with it. Show `seconds` on a
-  timesheet.
+- `rounded_seconds` is `seconds` after the [rounding](#put-time-settings) of the business. Amounts are worked out with it.
+  Show `seconds` on a timesheet.
 - `rate_cents`, `rate_source` and `amount_cents` are `null` for a `member`. That means "you may not see this". A `rate_cents`
   of 0 means that there is no rate. [What an hour is worth](#what-an-hour-is-worth) explains the three.
 - `amount_cents` is 0 for time that is not billable.
@@ -1405,7 +1405,8 @@ the body. Entries are never joined, also not two with the same day, project and 
 - The entry gets a new price only when its project or its task changes. The checks of the project and the task are also
   made only then.
 - A body that changes nothing leaves `updated_at` as it is.
-- When the rounding of the business has changed since, a locked entry keeps its `rounded_seconds` until its `seconds` change.
+- A locked entry whose `rounded_seconds` has an older rounding keeps it until its `seconds` change. Another rounding in
+  [`PUT /time-settings`](#put-time-settings) is what rounds unbilled time again.
 
 The reply is 200 with the time entry.
 
@@ -1801,7 +1802,7 @@ and is today, as the person sees it:
 }
 ```
 
-- `settings` are the time settings of the business. `updated_at` is `null` while nobody has changed them.
+- `settings` are the [time settings](#time-settings) of the business. `updated_at` is `null` while nobody has saved them.
 - `timer` and `warn_at` are as in `GET /timer`, for the caller.
 - `picker` is the body of [`GET /timer-picker`](#get-timer-picker) without a search.
 - `entries` are the caller's own entries of `date`, the oldest first, all of them.
@@ -1835,7 +1836,84 @@ Those in the table of the time entries above, and:
 
 ### Time settings
 
-- `GET PUT /time-settings` — not built yet
+How a business shows its time, rounds it for billing, and watches for a forgotten timer. The first day of the week and the
+time zone are in the [business profile](#business-profile), because invoices need them too.
+
+- `GET PUT /time-settings`
+
+#### `GET /time-settings`
+
+Every role, because every client must know how to show time. The reply is 200:
+
+```json
+{
+  "time_format": "hhmm",
+  "timer_mode": "duration",
+  "rounding_mode": "nearest",
+  "rounding_minutes": 15,
+  "long_timer_enabled": true,
+  "long_timer_hours": 10,
+  "lock_date": "",
+  "updated_at": "2027-03-02T17:04:05.120394Z"
+}
+```
+
+- A business that never saved its settings has `hhmm`, `none`, 15, `true` and 10, and its `updated_at` is `null`.
+- `GET /time-bootstrap` has the same object in `settings`.
+- `timer_mode` is always `duration` for now, and nobody can set `lock_date` yet.
+
+#### `PUT /time-settings`
+
+Only the owner and admins.
+
+```json
+{
+  "time_format": "hhmm",
+  "rounding_mode": "nearest",
+  "rounding_minutes": 15,
+  "long_timer_enabled": true,
+  "long_timer_hours": 10
+}
+```
+
+| Field | Rule | Message |
+|---|---|---|
+| `time_format` | `hhmm` (1:30) or `decimal` (1.50) | "Choose hhmm or decimal." |
+| `rounding_mode` | `none`, `nearest` or `up` | "Choose none, nearest or up." |
+| `rounding_minutes` | 6, 15 or 30, also with the mode `none` | "Choose 6, 15 or 30 minutes." |
+| `long_timer_enabled` | `true` or `false` | |
+| `long_timer_hours` | 1 to 23, also when the warning is off | "Type a number from 1 to 23." |
+
+All five are required: "The time_format field is required." Everything else in the body is ignored, so you can send back what
+you got.
+
+The reply is 200 with the body of `GET` and one more field, `"rounded_entries": 42`. That is how many entries have another
+`rounded_seconds` now. It is 0 when the rounding did not change. Sending the same again changes nothing, also not
+`updated_at`. When two people save, the last one wins.
+
+What a change does:
+
+| Setting | New time | Time that is there already |
+|---|---|---|
+| `time_format` | Shown the new way | Shown the new way. Nothing that is stored changes |
+| `rounding_mode`, `rounding_minutes` | Rounded the new way | Unbilled time is rounded again. Billed time never changes |
+| `long_timer_enabled`, `long_timer_hours` | | The `warn_at` of a timer that runs now follows at once |
+
+- Rounding is for money. It sets `rounded_seconds`, and so the amounts of unbilled time. `seconds` never changes.
+- `nearest` goes to the closest step, and up from the middle: with 15 minutes, 1:07 counts as 1:00 and 1:08 as 1:15. `up`
+  goes to the next step unless the time is on one: 1:01 counts as 1:15. Each entry is rounded by itself, before anything is
+  added.
+- Billed means on an invoice, also a draft, or marked as billed by hand. All other time is rounded again: approved time, time
+  on a closed day and time on an archived project too.
+- The settings and the time are saved together, or not at all. Each entry that changed gets a new `updated_at`, so a list with
+  `updated_since` brings it.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | A field is missing or breaks a rule above |
+| 403 | `forbidden` | A `member` calls `PUT`: "Only an owner or an admin can do this." |
 
 ### Invoices
 

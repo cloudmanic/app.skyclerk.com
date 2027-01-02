@@ -158,6 +158,10 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.POST("/:account/time-entries/:id/resume", t.ResumeTimeEntry)
 		apiV1.GET("/:account/time-bootstrap", t.GetTimeBootstrap)
 
+		// Time settings
+		apiV1.GET("/:account/time-settings", t.GetTimeSettings)
+		admin.PUT("/:account/time-settings", t.UpdateTimeSettings)
+
 		// Files
 		admin.POST("/:account/files", t.CreateFile)
 

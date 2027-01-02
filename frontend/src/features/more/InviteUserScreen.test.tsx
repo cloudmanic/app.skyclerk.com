@@ -71,7 +71,7 @@ describe('InviteUserScreen', () => {
     server.on({ [`GET ${at('/members')}`]: () => new Promise(() => {}), [`GET ${at('/users/invite')}`]: () => new Promise(() => {}) })
     await user.click(screen.getByTestId('invite-send'))
     await waitFor(() => expect(location()).toBe('/settings/users'))
-    expect(screen.getByText('Getting everyone…')).toBeInTheDocument()
+    expect(await screen.findByText('Getting everyone…')).toBeInTheDocument()
   })
 
   it('is closed to a member', async () => {

@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   isZoneFromBrowser,
   LOGO_ACCEPT,
@@ -21,15 +21,15 @@ import { useAccount, useRefresh, useRefreshMe } from '../../api/core'
 import { useRole } from '../../api/members'
 import { Pill, WordTabs, type Segment } from '../../design/buttons'
 import { FieldRow, PickerRow, TextField } from '../../design/fields'
-import { Columns, FormSection } from '../../design/groups'
+import { FormSection } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
-import { InfoRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { ErrorState, FormError, LoadingState } from '../../design/states'
 import { errorMessage, fieldError } from '../../lib/api'
 import { browserTimeZone, describeTimeZone, timeZoneOptions } from '../../lib/timezones'
 import { COUNTRIES } from './countries'
 import { LogoBox } from './LogoBox'
+import { Fact, FormColumns } from './parts'
 
 const TITLE = 'Business profile'
 
@@ -80,18 +80,6 @@ export function BusinessProfileScreen() {
         <LoadingState text="Getting your business profile…" />
       )}
     </Screen>
-  )
-}
-
-/**
- * Sets the sections in two columns, and in one on anything too narrow for two forms side by side.
- */
-function ProfileColumns({ left, right }: { left: ReactNode; right: ReactNode }) {
-  return (
-    <Columns className="max-lg:!grid-cols-1">
-      <div className="flex min-w-0 flex-col gap-[26px]">{left}</div>
-      <div className="flex min-w-0 flex-col gap-[26px]">{right}</div>
-    </Columns>
   )
 }
 
@@ -204,7 +192,7 @@ function ProfileForm({ profile }: { profile: BusinessProfile }) {
           </div>
         }
       >
-        <ProfileColumns
+        <FormColumns
           left={
             <>
               <FormSection title="Who you are" hint="Write the tax ID as it should print, with its name in front.">
@@ -361,23 +349,12 @@ function LogoSection({ logo }: { logo: BusinessLogo | null }) {
 }
 
 /**
- * One fact of the profile. A long address or website breaks where it must.
- */
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <dl>
-      <InfoRow label={label}>{children && <span className="block [overflow-wrap:anywhere]">{children}</span>}</InfoRow>
-    </dl>
-  )
-}
-
-/**
  * The profile as a member sees it: the same facts in the same places, and nothing to press.
  */
 function ProfileFacts({ profile }: { profile: BusinessProfile }) {
   return (
     <Screen title={TITLE} width="wide" back="/more" hero={<p className="t-body mt-2 text-ink2">The owner or an admin can change this.</p>}>
-      <ProfileColumns
+      <FormColumns
         left={
           <>
             <FormSection title="Who you are">
