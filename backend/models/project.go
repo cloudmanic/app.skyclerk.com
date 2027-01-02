@@ -568,7 +568,7 @@ func (t *DB) CheckTrackable(accountId uint, projectId uint, taskId uint) error {
 	}
 
 	if count == 0 {
-		return apperr.Refused(apperr.CodeTaskNotOnProject, "This task is not on this project.")
+		return taskNotOnProject()
 	}
 
 	return nil
@@ -581,6 +581,13 @@ func (t *DB) CheckTrackable(accountId uint, projectId uint, taskId uint) error {
 //
 func projectArchived() error {
 	return apperr.Conflict(apperr.CodeProjectArchived, "This project is archived. Restore it first.")
+}
+
+//
+// taskNotOnProject is the refusal of time for a task that the project does not have.
+//
+func taskNotOnProject() error {
+	return apperr.Refused(apperr.CodeTaskNotOnProject, "This task is not on this project.")
 }
 
 //

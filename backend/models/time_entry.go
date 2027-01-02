@@ -36,7 +36,9 @@ type TimeEntry struct {
 	TimerStartedAt *time.Time `json:"timer_started_at"` // Set = a timer is running
 	Billable       bool       `sql:"not null;default:0" json:"billable"`
 	RateCents      int64      `sql:"not null;default:0" json:"rate_cents"`
-	InvoiceId      uint       `sql:"not null;default:0" gorm:"index" json:"invoice_id"` // 0 = on no invoice
+	RateSource     string     `sql:"not null;default:''" gorm:"type:varchar(15)" json:"rate_source"` // Where RateCents came from, one of the sources in rates
+	CostRateCents  int64      `sql:"not null;default:0" json:"cost_rate_cents"`                      // What an hour of this person cost the business then. No reply may show it to a member
+	InvoiceId      uint       `sql:"not null;default:0" gorm:"index" json:"invoice_id"`              // 0 = on no invoice
 	BilledManually bool       `sql:"not null;default:0" json:"billed_manually"`
 }
 
