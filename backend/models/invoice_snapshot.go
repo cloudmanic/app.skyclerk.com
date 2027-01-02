@@ -29,7 +29,9 @@ type SenderDetails struct {
 // name.
 type InvoiceFromSnapshot struct {
 	SenderDetails
-	LogoFileId uint `json:"logo_file_id"` // 0 = no logo
+	LogoFileId  uint   `json:"logo_file_id"` // 0 = no logo
+	AccentColor string `json:"accent_color"`
+	PageSize    string `json:"page_size"`
 }
 
 // InvoiceToSnapshot is the client as a sent invoice keeps it. The JSON is what is stored here as well.
@@ -58,10 +60,12 @@ type InvoiceReceiver struct {
 
 // PrintedParties are the two sides of an invoice as it prints.
 type PrintedParties struct {
-	From       InvoiceSender
-	To         InvoiceReceiver
-	LogoFileId uint // For a document that draws the logo itself. 0 = no logo. The file can be gone, and LogoUrl is nil then
-	AreLive    bool // What the business and the client are now, and not what the invoice was sent with
+	From        InvoiceSender
+	To          InvoiceReceiver
+	LogoFileId  uint   // For a document that draws the logo itself. 0 = no logo. The file can be gone, and LogoUrl is nil then
+	AccentColor string // For a document, such as "#2e6ea5"
+	PageSize    string // For a document: PageLetter or PageA4
+	AreLive     bool   // What the business and the client are now, and not what the invoice was sent with
 }
 
 //
@@ -100,8 +104,10 @@ func (t *DB) InvoiceParties(invoice Invoice) (PrintedParties, error) {
 			InvoiceToSnapshot: to,
 			AddressLines:      addressLines(to.AddressLine1, to.AddressLine2, to.City, to.State, to.Zip, to.Country, from.Country),
 		},
-		LogoFileId: from.LogoFileId,
-		AreLive:    areLive,
+		LogoFileId:  from.LogoFileId,
+		AccentColor: from.AccentColor,
+		PageSize:    from.PageSize,
+		AreLive:     areLive,
 	}
 
 	if logo != nil {
@@ -129,6 +135,12 @@ func liveParties(db Datastore, invoice Invoice) (InvoiceFromSnapshot, InvoiceToS
 		return InvoiceFromSnapshot{}, InvoiceToSnapshot{}, err
 	}
 
+	settings, err := db.GetInvoiceSettings(invoice.AccountId)
+
+	if err != nil {
+		return InvoiceFromSnapshot{}, InvoiceToSnapshot{}, err
+	}
+
 	from := InvoiceFromSnapshot{
 		SenderDetails: SenderDetails{
 			Name:         business.Name,
@@ -143,7 +155,9 @@ func liveParties(db Datastore, invoice Invoice) (InvoiceFromSnapshot, InvoiceToS
 			Website:      business.Website,
 			TaxId:        business.TaxId,
 		},
-		LogoFileId: business.LogoFileId,
+		LogoFileId:  business.LogoFileId,
+		AccentColor: settings.AccentColor,
+		PageSize:    settings.PageSize,
 	}
 
 	to := InvoiceToSnapshot{
@@ -161,9 +175,11 @@ func liveParties(db Datastore, invoice Invoice) (InvoiceFromSnapshot, InvoiceToS
 
 //
 // storedParties returns the business and the client as the invoice was sent with them. A key that is not in the stored text
-// stays blank.
+// stays blank. Only the look has its default then, because a page cannot be drawn without one.
 //
 func (i Invoice) storedParties() (from InvoiceFromSnapshot, to InvoiceToSnapshot, err error) {
+	from.AccentColor, from.PageSize = DefaultAccentColor, PageLetter
+
 	if err = json.Unmarshal([]byte(i.FromSnapshot), &from); err == nil {
 		err = json.Unmarshal([]byte(i.ToSnapshot), &to)
 	}

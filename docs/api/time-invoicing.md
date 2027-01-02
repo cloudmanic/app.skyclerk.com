@@ -2360,7 +2360,8 @@ How invoices are numbered, what a new one starts with, and how it looks. Only an
 `member` gets 403 `forbidden`.
 
 These are starting values. They are copied onto an invoice when it is made, and a later change of the settings never
-changes an invoice that exists. Two are not copied: a draft is drawn with the `accent_color` and the `page_size` of today.
+changes an invoice that exists. Two are not copied: a draft is drawn with the `accent_color` and the `page_size` of today,
+and a sent invoice keeps the ones it was sent with.
 
 #### `GET /invoice-settings`
 
