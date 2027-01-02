@@ -702,6 +702,14 @@ func TestGetTimeTotals01(t *testing.T) {
 
 	_, err := s.db.GetTimeTotals(33, TimeEntryFilter{}, "week")
 	st.Reject(t, err, nil)
+
+	// A day needs a range, because the days without time are in the answer too.
+	for _, filter := range []TimeEntryFilter{{}, {From: "2027-03-01"}, {To: "2027-03-07"}} {
+		_, err = s.db.GetTimeTotals(33, filter, GroupByDay)
+		st.Reject(t, err, nil)
+		_, err = s.db.GetTimeTotals(33, filter, GroupByTask)
+		st.Expect(t, err, nil)
+	}
 }
 
 //
@@ -796,6 +804,100 @@ func TestOnlyOwnTime01(t *testing.T) {
 	var refusal *apperr.Error
 	st.Assert(t, errors.As(err, &refusal), true)
 	st.Expect(t, len(refusal.Details), 0)
+}
+
+//
+// TestUpdateTimeEntry05 - another rounding never changes what billed or closed time is worth when only its notes change.
+// Time that was typed again is rounded the new way.
+//
+func TestUpdateTimeEntry05(t *testing.T) {
+	s := newProjectTest(t)
+	project := s.create(s.draft("Website"))
+
+	for _, lock := range []map[string]interface{}{{"billed_manually": true}, {"approval_status": ApprovalApproved}, {"date": "2027-01-31"}} {
+		s.settings(func(settings *TimeSettings) {})
+		input := hours(project.Id, s.design.Id)
+		input.Seconds = cents(4000)
+		entry := s.add(input)
+		st.Assert(t, s.db.New().Model(&TimeEntry{}).Where("id = ?", entry.Id).Updates(lock).Error, nil)
+		s.settings(func(settings *TimeSettings) { settings.RoundingMode, settings.LockDate = RoundingUp, "2027-01-31" })
+
+		input.Notes, input.Date = text("Fixed"), text(string(s.entry(entry.Id).Date))
+		st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+		st.Expect(t, s.entry(entry.Id).Notes, "Fixed")
+		st.Expect(t, s.entry(entry.Id).RoundedSeconds, int64(4000))
+
+		input.Seconds = cents(4001)
+		st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+		st.Expect(t, s.entry(entry.Id).RoundedSeconds, int64(4500))
+	}
+}
+
+//
+// TestQueryTimeEntries02 - each list starts at the time of the business, of the person or of the invoice. Without that,
+// a small business waits for the time of all the others.
+//
+func TestQueryTimeEntries02(t *testing.T) {
+	s := newProjectTest(t)
+	me := TimeEntryFilter{UserIds: []uint{s.owner.Id}}
+	invoice, none := uint(31), uint(0)
+
+	for _, row := range []struct {
+		query TimeEntryQuery
+		index string
+	}{
+		{TimeEntryQuery{Order: "id"}, "(account_id=?"},
+		{TimeEntryQuery{Order: "date"}, "(account_id=?"},
+		{TimeEntryQuery{Order: "seconds", IncludeDeleted: true}, "(account_id=?"},
+		{TimeEntryQuery{Order: "date", TimeEntryFilter: me}, "(account_id=? AND user_id=?"},
+		{TimeEntryQuery{Order: "date", TimeEntryFilter: me, InvoiceId: &none}, "(account_id=? AND user_id=?"},
+		{TimeEntryQuery{Order: "date", InvoiceId: &invoice}, "(invoice_id=?)"},
+		{TimeEntryQuery{Order: "date", TimeEntryFilter: me, InvoiceId: &invoice}, "(invoice_id=?)"},
+		{TimeEntryQuery{Order: "date", InvoiceLineId: &invoice}, "(invoice_line_id=?)"},
+	} {
+		row.query.Sort, row.query.Page, row.query.Limit = "DESC", 1, 10
+		statements := s.watchSql()
+		_, _, err := s.db.QueryTimeEntries(33, row.query)
+		s.db.LogMode(false)
+		st.Assert(t, err, nil)
+		st.Assert(t, len(statements.sql), 2) // The number of entries, and the page
+
+		for key, sql := range statements.sql {
+			plan := []struct{ Detail string }{}
+			st.Assert(t, s.db.New().Raw("EXPLAIN QUERY PLAN "+sql, statements.values[key]...).Scan(&plan).Error, nil)
+			st.Assert(t, len(plan) > 0, true)
+
+			if !strings.Contains(plan[0].Detail, row.index) {
+				t.Errorf("%s uses %s and not %s", sql, plan[0].Detail, row.index)
+			}
+		}
+	}
+}
+
+// statementLog keeps the statements that GORM runs, with their values.
+type statementLog struct {
+	sql    []string
+	values [][]interface{}
+}
+
+//
+// Print is called by GORM for each statement.
+//
+func (l *statementLog) Print(values ...interface{}) {
+	if values[0] == "sql" {
+		l.sql, l.values = append(l.sql, values[3].(string)), append(l.values, values[4].([]interface{}))
+	}
+}
+
+//
+// watchSql keeps every statement from now on. Turn LogMode off again after it.
+//
+func (s *projectTest) watchSql() *statementLog {
+	statements := &statementLog{}
+	s.db.SetLogger(statements)
+	s.db.LogMode(true)
+
+	return statements
 }
 
 /* End File */

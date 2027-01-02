@@ -920,4 +920,56 @@ func TestTimeEntryRounding01(t *testing.T) {
 	}
 }
 
+//
+// TestUpdateTimeEntry05 - a client whose reply was lost sends the same change again with its old base, and gets the
+// entry and not a conflict.
+//
+func TestUpdateTimeEntry05(t *testing.T) {
+	s := newTimeTest(t)
+	first := s.ask(s.member, 201, "POST", "/time-entries", s.body(""))
+	path := entryPath(uint(first.Get("id").Uint()))
+	change := s.body(`,"notes":"Changed","base_updated_at":` + first.Get("updated_at").Raw)
+
+	saved := s.ask(s.member, 200, "PUT", path, change)
+	st.Expect(t, s.ask(s.member, 200, "PUT", path, change).Raw, saved.Raw)
+}
+
+//
+// TestUpdateTimeEntry06 - an old copy can name a project that is gone by now. That is a change by somebody else and not
+// a mistake of this person. On time that nobody may change, the lock is the answer.
+//
+func TestUpdateTimeEntry06(t *testing.T) {
+	s := newTimeTest(t)
+	first := s.ask(s.owner, 201, "POST", "/time-entries", s.body(""))
+	id := uint(first.Get("id").Uint())
+	gone := `,"project_id":999999`
+
+	st.Expect(t, s.ask(s.owner, 409, "PUT", entryPath(id), s.body(gone+`,"base_updated_at":"2027-01-01T00:00:00Z"`)).Get("code").String(), "changed_elsewhere")
+	st.Expect(t, s.ask(s.owner, 400, "PUT", entryPath(id), s.body(gone)).Get("errors").Raw, `{"project_id":"Project not found."}`)
+	st.Expect(t, s.ask(s.owner, 400, "PUT", entryPath(id), s.body(`,"task_id":999999`)).Get("errors").Raw, `{"task_id":"Task not found."}`)
+
+	s.change(id, map[string]interface{}{"invoice_id": 31})
+	st.Expect(t, s.ask(s.owner, 409, "PUT", entryPath(id), s.body(gone)).Get("code").String(), "locked")
+}
+
+//
+// TestTimeCaller01 - when the role cannot be read, every call is a fault that the client can try again. The answer of a
+// member would tell an owner that their rates are gone.
+//
+func TestTimeCaller01(t *testing.T) {
+	s := newTimeTest(t)
+	id := s.record(s.owner, "")
+	before := s.row(id)
+	st.Assert(t, s.db.New().Exec("ALTER TABLE account_members RENAME TO gone").Error, nil)
+
+	for _, call := range [][]string{
+		{"GET", "/time-entries", ""}, {"GET", entryPath(id), ""}, {"POST", "/time-entries", s.body("")}, {"PUT", entryPath(id), s.body(`,"notes":"Changed"`)},
+		{"DELETE", entryPath(id), ""}, {"GET", "/time-totals?from=2027-03-01&to=2027-03-07", ""},
+	} {
+		st.Expect(t, s.ask(s.owner, 500, call[0], call[1], call[2]).Get("code").String(), "server_error")
+	}
+
+	st.Expect(t, s.row(id), before)
+}
+
 /* End File */

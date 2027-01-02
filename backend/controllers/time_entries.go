@@ -89,7 +89,13 @@ func (i *timeEntryInput) Validate(db models.Datastore, action string, userId uin
 // GetTimeEntries returns time, the caller's own unless they ask for more.
 //
 func (t *Controller) GetTimeEntries(c *gin.Context) {
-	accountId, caller := uint(c.MustGet("accountId").(int)), t.timeCaller(c)
+	accountId := uint(c.MustGet("accountId").(int))
+	caller, ok := t.timeCaller(c)
+
+	if !ok {
+		return
+	}
+
 	query, err := timeEntryQuery(c, caller)
 
 	if err != nil {
@@ -124,19 +130,19 @@ func (t *Controller) GetTimeEntries(c *gin.Context) {
 // GetTimeEntry returns one entry.
 //
 func (t *Controller) GetTimeEntry(c *gin.Context) {
-	id, ok := idInAddress(c)
+	id, caller, ok := t.timeEntryInAddress(c)
 
 	if !ok {
 		return
 	}
 
 	// A deleted entry has an answer only for a repeated create.
-	if _, err := t.db.GetTimeEntry(uint(c.MustGet("accountId").(int)), t.timeCaller(c), id); err != nil {
+	if _, err := t.db.GetTimeEntry(uint(c.MustGet("accountId").(int)), caller, id); err != nil {
 		response.Fail(c, err)
 		return
 	}
 
-	t.replyTimeEntry(c, http.StatusOK, id)
+	t.replyTimeEntry(c, http.StatusOK, caller, id)
 }
 
 //
@@ -144,19 +150,20 @@ func (t *Controller) GetTimeEntry(c *gin.Context) {
 //
 func (t *Controller) CreateTimeEntry(c *gin.Context) {
 	input := timeEntryInput{}
+	caller, ok := t.timeCaller(c)
 
-	if !t.bindAndValidate(c, &input, "create") {
+	if !ok || !t.bindAndValidate(c, &input, "create") {
 		return
 	}
 
-	entry, created, err := t.db.CreateTimeEntry(uint(c.MustGet("accountId").(int)), t.timeCaller(c), input.TimeEntryInput)
+	entry, created, err := t.db.CreateTimeEntry(uint(c.MustGet("accountId").(int)), caller, input.TimeEntryInput)
 
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
 
-	t.replyTimeEntry(c, createdStatus(created), entry.Id)
+	t.replyTimeEntry(c, createdStatus(created), caller, entry.Id)
 }
 
 //
@@ -164,9 +171,9 @@ func (t *Controller) CreateTimeEntry(c *gin.Context) {
 // client can show both.
 //
 func (t *Controller) UpdateTimeEntry(c *gin.Context) {
-	accountId, caller := uint(c.MustGet("accountId").(int)), t.timeCaller(c)
+	accountId := uint(c.MustGet("accountId").(int))
 	input := timeEntryInput{}
-	id, ok := idInAddress(c)
+	id, caller, ok := t.timeEntryInAddress(c)
 
 	if !ok || !t.bindAndValidate(c, &input, "update") {
 		return
@@ -189,20 +196,20 @@ func (t *Controller) UpdateTimeEntry(c *gin.Context) {
 		return
 	}
 
-	t.replyTimeEntry(c, http.StatusOK, id)
+	t.replyTimeEntry(c, http.StatusOK, caller, id)
 }
 
 //
 // DeleteTimeEntry deletes time. Doing it twice is fine.
 //
 func (t *Controller) DeleteTimeEntry(c *gin.Context) {
-	id, ok := idInAddress(c)
+	id, caller, ok := t.timeEntryInAddress(c)
 
 	if !ok {
 		return
 	}
 
-	if err := t.db.DeleteTimeEntry(uint(c.MustGet("accountId").(int)), t.timeCaller(c), id); err != nil {
+	if err := t.db.DeleteTimeEntry(uint(c.MustGet("accountId").(int)), caller, id); err != nil {
 		response.Fail(c, err)
 		return
 	}
@@ -213,17 +220,40 @@ func (t *Controller) DeleteTimeEntry(c *gin.Context) {
 // ------------------ Helper Functions --------------------- //
 
 //
-// timeCaller returns who asks for time. When their role cannot be read, they get what a member gets.
+// timeCaller returns who asks for time. When their role cannot be read it writes the error reply and returns false: an
+// owner who got the answer of a member would believe that their rates are gone.
 //
-func (t *Controller) timeCaller(c *gin.Context) models.TimeCaller {
-	return models.TimeCaller{UserId: uint(c.MustGet("userId").(int)), Role: t.memberRole(c)}
+func (t *Controller) timeCaller(c *gin.Context) (models.TimeCaller, bool) {
+	role, err := t.findMemberRole(c)
+
+	if err != nil {
+		response.Fail(c, err)
+		return models.TimeCaller{}, false
+	}
+
+	return models.TimeCaller{UserId: uint(c.MustGet("userId").(int)), Role: role}, true
+}
+
+//
+// timeEntryInAddress reads the id of an entry and who asks for it. It writes the error reply itself and returns false
+// when the handler must stop.
+//
+func (t *Controller) timeEntryInAddress(c *gin.Context) (uint, models.TimeCaller, bool) {
+	id, ok := idInAddress(c)
+
+	if !ok {
+		return 0, models.TimeCaller{}, false
+	}
+
+	caller, ok := t.timeCaller(c)
+
+	return id, caller, ok
 }
 
 //
 // replyTimeEntry answers with an entry as it is stored now. A repeated create also gets one that was deleted since.
 //
-func (t *Controller) replyTimeEntry(c *gin.Context, status int, id uint) {
-	caller := t.timeCaller(c)
+func (t *Controller) replyTimeEntry(c *gin.Context, status int, caller models.TimeCaller, id uint) {
 	entry, err := t.db.GetTimeEntryDetails(uint(c.MustGet("accountId").(int)), caller, id)
 
 	if err != nil {

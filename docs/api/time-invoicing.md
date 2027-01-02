@@ -1330,7 +1330,7 @@ Every endpoint about time returns this shape:
 | `status` | `all` | `running`, `stopped` or `all` |
 | `external_service`, `external_id` | none | The time on one outside work item |
 | `include_deleted` | `false` | `true` also returns deleted entries, which have a `deleted_at` |
-| `search` | none | Text in the notes, in any letter case |
+| `search` | none | Text in the notes. Capital letters do not matter from A to Z |
 | `order` | `date` | `date`, `seconds`, `created_at`, `updated_at` or `id`. Entries with the same value are sorted by `id`, oldest first |
 | `sort` | `desc` | |
 | `page`, `limit`, `updated_since` | | As in [Lists](#lists) |
@@ -1396,11 +1396,13 @@ the body. Entries are never joined, also not two with the same day, project and 
   value.
 - `external` can be left out, and then stays. `null` takes it off, and an object replaces it as a whole.
 - `base_updated_at` is the `updated_at` of the copy that was changed. Always send it. When the entry has changed since, the
-  answer is 409 `changed_elsewhere`, and `details.entry` is the whole entry as it is now. Without it, the last one wins.
+  answer is 409 `changed_elsewhere`, and `details.entry` is the whole entry as it is now. Without it, the last one wins. When
+  the entry already has every value that was sent, the answer is 200, so a change whose reply was lost can be sent again.
 - `user_id` is ignored: time does not change hands.
 - The entry gets a new price only when its project or its task changes. The checks of the project and the task are also
   made only then.
 - A body that changes nothing leaves `updated_at` as it is.
+- When the rounding of the business has changed since, a locked entry keeps its `rounded_seconds` until its `seconds` change.
 
 The reply is 200 with the time entry.
 

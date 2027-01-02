@@ -99,7 +99,7 @@ type TimeEntry struct {
 	AccountId            uint       `sql:"not null" gorm:"unique_index:idx_time_entries_client_uuid;index:idx_time_entries_user_date,idx_time_entries_project_date,idx_time_entries_account_date,idx_time_entries_updated" json:"account_id"`
 	CreatedAt            time.Time  `sql:"not null" json:"created_at"`
 	UpdatedAt            time.Time  `sql:"not null" gorm:"index:idx_time_entries_updated" json:"updated_at"`
-	DeletedAt            *time.Time `gorm:"index" json:"deleted_at"`
+	DeletedAt            *time.Time `json:"deleted_at"` // No index: almost no row has it, and SQLite would walk the time of every business with it
 	UserId               uint       `sql:"not null" gorm:"index:idx_time_entries_user_date" json:"user_id"`
 	ProjectId            uint       `sql:"not null" gorm:"index:idx_time_entries_project_date" json:"project_id"`
 	TaskId               uint       `sql:"not null" gorm:"index" json:"task_id"`
@@ -462,7 +462,15 @@ func (t *DB) DescribeTimeEntries(accountId uint, caller TimeCaller, entries []Ti
 // filter must hold only people whose time the caller may see.
 //
 func (t *DB) QueryTimeEntries(accountId uint, q TimeEntryQuery) ([]TimeEntry, int, error) {
-	query := q.TimeEntryFilter.apply(t.New().Model(&TimeEntry{}), accountId)
+	inBusiness := "account_id = ?"
+
+	// An invoice has much less time than its business. The plus keeps SQLite from the indexes that start with the business,
+	// so that it uses the one of the invoice or of the line.
+	if (q.InvoiceId != nil && *q.InvoiceId > 0) || (q.InvoiceLineId != nil && *q.InvoiceLineId > 0) {
+		inBusiness = "+account_id = ?"
+	}
+
+	query := q.TimeEntryFilter.apply(t.New().Model(&TimeEntry{}).Where(inBusiness, accountId), accountId)
 
 	if q.IncludeDeleted {
 		query = query.Unscoped()
@@ -521,13 +529,17 @@ func (t *DB) GetTimeTotals(accountId uint, filter TimeEntryFilter, groupBy strin
 		return TimeTotals{}, errors.New("time cannot be grouped by " + groupBy)
 	}
 
+	if groupBy == GroupByDay && (filter.From.IsZero() || filter.To.IsZero()) {
+		return TimeTotals{}, errors.New("time by day needs a first and a last day")
+	}
+
 	rows := []struct {
 		TimeSums
 		Day day.Day
 		Id  uint
 	}{}
 
-	query := filter.apply(t.New().Model(&TimeEntry{}), accountId)
+	query := filter.apply(t.New().Model(&TimeEntry{}).Where("account_id = ?", accountId), accountId)
 
 	if err := query.Select(column + ", " + timeSums).Group(strings.Fields(column)[0]).Scan(&rows).Error; err != nil {
 		return TimeTotals{}, err
@@ -713,16 +725,8 @@ func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input T
 		}
 
 		entry := before
-		problems := input.copyTo(&entry)
-		movesWork := entry.ProjectId != before.ProjectId || entry.TaskId != before.TaskId
-		movesDay := entry.Date != before.Date
-		var refusal error
 
-		if movesWork {
-			refusal = checkWork(tx, entry, problems)
-		}
-
-		if len(problems) > 0 {
+		if problems := input.copyTo(&entry); len(problems) > 0 {
 			return apperr.Invalid(problems)
 		}
 
@@ -738,15 +742,21 @@ func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input T
 			return err
 		}
 
-		// A lock that nobody can pass comes before an old copy, because loading the entry again would not help. The rest
-		// of the lock comes after it: what looks like a move can be the old day of a copy.
+		// A lock that nobody can pass comes before an old copy, because loading the entry again would not help. Everything
+		// else comes after it: what looks like a move can be the old project or the old day of that copy.
 		if lock.EditLevel == EditNone {
 			return lock.refusal(caller)
 		}
 
-		if input.BaseUpdatedAt != nil && !input.BaseUpdatedAt.Equal(before.UpdatedAt) {
+		// A client whose reply was lost sends the same change again, and its own first try is not a conflict.
+		differs := len(entry.changesFrom(before)) > 0
+
+		if differs && input.BaseUpdatedAt != nil && !input.BaseUpdatedAt.Equal(before.UpdatedAt) {
 			return apperr.Conflict(apperr.CodeChangedElsewhere, "This entry was changed somewhere else.")
 		}
+
+		movesWork := entry.ProjectId != before.ProjectId || entry.TaskId != before.TaskId
+		movesDay := entry.Date != before.Date
 
 		if lock.EditLevel == EditLimited && (movesWork || movesDay) {
 			return lock.refusal(caller)
@@ -756,17 +766,21 @@ func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input T
 			return dayClosed(settings)
 		}
 
-		if refusal != nil {
-			return refusal
-		}
-
 		if movesWork {
+			if err := tx.CheckTrackable(accountId, entry.ProjectId, entry.TaskId); err != nil {
+				return err
+			}
+
 			if err := tx.PriceTimeEntry(&entry); err != nil {
 				return err
 			}
 		}
 
-		entry.round(settings)
+		// Another rounding since then must not change what billed or closed time is worth when only its notes change.
+		if !lock.IsLocked() || entry.Seconds != before.Seconds {
+			entry.round(settings)
+		}
+
 		entry.StoppedAtLimit = false // Somebody has looked at it now
 
 		if changes := entry.changesFrom(before); len(changes) > 0 {
@@ -1018,7 +1032,7 @@ func (i ExternalItem) problem() string {
 }
 
 //
-// round sets the time that counts for money. Call it before every save, or the two times no longer belong together.
+// round sets the time that counts for money. Call it whenever Seconds changes, or the two no longer belong together.
 //
 func (e *TimeEntry) round(settings TimeSettings) {
 	e.RoundedSeconds = duration.Round(e.Seconds, settings.RoundingMode, settings.RoundingMinutes)
@@ -1060,11 +1074,9 @@ func (e TimeEntry) changesFrom(before TimeEntry) map[string]interface{} {
 }
 
 //
-// apply adds the conditions of the filter to a query on time_entries.
+// apply adds the conditions of the filter to a query on the time of one business.
 //
 func (f TimeEntryFilter) apply(query *gorm.DB, accountId uint) *gorm.DB {
-	query = query.Where("account_id = ?", accountId)
-
 	if !f.From.IsZero() {
 		query = query.Where("date >= ?", f.From)
 	}

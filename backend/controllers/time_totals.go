@@ -55,7 +55,12 @@ type timeSumsReply struct {
 // GetTimeTotals adds up time, the caller's own unless they ask for more.
 //
 func (t *Controller) GetTimeTotals(c *gin.Context) {
-	caller := t.timeCaller(c)
+	caller, ok := t.timeCaller(c)
+
+	if !ok {
+		return
+	}
+
 	filter, err := timeEntryFilter(c, caller, false)
 
 	if err != nil {
