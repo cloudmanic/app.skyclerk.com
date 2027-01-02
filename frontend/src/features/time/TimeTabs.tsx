@@ -18,7 +18,7 @@ const TABS = [
  */
 export function TimeTabs() {
   return (
-    <nav aria-label="Time" className="-ml-[13px] flex items-center gap-0.5">
+    <nav aria-label="Time" className="mt-2.5 -ml-[13px] flex items-center gap-0.5">
       {TABS.map((tab) => (
         <NavLink key={tab.to} to={tab.to} className="flex min-h-11 items-center whitespace-nowrap hover:opacity-80 active:opacity-55">
           {({ isActive }) => (

@@ -5,7 +5,7 @@
 //
 
 import { act, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../test/render'
 import { mockServer } from '../test/server'
 import { PublicArea } from './PublicArea'
@@ -19,5 +19,15 @@ describe('PublicArea', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(location()).toBe('/i/abc')
     expect(server.requests).toHaveLength(0)
+  })
+
+  it('starts a page at its top', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const children = ['/i/:token', '/c/:token'].map((path) => ({ path, element: <p>{path}</p> }))
+    const { router } = renderScreen(null, { route: '/i/abc', path: '/__unused', routes: [{ Component: PublicArea, children }], signedIn: false })
+    scrollTo.mockClear()
+    await act(() => router.navigate('/c/abc'))
+    expect(screen.getByText('/c/:token')).toBeInTheDocument()
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
   })
 })

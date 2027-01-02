@@ -71,6 +71,9 @@ const MARKS: [string, PlaceId, PlaceId][] = [
   ['/invoices-old', 'dashboard', 'dashboard'],
   ['/ledgers', 'dashboard', 'dashboard'],
   ['/reports/time', 'dashboard', 'dashboard'],
+  // The router does not care about capital letters.
+  ['/Time', 'time', 'more'],
+  ['/LEDGER/12', 'ledger', 'ledger'],
 ]
 
 describe('placeOf', () => {
@@ -94,6 +97,11 @@ describe('isPlaceRoot', () => {
     expect(isPlaceRoot('/ledger/')).toBe(true)
     expect(isPlaceRoot('/more//')).toBe(true)
     expect(isPlaceRoot('/projects/')).toBe(true)
+  })
+
+  it('does not care about capital letters, as the router does not', () => {
+    expect(isPlaceRoot('/Invoices')).toBe(true)
+    expect(isPlaceRoot('/Projects')).toBe(true)
   })
 
   it.each(['/ledger/12', '/ledger/12/edit', '/snapclerk/7', '/reports', '/activity', '/settings/profile', '/support', '/time/week', '/projects/12', '/invoices/5', '/clients', '/ledgers', '/timeline', ''])('says %j is not', (path) => {

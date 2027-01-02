@@ -376,6 +376,7 @@ describe('the real screens', () => {
   ])('draws the real public page for %s and asks the server for nothing', async (_who, signedIn) => {
     const server = mockServer()
     const { location } = renderScreen(null, { route: '/i/abc', path: '/__unused', routes, signedIn })
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { level: 1, name: 'Nothing to see yet.' })).toBeInTheDocument()
     await settle()
     expect(location()).toBe('/i/abc')

@@ -53,7 +53,7 @@ interface ScreenProps {
   width?: keyof typeof WIDTHS
   /** `side` stands the hero in a column on the left on anything wider than a phone. */
   placement?: 'top' | 'side'
-  /** Where Back goes. Leave it out on a place's first screen. `true` goes one step back in the browser's history. */
+  /** Where Back goes. Leave it out on a place's first screen, unless a phone opens the place from More. `true` goes one step back in the browser's history. */
   back?: To | true
   backLabel?: string
   /** Shows Back only where there is no sidebar, for a place that a phone opens from More. */

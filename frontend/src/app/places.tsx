@@ -52,10 +52,11 @@ const PLACE_BY_PART = new Map<string, PlaceId>([
 ])
 
 /**
- * Returns the place a path belongs to, which is the one the sidebar marks as current.
+ * Returns the place a path belongs to, which is the one the sidebar marks as current. The router opens `/Time` as
+ * `/time`, so capital letters do not count here either.
  */
 export function placeOf(pathname: string): PlaceId {
-  return PLACE_BY_PART.get(pathname.split('/')[1] ?? '') ?? 'dashboard'
+  return PLACE_BY_PART.get((pathname.split('/')[1] ?? '').toLowerCase()) ?? 'dashboard'
 }
 
 /**
@@ -73,7 +74,7 @@ export function barPlaceOf(pathname: string): PlaceId {
  * beside the timesheet and not behind it.
  */
 export function isPlaceRoot(pathname: string): boolean {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '').toLowerCase() : pathname
   return path === '/projects' || PLACES.some((place) => place.to === path)
 }
 
