@@ -154,6 +154,8 @@ export function useTaskForm({ start, others, onArchivedName }: TaskFormOptions):
     // A button that is switched off while a save runs loses the keyboard, and nothing gives it back.
     const isLost = document.activeElement === document.body
     ;(wrong ?? (isLost ? ref.current?.querySelector('input') : null))?.focus()
+    // What is wrong stands under the field, and a field at the foot of the window comes into view without it.
+    ref.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' })
   }, [refusals])
 
   /** Shows what is wrong, in place of what was wrong before. */

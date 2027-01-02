@@ -49,7 +49,10 @@ interface NavRowProps {
   onClick?: () => void
   /** Draws the title in red, for a row that signs out or destroys. */
   danger?: boolean
-  /** Turns a row with `onClick` off, when there is nothing left for it to do. The subtitle says why. */
+  /**
+   * Turns a row with `onClick` off, when there is nothing left for it to do. The subtitle says why. The row can still
+   * have the keyboard, so that one that is switched off by its own press does not lose it.
+   */
   disabled?: boolean
 }
 
@@ -76,7 +79,7 @@ export function NavRow({ title, subtitle, icon, value, to, onClick, danger, disa
     )
   }
   return (
-    <button type="button" className={cx(ROW_PRESS, 'disabled:bg-transparent disabled:opacity-60')} onClick={onClick} disabled={disabled}>
+    <button type="button" className={cx(ROW_PRESS, disabled && 'cursor-default !bg-transparent opacity-60')} onClick={disabled ? undefined : onClick} aria-disabled={disabled || undefined}>
       {body}
     </button>
   )

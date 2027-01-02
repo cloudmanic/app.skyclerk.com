@@ -20,21 +20,25 @@ interface Options {
   tasks?: Task[]
   isDefault?: boolean
   startName?: string
+  takesFocus?: boolean
   /** Whether the archived task is brought back when that is offered. */
   isRestored?: boolean
 }
 
 /** Draws the row with the functions of the screen around it, which write down what they hear. */
-function renderRow({ routes = {}, tasks = ALL_TASKS, isDefault = true, startName, isRestored = false }: Options = {}) {
+function renderRow({ routes = {}, tasks = ALL_TASKS, isDefault = true, startName, takesFocus, isRestored = false }: Options = {}) {
   const server = mockServer({ [CREATE]: addsTasks(), ...routes })
   const onAdded = vi.fn()
   const onClose = vi.fn()
   const onOfferRestore = vi.fn(async () => isRestored)
-  const rendered = renderScreen(<TaskRow clientUuid="row-1" isDefault={isDefault} startName={startName} tasks={tasks} onAdded={onAdded} onOfferRestore={onOfferRestore} onClose={onClose} />)
+  const rendered = renderScreen(<TaskRow clientUuid="row-1" isDefault={isDefault} startName={startName} takesFocus={takesFocus} tasks={tasks} onAdded={onAdded} onOfferRestore={onOfferRestore} onClose={onClose} />)
   return { server, onAdded, onClose, onOfferRestore, ...rendered }
 }
 
+/** Returns the field for the name. */
 const name = () => screen.getByRole('textbox', { name: 'Task name' })
+
+/** Returns the field for the rate, which is on screen only while the task is billable. */
 const rate = () => screen.getByRole('textbox', { name: 'Rate an hour' })
 
 describe('TaskRow', () => {
@@ -44,6 +48,11 @@ describe('TaskRow', () => {
     expect(screen.getByRole('switch', { name: 'Billable' })).toBeChecked()
     expect(screen.getByText('Billable')).toBeInTheDocument()
     expect(rate()).toHaveValue('')
+  })
+
+  it('leaves the keyboard where it is when it is told to', () => {
+    renderRow({ takesFocus: false })
+    expect(document.body).toHaveFocus()
   })
 
   it('goes on behind what was typed already', async () => {
@@ -56,7 +65,7 @@ describe('TaskRow', () => {
     const { user, server, onAdded } = renderRow({ isDefault })
     await user.keyboard(' Site  visits {Enter}')
     await waitFor(() => expect(onAdded).toHaveBeenCalledOnce())
-    expect(onAdded.mock.lastCall).toEqual([expect.objectContaining({ id: 50, name: 'Site visits' }), ''])
+    expect(onAdded.mock.lastCall).toEqual([expect.objectContaining({ id: 50, name: 'Site visits' }), '', true])
     expect(server.calls(CREATE).map((call) => call.body)).toEqual([{ name: 'Site visits', billable_by_default: true, default_rate_cents: 0, is_default: isDefault, client_uuid: 'row-1' }])
   })
 
@@ -156,11 +165,13 @@ describe('TaskRow', () => {
 
   it('does not add twice, and hands on what was typed while it was adding', async () => {
     let answer: () => void = () => {}
-    const { user, server, onAdded } = renderRow({ routes: { [CREATE]: ({ body }) => new Promise((resolve) => (answer = () => resolve({ status: 201, body: taskFixture({ ...(body as Task), id: 50 }) }))) } })
+    const { user, server, onAdded, onClose } = renderRow({ routes: { [CREATE]: ({ body }) => new Promise((resolve) => (answer = () => resolve({ status: 201, body: taskFixture({ ...(body as Task), id: 50 }) }))) } })
     await user.keyboard('Design work{Enter}{Enter}')
     await waitFor(() => expect(server.calls(CREATE)).toHaveLength(1))
     await user.keyboard('Meet')
     await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).not.toHaveBeenCalled()
     answer()
     await waitFor(() => expect(onAdded).toHaveBeenCalledOnce())
     expect(onAdded.mock.lastCall?.[1]).toBe('Meet')

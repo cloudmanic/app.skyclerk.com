@@ -118,13 +118,23 @@ export function useTypedText({ value, onChange, onProblem, read, write }: TypedT
     }
   }
 
-  const tell = useEffectEvent((next: string | null) => onProblem?.(next))
   const told = useRef<string | null>(null)
-  useEffect(() => {
-    if (told.current === found) return
-    told.current = found
-    tell(found)
-  }, [found])
+  /** Tells the screen what is wrong, or that it is right again, once for each change. */
+  function tell(next: string | null) {
+    if (told.current === next) return
+    told.current = next
+    onProblem?.(next)
+  }
+
+  // A new value from outside takes the problem away during the render, which is no moment to change the screen.
+  const tellLater = useEffectEvent(tell)
+  useEffect(() => tellLater(found), [found])
+
+  /** Keeps what is wrong with the text. The screen hears it at once, because the same key or press can send the form. */
+  function find(problem: string | null) {
+    setFound(problem)
+    tell(problem)
+  }
 
   return {
     text,
@@ -135,23 +145,23 @@ export function useTypedText({ value, onChange, onProblem, read, write }: TypedT
       const reading = read(next)
       setTyped(next)
       setReported(reading.value)
-      if (!reading.problem) setFound(null)
+      if (!reading.problem) find(null)
       onChange(reading.value)
     },
     /** Tidies text that can be read, and says what is wrong with text that cannot. */
     leave() {
       const { problem } = read(text)
-      setFound(problem)
+      find(problem)
       if (!problem) setTyped(null)
     },
     /** Drops what was typed. A screen cannot do this for text that could not be read: its value is null already, and setting null again changes nothing. */
     drop() {
       setTyped(null)
-      setFound(null)
+      find(null)
     },
     /** Says what is wrong without leaving. Enter can send a form while the field has the keyboard, and the screen must know of a problem before it does. */
     check() {
-      setFound(read(text).problem)
+      find(read(text).problem)
     },
   }
 }

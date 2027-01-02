@@ -111,25 +111,39 @@ export function useTasks(status: TaskStatus = 'active', options?: ReadOptions) {
 }
 
 /**
- * Returns a function that waits for a new or changed task, shows it in the list of all tasks at once, and marks every
- * list of tasks as old. Nobody then waits for a whole list before the next task can be typed.
+ * Returns a function that waits for a change, makes it in the list of all tasks at once, and marks every list of tasks
+ * as old. What is on screen is then right even when the new list does not arrive.
  */
-export function useKeepTask(): (change: Promise<Task>) => Promise<Task> {
+function useTaskChange() {
   const client = useQueryClient()
   return useCallback(
-    async (change) => {
+    async <Result>(change: Promise<Result>, apply: (list: Task[], result: Result) => Task[]): Promise<Result> => {
       // Another business can be open by the time the reply is in, so the lists to change are settled now.
       const tasks = accountKey('tasks')
-      const saved = await change
-      // A load that began before the change would take the task away again.
+      const result = await change
+      // A load that began before the change would bring the old list back.
       await client.cancelQueries({ queryKey: tasks })
-      client.setQueryData<Task[]>([...tasks, 'list', 'all'], (list) => {
-        if (!list) return list
-        return list.some((task) => task.id === saved.id) ? list.map((task) => (task.id === saved.id ? saved : task)) : [...list, saved]
-      })
+      client.setQueryData<Task[]>([...tasks, 'list', 'all'], (list) => list && apply(list, result))
       void client.invalidateQueries({ queryKey: tasks })
-      return saved
+      return result
     },
     [client],
   )
+}
+
+/**
+ * Returns a function that waits for a new or changed task and shows it in the list of all tasks at once. Nobody then
+ * waits for a whole list before the next task can be typed.
+ */
+export function useKeepTask(): (change: Promise<Task>) => Promise<Task> {
+  const change = useTaskChange()
+  return useCallback((saving) => change(saving, (list, saved) => (list.some((task) => task.id === saved.id) ? list.map((task) => (task.id === saved.id ? saved : task)) : [...list, saved])), [change])
+}
+
+/**
+ * Returns a function that waits until a task is deleted and takes it out of the list of all tasks at once.
+ */
+export function useDropTask(): (id: number, deletion: Promise<void>) => Promise<void> {
+  const change = useTaskChange()
+  return useCallback((id, deletion) => change(deletion, (list) => list.filter((task) => task.id !== id)), [change])
 }

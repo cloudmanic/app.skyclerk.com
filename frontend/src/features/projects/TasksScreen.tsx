@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Archive, ListChecks, Pencil, Trash2 } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { useRefresh } from '../../api/core'
-import { archiveTask, deleteTask, restoreTask, useKeepTask, useTasks } from '../../api/tasks'
+import { archiveTask, deleteTask, restoreTask, useDropTask, useKeepTask, useTasks } from '../../api/tasks'
 import type { Task } from '../../api/types'
 import { Pill } from '../../design/buttons'
 import { AddRow, Disclosure, RuledStack } from '../../design/groups'
@@ -56,6 +56,7 @@ interface NewRow {
   group: OpenGroup
   uuid: string
   startName: string
+  takesFocus: boolean
 }
 
 /** Where the keyboard goes once a task has left the list it was in. */
@@ -82,6 +83,7 @@ function focusTask(page: HTMLElement | null, id: number | undefined, group: Task
 function TaskLists() {
   const overlay = useOverlay()
   const keep = useKeepTask()
+  const drop = useDropTask()
   const refresh = useRefresh()
   const query = useTasks('all')
   const page = useRef<HTMLDivElement>(null)
@@ -117,8 +119,8 @@ function TaskLists() {
   }
 
   /** Opens an empty row at the end of a list. Another open row closes. */
-  function openRow(group: OpenGroup, startName = '') {
-    setRow({ group, uuid: crypto.randomUUID(), startName })
+  function openRow(group: OpenGroup) {
+    setRow({ group, uuid: crypto.randomUUID(), startName: '', takesFocus: true })
   }
 
   /** Closes the new row and gives the keyboard back to the button that opened it. */
@@ -132,10 +134,15 @@ function TaskLists() {
     try {
       await overlay.busy(text, work)
     } catch (error) {
+      const goal = handoff.current
       handoff.current = null
       // Most refusals come from a list that is out of date.
       void refresh('tasks')
       await explain(error)
+      // The new list can be without the row that had the keyboard, as when only the reply was lost.
+      requestAnimationFrame(() => {
+        if (goal && document.activeElement === document.body) focusTask(page.current, goal.nextId, groupOf(goal.task))
+      })
       return false
     }
     void refresh('projects')
@@ -195,13 +202,8 @@ function TaskLists() {
     if (task.time_entry_count > 0) return explainStay(task, task.time_entry_count)
     const sure = await overlay.confirm({ title: `Delete ${task.name}?`, message: 'It will be gone for good.', confirm: 'Delete', danger: true })
     if (!sure) return
-    /** Deletes it and loads the list without it. */
-    async function work() {
-      await deleteTask(task.id)
-      await refresh('tasks')
-    }
     passOn(task)
-    const isDone = await run('Deleting…', work(), async (error) => {
+    const isDone = await run('Deleting…', drop(task.id, deleteTask(task.id)), async (error) => {
       const count = timeEntriesOf(error)
       await (count === null ? oops(error) : explainStay(task, count))
     })
@@ -264,11 +266,12 @@ function TaskLists() {
                           clientUuid={row.uuid}
                           isDefault={group === 'default'}
                           startName={row.startName}
+                          takesFocus={row.takesFocus}
                           tasks={tasks}
-                          onAdded={(task, rest) => {
+                          onAdded={(task, rest, isHere) => {
                             setNews(`${task.name} has been added.`)
                             // The row can have been closed, or opened in the other list, while the task was saved.
-                            setRow((now) => (now?.uuid === row.uuid ? { group, uuid: crypto.randomUUID(), startName: rest } : now))
+                            setRow((now) => (now?.uuid === row.uuid ? { group, uuid: crypto.randomUUID(), startName: rest, takesFocus: isHere } : now))
                           }}
                           onOfferRestore={offerRestore}
                           onClose={() => closeRow(group)}
@@ -337,7 +340,8 @@ function Billing({ task }: { task: Task }) {
 }
 
 /**
- * The columns of both lists. On a narrow window the billing stands under the name, where there is room for it.
+ * The columns of both lists. On a narrow window the billing stands under the name, where there is room for it. The
+ * widths are fixed, so that the two lists line up whatever is in them.
  */
 function useTaskColumns(isWide: boolean, actions: (task: Task) => MenuItem[]): Column<Task>[] {
   const cents = useCents()
@@ -362,7 +366,7 @@ function useTaskColumns(isWide: boolean, actions: (task: Task) => MenuItem[]): C
       id: 'rate',
       title: 'Rate an hour',
       align: 'right',
-      width: isWide ? '21%' : undefined,
+      width: isWide ? '21%' : '106px',
       cell: (task) => (!task.billable_by_default ? null : task.default_rate_cents ? cents(task.default_rate_cents) : <span className="t-label text-ink2">No rate</span>),
     },
     {
@@ -370,7 +374,7 @@ function useTaskColumns(isWide: boolean, actions: (task: Task) => MenuItem[]): C
       title: 'More',
       hidesTitle: true,
       align: 'right',
-      width: isWide ? '70px' : undefined,
+      width: isWide ? '70px' : '54px',
       cell: (task) => (
         <span data-task={task.id}>
           <Menu label={`More for ${task.name}`} items={actions(task)} />

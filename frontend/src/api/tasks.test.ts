@@ -8,9 +8,10 @@ import { waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { track } from '../lib/analytics'
 import { signInForTest } from '../test/render'
-import { failFields, json, mockServer, NO_CONTENT } from '../test/server'
-import { addTaskToProjects, archiveTask, cleanTaskName, createTask, deleteTask, listTasks, restoreTask, updateTask, useKeepTask, useTasks, type TaskFields } from './tasks'
+import { fail, failFields, json, mockServer, NO_CONTENT } from '../test/server'
+import { addTaskToProjects, archiveTask, cleanTaskName, createTask, deleteTask, listTasks, restoreTask, updateTask, useDropTask, useKeepTask, useTasks, type TaskFields } from './tasks'
 import { renderApiHook, taskFixture } from './testing'
+import type { Task } from './types'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
@@ -124,6 +125,19 @@ describe('useKeepTask', () => {
     expect(server.calls(TASKS).length).toBeGreaterThan(1)
   })
 
+  it('is not undone by a list that was on its way before the change', async () => {
+    mockServer()
+    const { result, client } = renderApiHook(() => useKeepTask())
+    const key = ['account', 1, 'tasks', 'list', 'all']
+    client.setQueryData(key, [CONSULTING])
+    let answer: (list: Task[]) => void = () => {}
+    const old = client.fetchQuery({ queryKey: key, queryFn: () => new Promise<Task[]>((resolve) => (answer = resolve)) }).catch(() => {})
+    await result.current(Promise.resolve({ ...CONSULTING, name: 'Advice' }))
+    answer([CONSULTING])
+    await old
+    expect(client.getQueryData<Task[]>(key)?.[0].name).toBe('Advice')
+  })
+
   it('leaves the list alone when the change fails', async () => {
     const server = mockServer({ [TASKS]: json([CONSULTING]) })
     const { result } = renderApiHook(() => ({ keep: useKeepTask(), all: useTasks('all') }))
@@ -131,5 +145,26 @@ describe('useKeepTask', () => {
     await expect(result.current.keep(Promise.reject(new Error('no')))).rejects.toThrow('no')
     expect(result.current.all.data).toEqual([CONSULTING])
     expect(server.calls(TASKS)).toHaveLength(1)
+  })
+})
+
+describe('useDropTask', () => {
+  it('takes the task away at once, and asks for the list again', async () => {
+    const server = mockServer({ [TASKS]: json([CONSULTING, DESIGN]) })
+    const { result } = renderApiHook(() => ({ drop: useDropTask(), all: useTasks('all') }))
+    await waitFor(() => expect(result.current.all.data).toHaveLength(2))
+    server.on({ [TASKS]: fail('no', 500) })
+    await result.current.drop(31, Promise.resolve())
+    await waitFor(() => expect(result.current.all.data).toEqual([DESIGN]))
+    await waitFor(() => expect(server.calls(TASKS)).toHaveLength(2))
+    expect(result.current.all.data).toEqual([DESIGN])
+  })
+
+  it('leaves the task when it could not be deleted', async () => {
+    mockServer({ [TASKS]: json([CONSULTING]) })
+    const { result } = renderApiHook(() => ({ drop: useDropTask(), all: useTasks('all') }))
+    await waitFor(() => expect(result.current.all.data).toHaveLength(1))
+    await expect(result.current.drop(31, Promise.reject(new Error('no')))).rejects.toThrow('no')
+    expect(result.current.all.data).toEqual([CONSULTING])
   })
 })

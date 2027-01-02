@@ -11,6 +11,7 @@ import type { Member } from '../../api/members'
 import type { Me, Task } from '../../api/types'
 import { TEST_ME, renderScreen } from '../../test/render'
 import { fail, failFields, json, mockServer, NO_CONTENT, type Handler, type Reply } from '../../test/server'
+import { LOST } from '../clients/testData'
 import { at, JANE_MEMBER, ME_MEMBER, meRoute, SAM_OWNS } from '../more/testData'
 import { TasksScreen } from './TasksScreen'
 import { addsTasks, ALL_TASKS, CONSULTING, CREATE, DESIGN, PRINTING, TASKS, TRAVEL } from './testData'
@@ -210,6 +211,69 @@ describe('adding tasks', () => {
     await waitFor(() => expect(server.calls(TASKS)).toHaveLength(2))
   })
 
+  it('sends the same id again after a lost reply, also when the list was loaded in between', async () => {
+    const { user, server } = await renderLists({ routes: { [CREATE]: LOST } })
+    await user.click(screen.getByTestId('task-add-default'))
+    await user.keyboard('Meetings{Enter}')
+    await screen.findByRole('alert')
+    await waitFor(() => expect(server.calls(TASKS)).toHaveLength(2))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(server.calls(CREATE)).toHaveLength(2))
+    const [first, second] = server.calls(CREATE).map((call) => (call.body as Task).client_uuid)
+    expect(second).toBe(first)
+  })
+
+  /** Lets a test answer the request that adds a task when it wants to. */
+  function slowCreate(): { route: Handler; answer: (reply?: Reply) => void } {
+    const create = addsTasks() as (request: unknown) => Reply
+    let resolve: (reply: Reply) => void = () => {}
+    let added: Reply = {}
+    return {
+      route: (request) => {
+        added = create(request)
+        return new Promise((done) => (resolve = done))
+      },
+      answer: (reply) => resolve(reply ?? added),
+    }
+  }
+
+  it('leaves the keyboard in a sheet that was opened while a task was being added', async () => {
+    const { route, answer } = slowCreate()
+    const { user } = await renderLists({ routes: { [CREATE]: route } })
+    await user.click(screen.getByTestId('task-add-default'))
+    await user.keyboard('Meetings{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Edit Consulting' }))
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+    answer()
+    await waitFor(() => expect(screen.getByText('Meetings has been added.')).toBeInTheDocument())
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+  })
+
+  it('leaves a row that was opened in the other list while a task was being added', async () => {
+    const { route, answer } = slowCreate()
+    const { user } = await renderLists({ routes: { [CREATE]: route } })
+    await user.click(screen.getByTestId('task-add-default'))
+    await user.keyboard('Meetings{Enter}')
+    await user.click(screen.getByTestId('task-add-other'))
+    await user.keyboard('Work')
+    answer()
+    await screen.findByText('Meetings has been added.')
+    await user.keyboard('shops')
+    expect(screen.getByRole('textbox', { name: 'Task name' })).toHaveValue('Workshops')
+    expect(screen.getByTestId('task-add-default')).toBeInTheDocument()
+  })
+
+  it('says it when a task was refused whose row is gone', async () => {
+    const { route, answer } = slowCreate()
+    const { user } = await renderLists({ routes: { [CREATE]: route } })
+    await user.click(screen.getByTestId('task-add-default'))
+    await user.keyboard('Meetings{Enter}')
+    await user.click(screen.getByTestId('task-add-other'))
+    answer(failFields({ name: 'You already have a task with this name.' }))
+    expect(await screen.findByTestId('dialog-title')).toHaveTextContent('Meetings was not added')
+    expect(screen.getByTestId('dialog-message')).toHaveTextContent('You already have a task with this name.')
+  })
+
   it('offers to bring back the archived task that has the name, and closes the row then', async () => {
     const { user, server } = await renderLists()
     await user.click(screen.getByTestId('task-add-default'))
@@ -314,11 +378,30 @@ describe('archiving and restoring', () => {
     expect(screen.queryByText(/archived task/)).not.toBeInTheDocument()
   })
 
-  it('says so when something else goes wrong', async () => {
-    const { user } = await renderLists({ routes: { [`POST ${at('/tasks/35/restore')}`]: fail('That did not work.', 400) } })
+  it('gives the keyboard to the next archived task after a restore', async () => {
+    const { user } = await renderLists({ tasks: [CONSULTING, PRINTING, { ...PRINTING, id: 36, name: 'Scanning' }] })
+    await user.click(screen.getByRole('button', { name: /2 archived tasks/ }))
+    await user.click(screen.getByRole('button', { name: 'Restore Printing' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More for Scanning' })).toHaveFocus())
+  })
+
+  it('keeps the keyboard on the page when the task was archived but the reply was lost', async () => {
+    const { user, server } = await renderLists({ routes: { [`POST ${at('/tasks/31/archive')}`]: LOST } })
+    await choose(user, 'Consulting', 'Archive')
+    server.on({ [TASKS]: json([{ ...CONSULTING, archived_at: '2027-01-01T12:00:00Z' }, DESIGN]) })
+    await agree(user, 'Archive Consulting?')
+    await waitFor(() => expect(screen.getByTestId('dialog-title')).toHaveTextContent('Oops!'))
+    await waitFor(() => expect(namesIn(FIRST)).toEqual(['design']))
+    await user.click(screen.getByTestId('dialog-confirm'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More for design' })).toHaveFocus())
+  })
+
+  it('says so when something else goes wrong, and loads the list again', async () => {
+    const { user, server } = await renderLists({ routes: { [`POST ${at('/tasks/35/restore')}`]: fail('That did not work.', 400) } })
     await user.click(screen.getByRole('button', { name: /1 archived task/ }))
     await user.click(screen.getByRole('button', { name: 'Restore Printing' }))
     expect(await screen.findByTestId('dialog-message')).toHaveTextContent('That did not work.')
+    await waitFor(() => expect(server.calls(TASKS)).toHaveLength(2))
   })
 })
 
@@ -331,6 +414,15 @@ describe('deleting', () => {
     expect(await screen.findByTestId('dialog-message')).toHaveTextContent('It will be gone for good.')
     await agree(user, 'Delete Travel?')
     expect(await screen.findByText('Travel has been deleted.')).toBeInTheDocument()
+    await waitFor(() => expect(namesIn(OTHER)).toEqual(['Advice']))
+    await waitFor(() => expect(screen.getByTestId('task-add-other')).toHaveFocus())
+  })
+
+  it('takes the task away even when the new list does not arrive', async () => {
+    const { user, server } = await renderLists()
+    server.on({ [TASKS]: fail('no', 500) })
+    await choose(user, 'Travel', 'Delete')
+    await agree(user, 'Delete Travel?')
     await waitFor(() => expect(namesIn(OTHER)).toEqual(['Advice']))
     await waitFor(() => expect(screen.getByTestId('task-add-other')).toHaveFocus())
   })

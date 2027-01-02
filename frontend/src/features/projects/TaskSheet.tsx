@@ -58,7 +58,7 @@ export function TaskSheet({ task, tasks, onStored, onOfferRestore, onClose }: Ta
     const stored = await keep(updateTask(task.id, fields))
     setSaved(fieldsOf(draftOf(stored)))
     onStored(stored)
-    if (stored.name !== saved.name) void refresh('projects')
+    if (stored.name !== task.name) void refresh('projects')
   }
 
   /** Saves the form and closes the sheet. After a refusal it stays open with everything that was typed. */
@@ -88,13 +88,20 @@ export function TaskSheet({ task, tasks, onStored, onOfferRestore, onClose }: Ta
     if (!sure) return
     /** Does both steps. */
     async function run(next: TaskFields) {
-      if (!isSameTask(saved, next)) await store(next)
+      // Somebody else can have changed the task since the sheet was opened, and the projects get what is stored.
+      if (!isSameTask(fieldsOf(draftOf(task)), next)) await store(next)
       const result = await addTaskToProjects(task.id)
       await Promise.all([refresh('tasks'), refresh('projects')])
       return result
     }
     const result = await send(() => overlay.busy('Adding…', run(fields)))
-    if (result) overlay.toast(`Added to ${plural(result.added + result.restored, 'project')}.`)
+    if (result) {
+      overlay.toast(`Added to ${plural(result.added + result.restored, 'project')}.`)
+      return
+    }
+    // The task can be on the projects all the same when only the reply was lost.
+    void refresh('tasks')
+    void refresh('projects')
   }
 
   /** Closes the sheet, and asks first when something is not saved. A save that is on its way is waited for. */

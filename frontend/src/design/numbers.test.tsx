@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -240,6 +240,21 @@ describe('MoneyField', () => {
     await userEvent.type(box(), '5{Enter}')
     expect(seen).toHaveBeenLastCalledWith(null)
     expect(box()).toHaveValue('5')
+  })
+
+  it.each([
+    ['Enter', (input: HTMLElement) => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))],
+    ['leaving', (input: HTMLElement) => input.blur()],
+  ])('tells of a problem before %s is over, because the form can be sent right after', async (_, press) => {
+    const onProblem = vi.fn()
+    render(<Held onProblem={onProblem}>{money()}</Held>)
+    await userEvent.type(box(), 'abc')
+    act(() => {
+      press(box())
+      // Effects wait for the end of `act`, as they can wait until after the form is sent in a browser.
+      expect(onProblem).toHaveBeenCalledExactlyOnceWith(NOT_MONEY)
+    })
+    expect(onProblem).toHaveBeenCalledOnce()
   })
 
   it('shows the problem of the screen before its own', async () => {

@@ -72,9 +72,11 @@ describe('NavRow', () => {
     const onClick = vi.fn()
     const { user } = renderScreen(<NavRow title="Add to all projects" subtitle="All your projects have it" onClick={onClick} disabled />)
     const button = screen.getByRole('button', { name: /Add to all projects/ })
-    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button.querySelector('svg')).toBeNull()
     await user.click(button)
+    await user.keyboard('{Enter}')
+    expect(button).toHaveFocus()
     expect(onClick).not.toHaveBeenCalled()
   })
 
