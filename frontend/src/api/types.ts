@@ -223,8 +223,8 @@ export interface Billing {
   updated_at?: string
 }
 
-/** One past charge. */
-export interface BillingInvoice {
+/** One past charge for the Skyclerk subscription. */
+export interface SubscriptionCharge {
   date: string
   amount: number
   transaction: string

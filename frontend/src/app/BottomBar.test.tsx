@@ -45,12 +45,21 @@ describe('BottomBar', () => {
     ['/snapclerk', 'tab-snapclerk'],
     ['/more', 'tab-more'],
     ['/settings/profile', 'tab-more'],
+    ['/time', 'tab-more'],
+    ['/projects', 'tab-more'],
+    ['/invoices', 'tab-more'],
     ['/reports', 'tab-dashboard'],
   ])('marks the place %s belongs to as the current one', (route, tab) => {
     renderBar(route)
     const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
     expect(current).toHaveLength(1)
     expect(current[0]).toHaveAttribute('data-testid', tab)
+  })
+
+  it.each(['/time', '/projects', '/invoices'])('leads back to More from %s', async (route) => {
+    const { user, location } = renderBar(route)
+    await user.click(screen.getByTestId('tab-more'))
+    expect(location()).toBe('/more')
   })
 
   it('goes to a place when its tab is pressed', async () => {

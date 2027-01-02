@@ -5,24 +5,25 @@
 //
 
 import { useQueryClient } from '@tanstack/react-query'
-import { Building2, ChartColumn, Contact, CreditCard, FileText, Hand, History, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, User, Users } from 'lucide-react'
+import { Building2, ChartColumn, Clock, Contact, CreditCard, FileText, Hand, History, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, User, Users } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { version } from '../../../package.json'
 import { useBilling } from '../../api/billing'
 import { logout, splitByStar, switchAccount, useAccount } from '../../api/core'
 import { serverLogout } from '../../api/me'
+import { useRole } from '../../api/members'
 import type { Account } from '../../api/types'
 import { Pill, pillClass } from '../../design/buttons'
 import { Columns, RowGroup } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
-import { HandNote, Marked, PenArrow, PenSign } from '../../design/pen'
+import { HandNote, Marked, PenSign } from '../../design/pen'
 import { NavRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { cx } from '../../lib/cx'
 import { getSession } from '../../lib/session'
 import { useAddAccount, useStarAccount } from './accountActions'
 import { summarizeBilling } from './billingSummary'
-import { AddRow, LaterChip, LinkRow, listName } from './parts'
+import { AddRow, LinkRow, listName } from './parts'
 
 /** The pages on skyclerk.com the app links to. */
 export const LINKS = {
@@ -42,6 +43,7 @@ const ICON = { size: 20, strokeWidth: 2.3, 'aria-hidden': true } as const
  */
 export function MoreScreen() {
   const { me, account, accounts, isOwner } = useAccount()
+  const { canManage } = useRole()
   const overlay = useOverlay()
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -79,6 +81,11 @@ export function MoreScreen() {
 
   return (
     <Screen title="More" headline="Everything else." width="wide" hero={<MorePerson name={listName(me)} email={me?.email ?? ''} marksOwner={!several && isOwner} />}>
+      {/* The sidebar of a wide window already has both, and the bar of a phone has no room for them. */}
+      <RowGroup title="Your work" className="lg:hidden">
+        <NavRow title="Time" subtitle="Hours and timers" icon={<Clock {...ICON} />} to="/time" />
+        {canManage && <NavRow title="Invoices" subtitle="What you are owed" icon={<FileText {...ICON} />} to="/invoices" />}
+      </RowGroup>
       {several && starred.length > 0 && (
         <RowGroup title="Starred accounts">
           {rows(starred)}
@@ -122,7 +129,6 @@ export function MoreScreen() {
           </RowGroup>
         </div>
       </Columns>
-      <ComingLater />
       <div className="flex flex-col items-start gap-3">
         <Pill variant="danger" icon={<LogOut size={17} strokeWidth={2.5} aria-hidden="true" />} onClick={() => void signOut()} className="w-full md:w-auto" data-testid="logout">
           Sign out
@@ -197,26 +203,5 @@ function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) 
         <Star size={21} strokeWidth={2.2} aria-hidden="true" className={starred ? 'fill-sun text-ink' : 'text-ink2'} />
       </button>
     </div>
-  )
-}
-
-/**
- * What Skyclerk will do one day. Nothing here can be clicked.
- */
-function ComingLater() {
-  return (
-    <section className="flex flex-col gap-2.5">
-      <h2 className="t-business text-ink2">Coming later</h2>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <LaterChip>Invoices</LaterChip>
-        <LaterChip>Time Tracking</LaterChip>
-        <span className="flex items-center gap-2.5">
-          <PenArrow width={34} height={24} from={[0.88, 0.67]} bend={[0.47, 0.83]} to={[0.09, 0.5]} weight={0.9} />
-          <HandNote small className="whitespace-nowrap">
-            we’re on it
-          </HandNote>
-        </span>
-      </div>
-    </section>
   )
 }

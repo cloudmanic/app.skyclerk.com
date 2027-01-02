@@ -7,16 +7,17 @@
 import { Link, useLocation } from 'react-router'
 import { AddDot, PenUnderline } from '../design/pen'
 import { cx } from '../lib/cx'
-import { PLACES, PlaceGlyph, placeOf, type Place } from './places'
+import { BAR_PLACES, barPlaceOf, PlaceGlyph, type Place } from './places'
 import { useShell } from './shell-context'
 
 /**
- * The bar at the foot of a phone or tablet: the four places, with the raised yellow Add dot in the middle.
+ * The bar at the foot of a phone or tablet: four places, with the raised yellow Add dot in the middle.
  */
 export function BottomBar({ className }: { className?: string }) {
   const { pathname } = useLocation()
   const shell = useShell()
-  const current = placeOf(pathname)
+  const current = barPlaceOf(pathname)
+  const [first, second, third, fourth] = BAR_PLACES
 
   /** Draws one place: its picture, its name, and a pen line under the current one. */
   function tab(place: Place) {
@@ -40,13 +41,13 @@ export function BottomBar({ className }: { className?: string }) {
   return (
     <nav aria-label="Main" data-testid="bottom-bar" className={cx('surface-hero no-print border-t border-nav-edge !bg-nav pb-safe', className)}>
       <div className="mx-auto flex h-14 max-w-[520px] items-start px-1.5 pt-1.5">
-        {tab(PLACES[0])}
-        {tab(PLACES[1])}
+        {tab(first)}
+        {tab(second)}
         <button type="button" onClick={shell.openAddChooser} aria-label="Add" data-testid="tab-add" className="flex w-[78px] shrink-0 -translate-y-6 justify-center transition-transform active:scale-90">
           <AddDot size={60} ring="var(--nav)" />
         </button>
-        {tab(PLACES[2])}
-        {tab(PLACES[3])}
+        {tab(third)}
+        {tab(fourth)}
       </div>
     </nav>
   )

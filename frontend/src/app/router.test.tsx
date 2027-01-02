@@ -12,6 +12,7 @@ import { profileFixture } from '../api/testing'
 import { renderScreen, TEST_ME } from '../test/render'
 import { fail, json, mockServer } from '../test/server'
 import { AppShell, GuestOnly, RequireSignIn } from './AppShell'
+import { PublicArea } from './PublicArea'
 import { routes, Splash } from './router'
 
 /** The screens anyone can open, signed in or not. */
@@ -23,6 +24,9 @@ const GUEST_ONLY = ['/login', '/forgot-password']
 /** The screens for a business that has to pay. They are signed-in screens that stand outside the app's frame. */
 const PAYWALL = ['/paywall', '/paywall/plans', '/paywall/payment', '/paywall/success']
 
+/** The pages a client of a business opens from a link, without an account. */
+const PUBLIC = ['/i/abc']
+
 /** The screens inside the app's frame. */
 const IN_THE_APP = [
   '/',
@@ -32,6 +36,9 @@ const IN_THE_APP = [
   '/ledger',
   '/ledger/12',
   '/ledger/12/edit',
+  '/time',
+  '/projects',
+  '/invoices',
   '/snapclerk',
   '/snapclerk/7',
   '/more',
@@ -93,13 +100,18 @@ function renderApp(route: string, { signedIn = true, ping = json({ status: 'ok' 
   return { ...renderScreen(null, { route, path: '/__unused', routes: withStandIns(routes), signedIn }), server }
 }
 
+/** Waits long enough for a redirect or a request that should not happen to happen. */
+async function settle() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+}
+
 /** Returns the names of the stand-in screens on the page, outermost first. */
 function screensShown(): string[] {
   return screen.queryAllByTestId('screen').map((element) => element.textContent ?? '')
 }
 
 describe('the route table', () => {
-  it.each([...OPEN_TO_ALL, ...GUEST_ONLY, ...PAYWALL, ...IN_THE_APP])('has a screen for %s', (address) => {
+  it.each([...OPEN_TO_ALL, ...GUEST_ONLY, ...PAYWALL, ...PUBLIC, ...IN_THE_APP])('has a screen for %s', (address) => {
     const route = matched(address).at(-1)
     expect(route?.path).not.toBe('*')
     expect(typeof route?.lazy).toBe('function')
@@ -126,6 +138,13 @@ describe('the route table', () => {
     expect(isInside(address, RequireSignIn)).toBe(false)
   })
 
+  it.each(PUBLIC)('puts %s in the public area, outside everything that is for an account', (address) => {
+    const [root] = routes
+    expect(isInside(address, PublicArea)).toBe(true)
+    // `Root` is what checks in with the server.
+    for (const wrapper of [root.Component, RequireSignIn, GuestOnly, AppShell]) expect(isInside(address, wrapper)).toBe(false)
+  })
+
   it('answers an address with a slash at its end', () => {
     expect(matched('/ledger/').at(-1)?.path).toBe('ledger')
     expect(matched('/settings/profile/').at(-1)?.path).toBe('settings/profile')
@@ -137,7 +156,7 @@ describe('the route table', () => {
   })
 
   it('answers any other address with the rule for unknown ones, never with nothing', () => {
-    for (const address of ['/nope', '/ledger/12/edit/more', '/settings/nope', '/paywall/nope', '/login/extra']) {
+    for (const address of ['/nope', '/i', '/i/abc/more', '/timeline', '/ledger/12/edit/more', '/settings/nope', '/paywall/nope', '/login/extra']) {
       expect(matched(address).at(-1)?.path).toBe('*')
     }
   })
@@ -147,6 +166,14 @@ describe('the app, signed out', () => {
   it.each([...GUEST_ONLY, ...OPEN_TO_ALL])('shows %s', (address) => {
     const { location, server } = renderApp(address, { signedIn: false })
     expect(screensShown()).toEqual([address])
+    expect(location()).toBe(address)
+    expect(server.requests).toHaveLength(0)
+  })
+
+  it.each(PUBLIC)('shows %s without asking for a sign-in', async (address) => {
+    const { location, server } = renderApp(address, { signedIn: false })
+    await settle()
+    expect(screensShown()).toEqual(['/i/:token'])
     expect(location()).toBe(address)
     expect(server.requests).toHaveLength(0)
   })
@@ -178,6 +205,35 @@ describe('the app, signed out', () => {
     const { location } = renderApp('/register/index.html?plan=yearly', { signedIn: false })
     expect(location()).toBe('/register?plan=yearly')
     expect(screensShown()).toEqual(['/register'])
+  })
+})
+
+describe('the public area, signed in', () => {
+  it.each([
+    ['in good standing', 'ok'],
+    ['with a lapsed trial', 'expired'],
+    ['with a failed payment', 'delinquent'],
+    ['whose sign-in is over', 'logout'],
+  ])('shows the page to the owner of a business %s, and never checks in with the server', async (_what, status) => {
+    const { location, server } = renderApp('/i/abc', { ping: json({ status }) })
+    await settle()
+    expect(screensShown()).toEqual(['/i/:token'])
+    expect(location()).toBe('/i/abc')
+    expect(screen.queryByTestId('sidebar')).toBeNull()
+    expect(screen.queryByTestId('bottom-bar')).toBeNull()
+    expect(server.requests).toHaveLength(0)
+    expect(isSignedIn()).toBe(true)
+  })
+
+  it('shows a reload message in place of a page that cannot be drawn', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    /** A page that fails while it is drawn. */
+    function Broken(): never {
+      throw new Error('Cannot read properties of undefined')
+    }
+    const area = routes.find((route) => route.Component === PublicArea)
+    renderScreen(null, { route: '/broken', path: '/__unused', routes: [{ ...area, children: [{ path: 'broken', Component: Broken }] } as RouteObject], signedIn: false })
+    expect(await screen.findByText('That did not work')).toBeInTheDocument()
   })
 })
 
@@ -312,6 +368,32 @@ describe('the real screens', () => {
     await act(() => router.navigate(address))
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 1, name: 'Sign in' })).toBeNull()
+  })
+
+  it.each([
+    ['a client', false],
+    ['the owner of a business', true],
+  ])('draws the real public page for %s and asks the server for nothing', async (_who, signedIn) => {
+    const server = mockServer()
+    const { location } = renderScreen(null, { route: '/i/abc', path: '/__unused', routes, signedIn })
+    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nothing to see yet.' })).toBeInTheDocument()
+    await settle()
+    expect(location()).toBe('/i/abc')
+    expect(server.requests).toHaveLength(0)
+  })
+
+  it.each([
+    ['/time', 'Time', 'No time yet'],
+    ['/projects', 'Projects', 'No projects yet'],
+    ['/invoices', 'Invoices', 'No invoices yet'],
+  ])('draws the real screen for %s, and asks the server for nothing of its own', async (address, title, empty) => {
+    const server = mockServer({ 'GET /oauth/me': json(TEST_ME), 'GET /api/v3/1/ping': json({ status: 'ok' }), 'GET /api/v3/1/business-profile': json(profileFixture()) })
+    renderScreen(null, { route: address, path: '/__unused', routes })
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: empty })).toBeInTheDocument()
+    await settle()
+    expect([...new Set(server.requests.map((request) => request.path))].sort()).toEqual(['/api/v3/1/business-profile', '/api/v3/1/ping', '/oauth/me'])
   })
 
   it('draws a real signed-in screen inside the frame', async () => {
