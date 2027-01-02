@@ -62,6 +62,18 @@ describe('InviteUserScreen', () => {
     expect(await screen.findByTestId('invite-5')).toHaveTextContent('Member')
   })
 
+  it('goes back without waiting for the lists', async () => {
+    const LISTS = { [`GET ${at('/members')}`]: json([JANE_MEMBER]), [`GET ${at('/users/invite')}`]: json([]), [`GET ${at('/users')}`]: json([JANE]) }
+    const server = mockServer({ ...meRoute(), ...LISTS, [INVITE]: NO_CONTENT })
+    const { user, location } = renderScreen(<UsersScreen />, { route: '/settings/users', routes: [{ path: '/settings/users/add', element: <InviteUserScreen /> }] })
+    await user.click(await screen.findByTestId('invite'))
+    await fill(user)
+    server.on({ [`GET ${at('/members')}`]: () => new Promise(() => {}), [`GET ${at('/users/invite')}`]: () => new Promise(() => {}) })
+    await user.click(screen.getByTestId('invite-send'))
+    await waitFor(() => expect(location()).toBe('/settings/users'))
+    expect(screen.getByText('Getting everyone…')).toBeInTheDocument()
+  })
+
   it('is closed to a member', async () => {
     const server = mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/members')}`]: json(SAM_OWNS) })
     renderScreen(<InviteUserScreen />, { route: '/settings/users/add' })

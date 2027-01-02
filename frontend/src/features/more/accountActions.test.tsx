@@ -204,7 +204,8 @@ describe('useHandOver', () => {
   })
 
   it('offers everyone but the owner, asks, and saves the whole account with the new owner', async () => {
-    const { server, user, location } = await renderActions(TEST_ME, accountRoutes({ ...TEST_ACCOUNT, owner_id: 8 }))
+    const { server, user, client, location } = await renderActions(TEST_ME, accountRoutes({ ...TEST_ACCOUNT, owner_id: 8 }))
+    client.setQueryData(['account', 1, 'members', 'list', 'all'], [])
     await user.click(screen.getByText('hand over'))
     const picker = screen.getByTestId('picker')
     expect(within(picker).queryByText('Jane Baker')).not.toBeInTheDocument()
@@ -217,6 +218,8 @@ describe('useHandOver', () => {
     await waitFor(() => expect(location()).toBe('/more'))
     expect(server.calls(PUT)[0].body).toEqual({ name: 'Hilltop Bakery', locale: 'en-US', currency: 'USD', owner_id: 8 })
     expect(server.calls('GET /oauth/me')).toHaveLength(2)
+    // The people have to load again, since they say who the owner is.
+    expect(client.getQueryState(['account', 1, 'members', 'list', 'all'])?.isInvalidated).toBe(true)
     expect(screen.getByTestId('toast')).toHaveTextContent('Sam Ortiz is the owner of this account.')
   })
 

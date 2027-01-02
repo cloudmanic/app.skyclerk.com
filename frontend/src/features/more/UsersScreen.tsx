@@ -68,9 +68,19 @@ export function UsersScreen() {
 function People() {
   const members = useMembers('all')
   const invites = useInvites()
+  const [wasTeam, setWasTeam] = useState(false)
   const people = members.data
 
-  if (!people || (!invites.data && !invites.isError)) {
+  // Invites that failed to load count as loading again during a new try. The people stay on screen then, and with them
+  // what was typed in an open sheet.
+  const isReady = people !== undefined && (invites.data !== undefined || invites.isFetchedAfterMount)
+  const isAlone = people?.length === 1 && !people[0].archived_at && invites.data?.length === 0
+  // An invite is gone from its list as soon as the person joins. The team stays on screen until the list of people is
+  // in as well, or two people would read "Just you, for now."
+  const isTeam = !isAlone || (wasTeam && (members.isFetching || invites.isFetching))
+  if (isReady && isTeam !== wasTeam) setWasTeam(isTeam)
+
+  if (!people || !isReady) {
     return (
       <Screen title={TITLE} width="wide" back="/more">
         {members.isError ? (
@@ -81,8 +91,7 @@ function People() {
       </Screen>
     )
   }
-  const isAlone = people.length === 1 && !people[0].archived_at && invites.data?.length === 0
-  if (isAlone) return <SoloView person={people[0]} />
+  if (!isTeam) return <SoloView person={people[0]} />
   return <TeamView people={people} invites={invites.data} inviteError={invites.error} onRetryInvites={() => void invites.refetch()} />
 }
 
@@ -205,6 +214,7 @@ interface TeamViewProps {
   people: Member[]
   /** The open invites. Undefined when they did not load. */
   invites: Invite[] | undefined
+  /** Why the invites did not load. Null during a new try. */
   inviteError: unknown
   onRetryInvites: () => void
 }
@@ -269,7 +279,8 @@ function TeamView({ people, invites, inviteError, onRetryInvites }: TeamViewProp
       await explain(overlay, error)
       return
     }
-    await refresh('users')
+    // The person can have joined a moment ago, so the people are loaded again too.
+    await Promise.all([refresh('users'), refresh('members')])
     overlay.toast('The invite has been cancelled.')
   }
 
@@ -327,7 +338,11 @@ function TeamView({ people, invites, inviteError, onRetryInvites }: TeamViewProp
         <Columns className="max-lg:!grid-cols-1">
           {!invites ? (
             <RowGroup title="Invited">
-              <ErrorState message={errorMessage(inviteError, 'We could not load the invites. Please try again.')} onRetry={onRetryInvites} className="my-3" />
+              {inviteError ? (
+                <ErrorState message={errorMessage(inviteError, 'We could not load the invites. Please try again.')} onRetry={onRetryInvites} className="my-3" />
+              ) : (
+                <LoadingState text="Getting the invites…" />
+              )}
             </RowGroup>
           ) : (
             invites.length > 0 && (

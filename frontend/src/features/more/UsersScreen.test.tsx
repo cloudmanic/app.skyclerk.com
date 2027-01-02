@@ -4,7 +4,7 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Member } from '../../api/members'
 import type { Me } from '../../api/types'
@@ -211,6 +211,45 @@ describe('which view the People screen shows', () => {
     server.on({ [INVITES]: json([PAT_INVITE]) })
     await user.click(within(group).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByTestId('invite-5')).toBeInTheDocument()
+  })
+
+  it('keeps the table and an open sheet while the invites are tried again', async () => {
+    const { server, user, client } = await renderTeam({ routes: { [INVITES]: fail('No invites today.', 500) } })
+    await user.click(screen.getByRole('button', { name: 'Edit Priya Shah' }))
+    await user.type(screen.getByLabelText('Hourly rate'), '70')
+    let answer: (reply: ReturnType<typeof json>) => void = () => {}
+    const asked = server.calls(INVITES).length
+    server.on({ [INVITES]: () => new Promise((resolve) => (answer = resolve)) })
+    act(() => void client.invalidateQueries({ queryKey: ['account', 1, 'users'] }))
+    await waitFor(() => expect(server.calls(INVITES).length).toBeGreaterThan(asked))
+    expect(await screen.findByText('Getting the invites…')).toBeInTheDocument()
+    expect(screen.queryByText('Getting everyone…')).not.toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'People' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Hourly rate')).toHaveValue('70')
+    await act(async () => answer(json([PAT_INVITE])))
+    expect(await screen.findByTestId('invite-5')).toBeInTheDocument()
+    expect(screen.getByLabelText('Hourly rate')).toHaveValue('70')
+  })
+
+  it('does not call two people alone when the invited one joined a moment ago', async () => {
+    const { server, user } = await renderTeam({ people: [JANE_MEMBER], routes: { [INVITES]: json([PAT_INVITE]), [`DELETE ${at('/user-invite/5')}`]: NO_CONTENT } })
+    let answer: (reply: ReturnType<typeof json>) => void = () => {}
+    server.on({ [INVITES]: json([]), [MEMBERS]: () => new Promise((resolve) => (answer = resolve)) })
+    await user.click(screen.getByTestId('cancel-invite-5'))
+    await user.click(screen.getByTestId('dialog-confirm'))
+    await waitFor(() => expect(screen.queryByTestId('invite-5')).not.toBeInTheDocument())
+    expect(screen.queryByText('Just you, for now.')).not.toBeInTheDocument()
+    await act(async () => answer(json([JANE_MEMBER, PRIYA_MEMBER])))
+    expect(await screen.findByTestId('person-103')).toBeInTheDocument()
+    expect(screen.queryByText('Just you, for now.')).not.toBeInTheDocument()
+  })
+
+  it('goes back to the rate when the only invite is cancelled', async () => {
+    const { server, user } = await renderTeam({ people: [JANE_MEMBER], routes: { [INVITES]: json([PAT_INVITE]), [`DELETE ${at('/user-invite/5')}`]: NO_CONTENT } })
+    server.on({ [INVITES]: json([]) })
+    await user.click(screen.getByTestId('cancel-invite-5'))
+    await user.click(screen.getByTestId('dialog-confirm'))
+    expect(await screen.findByText('Just you, for now.')).toBeInTheDocument()
   })
 
   it('tells a member whom to ask, and asks for neither the users nor the invites', async () => {

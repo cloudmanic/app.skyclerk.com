@@ -106,6 +106,7 @@ export function useHandOver(): (people: User[]) => Promise<void> {
   const overlay = useOverlay()
   const navigate = useNavigate()
   const { account } = useAccount()
+  const refresh = useRefresh()
   const refreshMe = useRefreshMe()
   return async (people) => {
     if (!account) return
@@ -130,7 +131,8 @@ export function useHandOver(): (people: User[]) => Promise<void> {
       await explain(overlay, error)
       return
     }
-    await refreshMe()
+    // Two people have another role now, and the list of people says who the owner is.
+    await Promise.all([refreshMe(), refresh('members')])
     overlay.toast(`${listName(person)} is the owner of this account.`)
     void navigate('/more')
   }

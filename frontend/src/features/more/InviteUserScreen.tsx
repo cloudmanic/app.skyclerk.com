@@ -7,7 +7,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { accountKey } from '../../api/core'
+import { accountKey, useRefresh } from '../../api/core'
 import type { GivenRole } from '../../api/members'
 import { inviteUser } from '../../api/users'
 import { Pill } from '../../design/buttons'
@@ -50,6 +50,7 @@ export function InviteUserScreen() {
 function InviteForm() {
   const overlay = useOverlay()
   const navigate = useNavigate()
+  const refresh = useRefresh()
   const client = useQueryClient()
   const [values, setValues] = useState({ firstName: '', lastName: '', email: '' })
   // It starts on the role that gives the least access, so that a slip opens nothing.
@@ -83,9 +84,12 @@ function InviteForm() {
       setBusy(false)
       return
     }
-    // Both lists are loaded before the way back. With the old ones, somebody who worked alone until now would see the
-    // screen for one person once more.
-    await Promise.all(['users', 'members'].map((part) => client.invalidateQueries({ queryKey: accountKey(part), refetchType: 'all' })))
+    // The next screen waits for lists it does not have, but shows old ones at once. With the old ones, somebody who
+    // worked alone until now would see the screen for one person once more.
+    client.removeQueries({ queryKey: accountKey('users', 'invites') })
+    client.removeQueries({ queryKey: accountKey('members', 'list', 'all') })
+    void refresh('users')
+    void refresh('members')
     overlay.toast(`The invite is on its way to ${values.firstName.trim()}.`)
     void navigate('/settings/users')
   }
