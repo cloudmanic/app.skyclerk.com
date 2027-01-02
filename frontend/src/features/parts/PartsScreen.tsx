@@ -9,7 +9,7 @@ import { Archive, Copy, Pencil, Trash2 } from 'lucide-react'
 import { Pill, WordTabs } from '../../design/buttons'
 import { RadioGroup, Toggle } from '../../design/choices'
 import { DateField, NoteField, PickerRow, TextField } from '../../design/fields'
-import { RuledStack, SectionLabel } from '../../design/groups'
+import { Disclosure, RuledStack, SectionLabel } from '../../design/groups'
 import { Menu, type MenuItem } from '../../design/menu'
 import { MoneyField, NumberField, PercentField } from '../../design/numbers'
 import { Screen, Sheet } from '../../design/screen'
@@ -92,6 +92,7 @@ export function PartsScreen() {
             <Numbers />
             <WideLabels />
             <Choices />
+            <InRows />
           </div>
         </div>
         <TimeParts />
@@ -275,6 +276,29 @@ function WideLabels() {
 }
 
 /**
+ * Controls that stand in a row without a label of their own, and a row that opens more rows.
+ */
+function InRows() {
+  const [name, setName] = useState('')
+  const [isOn, setIsOn] = useState(true)
+  const [isOpen, setIsOpen] = useState(false)
+  const [fax, setFax] = useState('')
+  return (
+    <Part title="Bare fields, Disclosure" isList>
+      <div className="flex items-start gap-4">
+        <TextField bare label="First name" kind="name" autoComplete="off" value={name} onChange={setName} className="flex-1" />
+        <TextField bare label="Email" kind="email" autoComplete="off" value="lee@" onChange={() => {}} problem="This email address does not look right." className="flex-1" />
+        <Toggle bare label="Gets invoices" checked={isOn} onChange={setIsOn} />
+      </div>
+      <Disclosure title="More details" detail="2 fields" open={isOpen} onToggle={() => setIsOpen((was) => !was)}>
+        <TextField label="Fax" kind="tel" autoComplete="off" value={fax} onChange={setFax} />
+        <TextField label="Account no." value="A-1" onChange={() => {}} />
+      </Disclosure>
+    </Part>
+  )
+}
+
+/**
  * The switch and the two looks of one choice.
  */
 function Choices() {
@@ -288,6 +312,7 @@ function Choices() {
         <Toggle label="Email me at 80% of the budget" detail="Once for each budget" checked={warns} onChange={setWarns} />
         <Toggle label="Budget starts over every month" checked={restarts} onChange={setRestarts} />
         <Toggle label="Switched off by something else" checked={false} onChange={() => {}} disabled />
+        <Toggle label="Refused by the server" checked onChange={() => {}} problem="This client has projects or invoices, so it stays a client." />
       </Part>
       <Part title="RadioGroup" isList>
         <RadioGroup

@@ -4,44 +4,81 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { ChevronDown, Globe, Mail, Phone, Trash2 } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router'
-import { contactName, createContact, deleteContact, updateContact, useContact, type ContactFields } from '../../api/contacts'
-import { accountKey, useRefresh } from '../../api/core'
+import { useEffect, useRef, useState } from 'react'
+import { Globe, Mail, Phone, Trash2 } from 'lucide-react'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { useClientPeople } from '../../api/client-people'
+import { contactName, createContact, updateContact, useContact } from '../../api/contacts'
+import { useRefresh } from '../../api/core'
 import type { Contact } from '../../api/types'
+import { useLeaveGuard } from '../../app/useLeaveGuard'
 import { Pill, pillClass } from '../../design/buttons'
+import { Toggle } from '../../design/choices'
 import { PickerRow, TextField } from '../../design/fields'
-import { Columns, FormSection } from '../../design/groups'
+import { Columns, Disclosure, FormSection } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
-import { InfoRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { ErrorState, FormError, LoadingState } from '../../design/states'
 import { ApiError, errorMessage } from '../../lib/api'
-import { contactFields, contactProblem, contactServerProblem, emailLink, emptyContact, hasDetails, personName, phoneLink, websiteLink, type ContactProblem } from './contactForm'
+import { clientAddress, formAddress, listAddress } from '../clients/addresses'
+import { useClientActions } from '../clients/clientActions'
+import { hasPeopleChanges, peopleDrafts, peopleProblems, savePeople, type PeopleProblems, type PersonDraft } from '../clients/people'
+import { PeopleFields } from '../clients/PeopleFields'
+import {
+  contactFields,
+  contactProblem,
+  contactServerProblem,
+  emailLink,
+  emptyContact,
+  hasDetails,
+  isSameForm,
+  personName,
+  phoneLink,
+  websiteLink,
+  type ContactForm,
+  type ContactProblem,
+  type ContactTextField,
+} from './contactForm'
 import { COUNTRIES } from './countries'
-import { HeroPerson } from './parts'
+import { HeroPerson, ManagersOnly } from './parts'
 
-const LIST = '/settings/contacts'
+/** What the address has in place of an id for somebody who is not saved yet. */
+const NEW = 'new'
 
 /**
- * Adds a contact, or edits the one the address names.
+ * Adds a client or a contact, or edits the one the address names. It is for the owner and admins.
  */
 export function ContactEditorScreen() {
   const { id } = useParams()
-  const contactId = id === undefined ? null : Number(id)
-  const isValidId = contactId === null || (Number.isInteger(contactId) && contactId > 0)
-  const contact = useContact(contactId, { enabled: isValidId })
+  const [params] = useSearchParams()
+  const title = id !== NEW ? 'Contact' : params.get('kind') === 'contact' ? 'New contact' : 'New client'
+  return (
+    <ManagersOnly title={title} back={listAddress(params)} width="wide" loadingText="Loading the contact…" errorText="We could not load the contact. Please try again.">
+      <ContactLoader />
+    </ManagersOnly>
+  )
+}
+
+/**
+ * Loads the contact the address names and opens the form.
+ */
+function ContactLoader() {
+  const { id = NEW } = useParams()
+  const [params] = useSearchParams()
+  // The contact this form has just made. Its address follows while the form stays as it is, with what is not saved yet.
+  const [made, setMade] = useState<Contact | null>(null)
+  const contactId = /^\d+$/.test(id) && Number(id) > 0 ? Number(id) : null
+  const isMade = made !== null && made.id === contactId
+  const contact = useContact(contactId, { enabled: !isMade })
 
   // A contact the server no longer has must not be edited from the copy that was loaded before.
   const isGone = contact.error instanceof ApiError && contact.error.status >= 400 && contact.error.status < 500
 
-  if (contactId === null) return <ContactEditor />
+  if (id === NEW || isMade) return <ContactEditor key={NEW} contact={made ?? undefined} onMade={setMade} />
   if (contact.data && !isGone) return <ContactEditor key={contact.data.id} contact={contact.data} />
   return (
-    <Screen title="Contact" back={LIST}>
-      {!isValidId ? (
+    <Screen title="Contact" back={listAddress(params)}>
+      {contactId === null ? (
         <ErrorState message="Contact not found." />
       ) : contact.isError ? (
         <ErrorState message={errorMessage(contact.error, 'We could not load the contact. Please try again.')} onRetry={() => void contact.refetch()} />
@@ -52,30 +89,74 @@ export function ContactEditorScreen() {
   )
 }
 
+interface ContactEditorProps {
+  /** The stored contact, or nothing for a new one. */
+  contact?: Contact
+  /** Hears about a new contact that is stored, while the form is not done yet. */
+  onMade?: (contact: Contact) => void
+}
+
 /**
  * The form. Without a contact it adds one; with one it starts from what is saved.
  */
-function ContactEditor({ contact }: { contact?: Contact }) {
+function ContactEditor({ contact, onMade }: ContactEditorProps) {
   const overlay = useOverlay()
   const navigate = useNavigate()
   const refresh = useRefresh()
-  const client = useQueryClient()
-  const [fields, setFields] = useState<ContactFields>(() => (contact ? contactFields(contact) : emptyContact()))
-  // On a phone the details stay folded away until asked for, unless the contact already has some.
-  const [showsDetails, setShowsDetails] = useState(() => (contact ? hasDetails(contactFields(contact)) : false))
+  const actions = useClientActions()
+  const [params] = useSearchParams()
+  const form = useRef<HTMLFormElement>(null)
+  const [saved, setSaved] = useState<ContactForm>(() => (contact ? contactFields(contact) : emptyContact(params.get('kind') !== 'contact')))
+  const [fields, setFields] = useState<ContactForm>(saved)
+  const [showsDetails, setShowsDetails] = useState(() => hasDetails(saved))
   const [problem, setProblem] = useState<ContactProblem | null>(null)
+  const [switchProblem, setSwitchProblem] = useState('')
   const [formProblem, setFormProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const detailClass = showsDetails ? undefined : 'hidden md:block'
+  const [refusals, setRefusals] = useState(0)
+  const isClient = fields.is_client
+
+  // The people of a stored contact are loaded, also of one that is not a client: it may have been one before. What was
+  // loaded first stays, because a later load would undo what is being typed.
+  const stored = useClientPeople(contact?.id, { enabled: isClient })
+  const [savedPeople, setSavedPeople] = useState<PersonDraft[] | undefined>(contact ? undefined : [])
+  const [people, setPeople] = useState<PersonDraft[] | undefined>(savedPeople)
+  const [personProblems, setPersonProblems] = useState<PeopleProblems>({})
+  if (savedPeople === undefined && stored.data) {
+    const drafts = peopleDrafts(stored.data)
+    setSavedPeople(drafts)
+    setPeople(drafts)
+  }
+  // While the switch is off nothing about people is sent, because a new person would make the contact a client again.
+  const peopleDiffer = isClient && savedPeople !== undefined && people !== undefined && hasPeopleChanges(savedPeople, people)
+
+  const withoutAsking = useLeaveGuard(!isSameForm(saved, fields) || peopleDiffer)
+
+  // What is wrong can be far from the button, so the cursor goes there.
+  useEffect(() => {
+    if (refusals > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [refusals])
 
   /** Changes one field. A message about the name goes away, since it is about what was typed before. */
-  function change(field: keyof ContactFields, value: string) {
+  function change(field: ContactTextField, value: string) {
     setFields((now) => ({ ...now, [field]: value }))
     if (field === 'name' || field === 'first_name' || field === 'last_name') setProblem(null)
   }
 
+  /** Marks the contact as a client, or takes the mark away. */
+  function changeClient(next: boolean) {
+    setFields((now) => ({ ...now, is_client: next }))
+    setSwitchProblem('')
+  }
+
+  /** Keeps the rows of people. A message under a row that changed is about what was typed before. */
+  function changePeople(next: PersonDraft[]) {
+    setPeople(next)
+    setPersonProblems((now) => Object.fromEntries(Object.entries(now).filter(([key]) => next.some((row) => row.key === key && people?.includes(row)))))
+  }
+
   /** Builds the props every plain text line of the form shares. */
-  function line(field: keyof ContactFields) {
+  function line(field: ContactTextField) {
     return { value: fields[field], onChange: (value: string) => change(field, value) }
   }
 
@@ -91,50 +172,86 @@ function ContactEditor({ contact }: { contact?: Contact }) {
     if (picked !== undefined) change('country', picked)
   }
 
-  /** Checks the names, saves the whole contact, and goes back to the list. */
+  /** Shows why the contact could not be saved, at the field it is about. */
+  function refuse(error: unknown) {
+    const forName = contactServerProblem(error, fields)
+    if (forName) setProblem(forName)
+    else if (error instanceof ApiError && error.code === 'in_use' && !isClient) {
+      setFields((now) => ({ ...now, is_client: true }))
+      setSwitchProblem(error.message)
+    } else setFormProblem(errorMessage(error))
+  }
+
+  /** Saves the contact when it changed, and returns it as stored, or null when it was refused. */
+  async function saveContact(): Promise<Contact | null> {
+    if (contact && isSameForm(saved, fields)) return contact
+    try {
+      const result = contact ? await updateContact(contact.id, fields) : await createContact(fields)
+      setSaved(fields)
+      return result
+    } catch (error) {
+      refuse(error)
+      return null
+    }
+  }
+
+  /** Sends the people that changed, and says whether all of them are saved. */
+  async function saveAllPeople(contactId: number): Promise<boolean> {
+    if (!peopleDiffer) return true
+    const result = await savePeople(contactId, savedPeople, people)
+    setSavedPeople(result.saved)
+    // A new person has an id now, and a row that was emptied is gone with its person. The rest of a row is left alone,
+    // because it can have been typed in meanwhile.
+    const ids = new Map(result.saved.map((person) => [person.key, person.id]))
+    setPeople((now) => now?.filter((person) => person.id === null || ids.has(person.key)).map((person) => ({ ...person, id: ids.get(person.key) ?? null })))
+    setPersonProblems(result.problems)
+    setFormProblem(result.failure)
+    return !result.failure && Object.keys(result.problems).length === 0
+  }
+
+  /** Checks the form, saves the contact and then its people, and leaves when everything is saved. */
   async function save() {
     if (busy) return
     const missing = contactProblem(fields)
+    const wrong = isClient && people ? peopleProblems(people) : {}
     setProblem(missing)
+    setPersonProblems(wrong)
+    setSwitchProblem('')
     setFormProblem('')
-    if (missing) return
-    setBusy(true)
-    let saved: Contact
-    try {
-      saved = contact ? await updateContact(contact.id, fields) : await createContact(fields)
-    } catch (error) {
-      const forName = contactServerProblem(error, fields)
-      if (forName) setProblem(forName)
-      else setFormProblem(errorMessage(error))
-      setBusy(false)
+    if (missing || Object.keys(wrong).length > 0) {
+      setRefusals((count) => count + 1)
       return
     }
+    setBusy(true)
+    const result = await saveContact()
+    // From here on the contact exists, so its address must be there before its people are sent. Loading the page again
+    // would otherwise start a second one.
+    if (result && !contact && peopleDiffer) {
+      onMade?.(result)
+      withoutAsking(() => void navigate(formAddress(result.id, params), { replace: true }))
+    }
+    const isSaved = result !== null && (await saveAllPeople(result.id))
     // Entries show their contact's name, so more than the list of contacts is out of date.
-    await refresh()
-    overlay.toast(contact ? 'The contact has been saved.' : `${contactName(saved) || 'The contact'} has been added.`)
-    void navigate(LIST)
+    if (result) await refresh()
+    setBusy(false)
+    if (!isSaved) {
+      setRefusals((count) => count + 1)
+      return
+    }
+    overlay.toast(contact ? 'Saved.' : `${contactName(result) || 'The contact'} has been added.`)
+    withoutAsking(() => void navigate(isClient ? clientAddress(result.id, params) : listAddress(params, 'everyone'), { replace: true }))
   }
 
-  /** Deletes after asking. The server refuses while an entry uses the contact, and its reason is shown. */
+  /** Deletes the contact, and goes back to the list when it is gone. */
   async function remove(target: Contact) {
-    const name = contactName(target) || 'this contact'
-    const sure = await overlay.confirm({ title: `Delete ${name}?`, message: 'This contact will be gone for good.', confirm: 'Delete', danger: true })
-    if (!sure) return
-    try {
-      await overlay.busy('Deleting…', deleteContact(target.id))
-    } catch (error) {
-      const reason = errorMessage(error)
-      await overlay.message({ title: /in use/i.test(reason) ? `${name} is in use` : 'Oops!', message: /in use/i.test(reason) ? `${reason} Move its entries to another contact first.` : reason })
-      return
-    }
-    // The form is still on screen, so its own contact is marked old without being asked for again.
-    await Promise.all([refresh('contacts', 'list'), refresh('contacts', 'infinite'), client.invalidateQueries({ queryKey: accountKey('contacts', 'one', target.id), refetchType: 'none' })])
-    overlay.toast(`${name} has been deleted.`)
-    void navigate(LIST)
+    if (await actions.remove(target)) withoutAsking(() => void navigate(listAddress(params, 'everyone'), { replace: true }))
   }
+
+  const noun = isClient ? 'client' : 'contact'
 
   return (
     <form
+      ref={form}
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
@@ -142,75 +259,58 @@ function ContactEditor({ contact }: { contact?: Contact }) {
       }}
     >
       <Screen
-        title={contact ? 'Contact' : 'New contact'}
+        title={contact ? 'Contact' : `New ${noun}`}
         width="wide"
-        back={LIST}
+        back={contact && saved.is_client ? clientAddress(contact.id, params) : listAddress(params, isClient ? undefined : 'everyone')}
         hidesHeadline={Boolean(contact)}
         hero={contact && <ContactHeader contact={contact} />}
         bottom={
           <Pill type="submit" variant="main" size="big" busy={busy} data-testid="contact-save">
-            {contact ? 'Save contact' : 'Add contact'}
+            {contact ? `Save ${noun}` : `Add ${noun}`}
           </Pill>
         }
       >
-        <Columns>
+        <Columns className="max-lg:!grid-cols-1">
           <div className="flex flex-col gap-[26px]">
             <FormSection title="Who they are" hint={contact ? undefined : 'A company, or a first and last name. The rest can wait.'}>
               <TextField label="Company" kind="name" autoComplete="organization" {...line('name')} problem={problem?.field === 'name' ? problem.text : null} />
               <TextField label="First name" kind="name" autoComplete="off" {...line('first_name')} />
               <TextField label="Last name" kind="name" autoComplete="off" {...line('last_name')} problem={problem?.field === 'last_name' ? problem.text : null} />
             </FormSection>
-            <div className={detailClass}>
-              <FormSection title="How to reach them">
-                <TextField label="Email" kind="email" autoComplete="off" {...line('email')} />
-                <TextField label="Phone" kind="tel" autoComplete="off" {...line('phone')} />
-                {!contact && <TextField label="Fax" kind="tel" autoComplete="off" {...line('fax')} />}
-                <TextField label="Website" kind="url" {...line('website')} />
-              </FormSection>
-            </div>
-          </div>
-          <div className="flex flex-col gap-[26px]">
-            <div className={detailClass}>
-              <FormSection title="Where they are">
-                <TextField label="Address" kind="name" autoComplete="off" {...line('address')} />
-                <TextField label="City" kind="name" autoComplete="off" {...line('city')} />
-                <TextField label="State" kind="name" autoComplete="off" {...line('state')} />
-                <TextField label="Zip" autoComplete="off" {...line('zip')} />
-                <PickerRow label="Country" value={fields.country} placeholder="Choose a country" onClick={() => void pickCountry()} />
-              </FormSection>
-            </div>
-            <div className={detailClass}>
-              <FormSection title="Anything else" hint={contact ? 'Account number and fax are set when a contact is added and stay as they are.' : undefined}>
+            <FormSection title="How to reach them">
+              <TextField label="Email" kind="email" autoComplete="off" {...line('email')} />
+              <TextField label="Phone" kind="tel" autoComplete="off" {...line('phone')} />
+              <TextField label="Website" kind="url" {...line('website')} />
+              <Disclosure title="More details" open={showsDetails} onToggle={() => setShowsDetails((was) => !was)}>
+                <TextField label="Fax" kind="tel" autoComplete="off" {...line('fax')} />
                 <TextField label="Twitter" kind="url" {...line('twitter')} />
                 <TextField label="Facebook" kind="url" {...line('facebook')} />
                 <TextField label="LinkedIn" kind="url" {...line('linkedin')} />
-                {contact ? (
-                  <dl>
-                    <InfoRow label="Account no.">{fields.account_number}</InfoRow>
-                  </dl>
-                ) : (
-                  <TextField label="Account no." aria-label="Account number" autoComplete="off" {...line('account_number')} />
-                )}
-                {contact && (
-                  <dl>
-                    <InfoRow label="Fax">{fields.fax}</InfoRow>
-                  </dl>
-                )}
-              </FormSection>
-            </div>
-            {!showsDetails && (
-              <Pill fills icon={<ChevronDown size={17} strokeWidth={2.6} aria-hidden="true" />} onClick={() => setShowsDetails(true)} className="md:hidden" data-testid="more-details">
-                More details
-              </Pill>
-            )}
-            <FormError>{formProblem}</FormError>
-            {contact && (
-              <Pill variant="danger" fills icon={<Trash2 size={17} strokeWidth={2.4} aria-hidden="true" />} onClick={() => void remove(contact)} data-testid="contact-delete">
-                Delete contact
-              </Pill>
-            )}
+                <TextField label="Account no." aria-label="Account number" autoComplete="off" {...line('account_number')} />
+              </Disclosure>
+            </FormSection>
+          </div>
+          <div className="flex flex-col gap-[26px]">
+            <FormSection title="Client">
+              <Toggle label="This is a client" detail="You do work for them and send them invoices." checked={isClient} onChange={changeClient} problem={switchProblem} />
+            </FormSection>
+            <FormSection title={isClient ? 'Billing address' : 'Where they are'} hint={isClient ? 'Printed on their invoices.' : undefined}>
+              <TextField label="Address" kind="name" autoComplete="off" {...line('address')} />
+              <TextField label="Line 2" kind="name" autoComplete="off" placeholder="Suite, floor or attention" {...line('address2')} />
+              <TextField label="City" kind="name" autoComplete="off" {...line('city')} />
+              <TextField label="State" kind="name" autoComplete="off" {...line('state')} />
+              <TextField label="Zip" autoComplete="off" {...line('zip')} />
+              <PickerRow label="Country" value={fields.country} placeholder="Choose a country" onClick={() => void pickCountry()} />
+            </FormSection>
           </div>
         </Columns>
+        {isClient && <PeopleFields contact={fields} people={people} problems={personProblems} onChange={changePeople} onRetry={stored.isError ? () => void stored.refetch() : undefined} />}
+        <FormError>{formProblem}</FormError>
+        {contact && !saved.is_client && (
+          <Pill variant="danger" icon={<Trash2 size={17} strokeWidth={2.4} aria-hidden="true" />} onClick={() => void remove(contact)} className="self-start" data-testid="contact-delete">
+            Delete contact
+          </Pill>
+        )}
       </Screen>
     </form>
   )

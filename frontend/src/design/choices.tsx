@@ -60,6 +60,7 @@ export function Toggle({ label, detail, checked, onChange, disabled, problem, id
         // Named by the label alone, so that a screen reader reads the detail after the state and not as part of the name.
         aria-labelledby={bare ? undefined : `${id}label`}
         aria-label={bare ? label : undefined}
+        aria-invalid={problem ? true : undefined}
         aria-describedby={cx(detail && !bare && `${id}detail`, problem && `${id}problem`) || undefined}
         className="peer sr-only"
       />

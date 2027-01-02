@@ -112,7 +112,7 @@ export function MoreScreen() {
             {isOwner && !several && <AddRow title="Add account" onClick={() => void addAccount()} testId="add-account" />}
           </RowGroup>
           <RowGroup title="Your books">
-            <NavRow title="Contacts" subtitle="Everyone you pay or bill" icon={<Contact {...ICON} />} to="/settings/contacts" />
+            {canManage && <NavRow title="Clients & contacts" subtitle="Who you bill and who you pay" icon={<Contact {...ICON} />} to="/settings/clients" />}
             <NavRow title="Categories & labels" subtitle="How your entries are sorted" icon={<Tag {...ICON} />} to="/settings/categories-labels" />
           </RowGroup>
         </div>
