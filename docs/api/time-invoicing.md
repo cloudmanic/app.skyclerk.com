@@ -81,6 +81,7 @@ only between groups of three digits, and at most 10 billion.
 | 200 | Done. Also the reply to a repeated create |
 | 201 | Created |
 | 204 | Deleted; no body |
+| 304 | Your copy is still good; no body. Only for a request with `If-None-Match` |
 | 400 | The request is wrong: bad JSON, a bad parameter, or a field that fails its check |
 | 401 | Not signed in, or not a member of this business. For a call from another service: a wrong secret |
 | 403 | Signed in, but this role may not do it |
@@ -324,7 +325,7 @@ work keeps a name. People join through sign-up or `POST /users/invite`, which ta
 
 - `GET /members`
 - `PUT /members/:id`
-- `POST /members/:id/reprice` — not built yet
+- `POST /members/:id/reprice`, see [What an hour is worth](#what-an-hour-is-worth)
 
 #### `GET /members`
 
@@ -380,7 +381,8 @@ Who: owner and admin. `:id` is the `id` of the row, not the `user_id`. All four 
 ```
 
 The reply is 200 with the member, as in the list. `archived: true` ends the person's access at once, also your own.
-`archived: false` lets them back in with the role and the rates you send. A new rate changes no time entry.
+`archived: false` lets them back in with the role and the rates you send. A new rate changes no time entry; to also change
+unbilled time, call [`reprice`](#post-membersidreprice) after this.
 
 The owner keeps the role `owner`, and cannot be archived. To hand the business over, send the new `owner_id` to
 `PUT /account`. The old owner becomes an `admin`.
@@ -743,7 +745,7 @@ and a task. Everybody in the business can track time to every active project; no
 - `POST /projects/:id/archive`
 - `POST /projects/:id/restore`
 - `POST /projects/:id/duplicate`
-- `POST /projects/:id/reprice` — not built yet
+- `POST /projects/:id/reprice`, see [What an hour is worth](#what-an-hour-is-worth)
 - `GET /projects/:id/summary` — not built yet
 
 Who: owner and admin, for every call. A project holds rates and fees, so a `member` cannot read one.
@@ -976,6 +978,7 @@ nothing, also not `updated_at`.
 - `tasks` and `members` stay as they are when they are left out. When they are sent, they replace the whole list.
 - No change of a project touches time that was tracked already. An entry keeps its rate and its billable mark. So an
   entry can be billable on a project that is not `time_materials` any more: check both before you invoice by the hour.
+  To also change unbilled time, call [`reprice`](#post-projectsidreprice) after this.
 
 #### `PUT /projects/:id/tasks`
 
@@ -1055,6 +1058,155 @@ All problems of one request come together in `errors`. A problem in a list has i
 | `tasks.N.task_id` | A task of this business, once |
 | `members.N.user_id` | Somebody in the business, or with a row here already, once |
 
+### What an hour is worth
+
+Whether time is billable, and what an hour of it costs the client, is decided once: when the entry is made. The answer is
+stored on the entry, in `billable`, `rate_cents` and `rate_source`. Invoices, budgets and reports read the entry and
+never the project, so a new rate counts for new time and never changes an old report.
+
+The first row that fits decides:
+
+| # | Project `type` | Task `billable` | `bill_by` | Own rate on the project | `billable` | `rate_cents` | `rate_source` |
+|---|---|---|---|---|---|---|---|
+| 1 | `non_billable` | any | any | any | false | 0 | `non_billable` |
+| 2 | any other | false | any | any | false | 0 | `non_billable` |
+| 3 | any other | true | `project` | any | true | The rate of the project | `project` |
+| 4 | any other | true | `task` | any | true | The rate in the row of the task | `task` |
+| 5 | any other | true | `person` | set, 0 included | true | The rate in the row of the person | `person` |
+| 6 | any other | true | `person` | not set | true | The default rate of the person | `member` |
+| 7 | any other | true | `none` | any | true | 0 | `none` |
+
+- There is no second choice. With `bill_by: task` and a task rate of 0, the rate is 0. It does not fall back to another
+  rate.
+- The default rate of a task in the business is not looked at. It is copied to the project when the task is added.
+- Time on a `fixed_fee` project gets a rate like any other. It says what the hours are worth, and is never used to invoice
+  by the hour.
+- The amount of an entry is `rate_cents` times its rounded time, rounded to a cent. Round each entry first, and then add.
+
+| `rate_source` | Text to show |
+|---|---|
+| `project` | Rate from: project |
+| `task` | Rate from: task |
+| `person` | Rate from: person, on this project |
+| `member` | Rate from: person |
+| `none` | This project has no hourly rate |
+| `non_billable` | Not billable |
+| `import` | Rate from: the imported file. Only an import can bring its own rate |
+
+With a `rate_cents` of 0 and one of the first four, show "No rate set yet" and the source, such as "No rate set yet: project".
+
+What happens to the price of an entry:
+
+| When | New price? |
+|---|---|
+| It is made, by hand or with a timer | Yes |
+| Its project, task or person changes | Yes |
+| Its notes, time or day change, or its timer stops or goes on | No |
+| The project, a task or a person gets another rate | No. Use `reprice` |
+| `reprice` | Yes, when it is in range, and not invoiced and not locked |
+| It goes on an invoice, comes off one, or is marked as billed | No |
+
+Nobody sets `billable` or `rate_cents` on an entry by hand. For unpaid time on a paid project, use a task that is not
+billable.
+
+#### `POST /projects/:id/reprice`
+
+Gives unbilled time on a project the rates that the project has now.
+
+Who: owner and admin. An archived project answers 409.
+
+```json
+{ "from": "2027-01-01", "preview": true }
+```
+
+| Field | Rule |
+|---|---|
+| `from` | Required. Entries on this day and later. `""` means all unbilled time |
+| `preview` | `true` changes nothing, and only says what would happen. Default `false` |
+| `type`, `bill_by`, `rate_cents`, `tasks`, `members` | Optional, and only with `preview: true`. Values that are not saved yet, as in [`PUT /projects/:id`](#put-projectsid) |
+
+The reply is 200:
+
+```json
+{
+  "preview": true,
+  "from": "2027-01-01",
+  "entries": 31,
+  "seconds": 111600,
+  "amount_before_cents": 341000,
+  "amount_after_cents": 372000,
+  "difference_cents": 31000,
+  "became_billable": 0,
+  "became_non_billable": 0,
+  "skipped": { "invoiced": 12, "locked": 3 }
+}
+```
+
+- `entries` and `seconds` are the entries whose `billable` or `rate_cents` changes, and their rounded time. An entry that
+  would keep both is left alone, and its `updated_at` does not move.
+- The two amounts are those of these entries. An entry that is not billable counts as 0. On a `fixed_fee` project they say
+  what the hours are worth, and not what will be invoiced.
+- `became_billable` and `became_non_billable` say how many of them switch.
+- `skipped` counts the entries in range that would change, but may not. `invoiced` are on an invoice. `locked` are marked
+  as billed by hand, or are for a task that is archived or was removed from the project.
+- A running timer is included, with the time stored so far. Deleted time is left out.
+- The call changes only `billable`, `rate_cents`, `rate_source` and `updated_at`. Calling it twice changes nothing more.
+- A change writes a line in the activity feed. A preview does not.
+
+To change a rate and the time before it: preview with the values that are not saved, save them with
+`PUT /projects/:id`, and then call this with `preview: false` and without them. The numbers are worked out again, so the last
+reply is the true one.
+
+```json
+{
+  "from": "2027-01-01",
+  "preview": true,
+  "type": "time_materials",
+  "bill_by": "project",
+  "rate_cents": 12000,
+  "tasks": [ { "task_id": 22, "billable": true, "rate_cents": 0 } ],
+  "members": []
+}
+```
+
+- A field that is left out or `null` has its saved value.
+- `tasks` and `members` stand for the whole list when they are sent. A task that is not in the list counts as removed, so its
+  time is counted under `locked`.
+- The values get the checks of `PUT /projects/:id`, but no other field of the project is checked. A preview can leave out a
+  task on which a timer runs. The `PUT` answers 409 `timer_running` until the timer is stopped.
+
+#### `POST /members/:id/reprice`
+
+Gives unbilled time of one person their default rate. `:id` is the `id` of the row, as in `PUT /members/:id`. Who: owner and
+admin.
+
+It looks at the time of this person on active projects with `bill_by: person` where they have no rate of their own. Other
+projects do not use the default rate. The body and the reply are as above, with two differences:
+
+- With `preview: true` it takes a `default_rate_cents` that is not saved yet, and not the five fields of a project.
+- The reply also has the projects on which time changes, by name:
+
+```json
+"projects": [ { "id": 9, "name": "Brand guide", "entries": 4 }, { "id": 5, "name": "Website refresh", "entries": 9 } ]
+```
+
+Each of these projects gets its own line in the activity feed.
+
+A new default rate never changes the `rate_cents` of a project. A new project copies the owner's default rate once. So an
+owner who works alone and raises their rate must also change the projects that go on with `bill_by: project`.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | `from` is missing, `null` or not a day |
+| 400 | `validation_failed` | On `preview`: values that are not saved yet, without `preview: true`. Save them first |
+| 400 | `validation_failed` | A value that is not saved yet could not be saved either. The fields and messages are those of `PUT /projects/:id` and `PUT /members/:id` |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such project or member in this business |
+| 409 | `project_archived` | The project is archived, so its time is locked |
+| 409 | `has_invoices` | A preview with `type: non_billable`, and the project has invoiced time or an invoice, so it cannot get that type. `details` is the `usage` object |
+
 ### Time entries and the timer
 
 - `GET POST /time-entries` — not built yet
@@ -1065,8 +1217,100 @@ All problems of one request come together in `errors`. A problem in a list has i
 - `POST /timer/start` — not built yet
 - `POST /timer/stop` — not built yet
 - `POST /timer/confirm` — not built yet
-- `GET /timer-picker` — not built yet
+- `GET /timer-picker`
 - `GET /time-bootstrap` — not built yet
+
+#### `GET /timer-picker`
+
+Everything that the caller can track time to, and what they used last. Every timer uses this one call.
+
+Who: every role. The reply holds no money and no contact details. It is the same for everybody, apart from `recent`,
+`last_used` and the recent projects that a search or the limit would leave out.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `search` | none | Only projects with this text in the name, the code or the name of the client, in any letter case. Needed only when `truncated` is true |
+
+```json
+{
+  "recent": [
+    { "project_id": 5, "task_id": 23 },
+    { "project_id": 12, "task_id": 22 }
+  ],
+  "last_used": { "project_id": 5, "task_id": 23 },
+  "clients": [
+    {
+      "id": 14,
+      "name": "Acme Studio",
+      "projects": [
+        {
+          "id": 5,
+          "name": "Website refresh",
+          "code": "WEB",
+          "billable": true,
+          "tasks": [
+            { "id": 26, "name": "Admin", "billable": false },
+            { "id": 23, "name": "Development", "billable": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Bluebird Coffee",
+      "projects": [
+        {
+          "id": 12,
+          "name": "Menu boards",
+          "code": "",
+          "billable": false,
+          "tasks": [{ "id": 22, "name": "Design", "billable": false }]
+        }
+      ]
+    }
+  ],
+  "truncated": false
+}
+```
+
+- Without `search`, and when `truncated` is false, `clients` has every pair of project and task that time can go to. It
+  never has another one: an archived project, an archived task, a task that was removed from the project, and a client
+  with nothing left are not in it.
+- Clients, projects and tasks are sorted by name, without regard to letter case.
+- `id` of a task is the value to send as `task_id`.
+- `billable` of a task says what an entry would be: the project is not `non_billable`, and the task is billable on it.
+- `recent` has at most five different pairs that the caller used last, by when the entry was made and not by its date. It
+  looks at their newest 200 entries. Each pair is in `clients` too, also when it does not match `search`.
+- `last_used` is the first of `recent`, or `null`. It is for a small client that wants one default and no list.
+- `truncated` is true when more than 1,000 projects match. The rest is left out, in the order of the list. There are no
+  pages and there is no `updated_since`.
+- A business without projects gets empty lists, and not an error.
+
+The reply has an `ETag`, which changes when anything in the reply does. Send it back as `If-None-Match`, and the reply is
+304 without a body when your copy is still good:
+
+```
+ETag: W/"5f0c2b6c9a1e4d7788c1f0a2b3d4e5f6"
+Cache-Control: private, no-cache
+```
+
+`no-cache` means "keep it, but ask before using it". The header can hold several values or `*`, with or without `W/`.
+
+How a client uses it:
+
+- Load it at the start, when the picker opens, and when the window gets the focus. Send the `ETag` each time.
+- Keep the copy on the device, for each business and each person, so that the picker works without a connection.
+- Do not check whether a pair is still allowed. Send it. If that changed a minute ago, the server refuses it, and the
+  client loads the picker again. The refusals are 409 `project_archived`, 409 `task_archived`, 422 `task_not_on_project`,
+  and 400 `validation_failed` on `project_id` or `task_id` for one that was deleted.
+- After a timer starts, move its pair to the front of `recent` yourself. The next load confirms it.
+
+Errors:
+
+| Status | Code | When |
+|---|---|---|
+| 401 | none | Not signed in, or not in this business |
+| 500 | `server_error` | A fault on our side. Keep using your copy |
 
 ### Time settings
 

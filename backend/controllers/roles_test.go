@@ -39,6 +39,7 @@ var openRoutes = []string{
 	"PUT /me",
 	"POST /me/change-password",
 	"GET /members",
+	"GET /timer-picker",
 }
 
 // adminRoutes are the routes that answer 403 to a member.
@@ -56,6 +57,7 @@ var adminRoutes = []string{
 	"DELETE /users/:id",
 	"DELETE /user-invite/:id",
 	"PUT /members/:id",
+	"POST /members/:id/reprice",
 	"GET /ledger",
 	"GET /ledger/:id",
 	"GET /ledger-summary",
@@ -102,6 +104,7 @@ var adminRoutes = []string{
 	"POST /projects/:id/archive",
 	"POST /projects/:id/restore",
 	"POST /projects/:id/duplicate",
+	"POST /projects/:id/reprice",
 	"POST /files",
 	"GET /snapclerk",
 	"GET /snapclerk/usage",

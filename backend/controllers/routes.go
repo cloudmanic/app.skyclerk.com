@@ -63,6 +63,7 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		// Members
 		apiV1.GET("/:account/members", t.GetMembers)
 		apiV1.PUT("/:account/members/:id", t.UpdateMember)
+		admin.POST("/:account/members/:id/reprice", t.RepriceMember)
 
 		// Ledger
 		admin.GET("/:account/ledger", t.GetLedgers)
@@ -121,6 +122,10 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.POST("/:account/projects/:id/archive", t.ArchiveProject)
 		admin.POST("/:account/projects/:id/restore", t.RestoreProject)
 		admin.POST("/:account/projects/:id/duplicate", t.DuplicateProject)
+		admin.POST("/:account/projects/:id/reprice", t.RepriceProject)
+
+		// Timer picker
+		apiV1.GET("/:account/timer-picker", t.GetTimerPicker)
 
 		// Files
 		admin.POST("/:account/files", t.CreateFile)

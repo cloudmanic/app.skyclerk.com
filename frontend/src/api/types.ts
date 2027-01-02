@@ -217,9 +217,9 @@ export interface Activity {
   user_id?: number
   /** The contact's name at the time. */
   name: string
-  /** "income", "expense" or "snapclerk". */
+  /** "income", "expense", "snapclerk" or "project". */
   action: string
-  /** "create", "update" or "delete". */
+  /** "create", "update", "delete" or, for a project, "reprice". */
   sub_action: string
   /** The server's own sentence for what happened. */
   message: string

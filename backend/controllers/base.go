@@ -179,6 +179,35 @@ func fieldMessages(problems validation.Errors) map[string]string {
 }
 
 //
+// addMiddleware adds what every request goes through before its route.
+//
+func (t *Controller) addMiddleware(router *gin.Engine) {
+	// Gzip the content
+	router.Use(gzip.Gzip(gzip.DefaultCompression))
+
+	// CORS Middleware - Global middleware
+	router.Use(cors.New(cors.Config{
+		AllowMethods:     []string{"POST", "GET", "PUT", "OPTIONS", "DELETE"},
+		AllowHeaders:     []string{"Authorization", "DNT", "X-CustomHeader", "Keep-Alive", "User-Agent", "X-Requested-With", "If-Modified-Since", "Cache-Control", "Content-Type", "Content-Range,Range", "If-None-Match"},
+		ExposeHeaders:    []string{"Content-Length", "X-Last-Page", "X-Offset", "X-Limit", "X-No-Limit-Count", "ETag"},
+		AllowCredentials: true,
+		AllowOriginFunc: func(origin string) bool {
+			if (origin == os.Getenv("SITE_URL")) ||
+				strings.Contains(origin, "localhost") ||
+				strings.Contains(origin, os.Getenv("LOCAL_IP")) {
+				return true
+			}
+			services.LogInfo("Failed CORS request - origin: " + origin)
+			return false
+		},
+		MaxAge: 12 * time.Hour,
+	}))
+
+	// Add custom parms validating
+	router.Use(t.ParamValidateMiddleware())
+}
+
+//
 // StartWebServer - Start the webserver
 //
 func (t *Controller) StartWebServer() {
@@ -198,29 +227,7 @@ func (t *Controller) StartWebServer() {
 	// Recovery middleware recovers from any panics and writes a 500 if there was one.
 	router.Use(gin.Recovery())
 
-	// Gzip the content
-	router.Use(gzip.Gzip(gzip.DefaultCompression))
-
-	// CORS Middleware - Global middleware
-	router.Use(cors.New(cors.Config{
-		AllowMethods:     []string{"POST", "GET", "PUT", "OPTIONS", "DELETE"},
-		AllowHeaders:     []string{"Authorization", "DNT", "X-CustomHeader", "Keep-Alive", "User-Agent", "X-Requested-With", "If-Modified-Since", "Cache-Control", "Content-Type", "Content-Range,Range"},
-		ExposeHeaders:    []string{"Content-Length", "X-Last-Page", "X-Offset", "X-Limit", "X-No-Limit-Count"},
-		AllowCredentials: true,
-		AllowOriginFunc: func(origin string) bool {
-			if (origin == os.Getenv("SITE_URL")) ||
-				strings.Contains(origin, "localhost") ||
-				strings.Contains(origin, os.Getenv("LOCAL_IP")) {
-				return true
-			}
-			services.LogInfo("Failed CORS request - origin: " + origin)
-			return false
-		},
-		MaxAge: 12 * time.Hour,
-	}))
-
-	// Add custom parms validating
-	router.Use(t.ParamValidateMiddleware())
+	t.addMiddleware(router)
 
 	// Register Routes
 	t.DoRoutes(router)

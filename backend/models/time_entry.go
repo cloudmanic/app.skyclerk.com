@@ -12,6 +12,10 @@ import (
 	"app.skyclerk.com/backend/library/day"
 )
 
+// timeEntryUserIndex is for the newest entries of one person in a business. It is written as SQL because GORM puts
+// the columns of an index in the order of the struct, where the id comes first.
+const timeEntryUserIndex = "CREATE INDEX IF NOT EXISTS idx_time_entries_account_user ON time_entries (account_id, user_id, id)"
+
 // TimeEntry is time that a person worked on a task of a project. It keeps the rate and the billable mark that it
 // got when it was made, whatever happens to the project later.
 //
@@ -32,7 +36,9 @@ type TimeEntry struct {
 	TimerStartedAt *time.Time `json:"timer_started_at"` // Set = a timer is running
 	Billable       bool       `sql:"not null;default:0" json:"billable"`
 	RateCents      int64      `sql:"not null;default:0" json:"rate_cents"`
-	InvoiceId      uint       `sql:"not null;default:0" gorm:"index" json:"invoice_id"` // 0 = on no invoice
+	RateSource     string     `sql:"not null;default:''" gorm:"type:varchar(15)" json:"rate_source"` // Where RateCents came from, one of the sources in rates
+	CostRateCents  int64      `sql:"not null;default:0" json:"cost_rate_cents"`                      // What an hour of this person cost the business then. No reply may show it to a member
+	InvoiceId      uint       `sql:"not null;default:0" gorm:"index" json:"invoice_id"`              // 0 = on no invoice
 	BilledManually bool       `sql:"not null;default:0" json:"billed_manually"`
 }
 
