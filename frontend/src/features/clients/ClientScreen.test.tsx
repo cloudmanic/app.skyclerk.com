@@ -6,18 +6,20 @@
 
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { projectRowFixture } from '../../api/testing'
 import type { Contact } from '../../api/types'
 import { renderScreen } from '../../test/render'
-import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
+import { fail, json, mockServer, NO_CONTENT, page, type Handler } from '../../test/server'
 import { at, makeContact, ME_MEMBER, meRoute, SAM_OWNS } from '../more/testData'
 import { ClientFigures, ClientScreen, NewInvoiceLink, NewProjectLink } from './ClientScreen'
 import { ACME, CLIENT, LEO, MAY, PEOPLE } from './testData'
 
+const PROJECTS = `GET ${at('/projects')}`
 const ARCHIVED = { ...ACME, archived_at: '2026-12-03T12:00:00Z' }
 
 /** Opens the page of client 12. */
 function renderClient(client: Contact = ACME, routes: Record<string, Handler> = {}, route = '/clients/12') {
-  const server = mockServer({ ...meRoute(), [CLIENT]: json(client), [PEOPLE]: json([LEO, MAY]), ...routes })
+  const server = mockServer({ ...meRoute(), [CLIENT]: json(client), [PEOPLE]: json([LEO, MAY]), [PROJECTS]: page([]), ...routes })
   return { server, ...renderScreen(<ClientScreen />, { route, path: '/clients/:id' }) }
 }
 
@@ -63,8 +65,23 @@ describe('ClientScreen', () => {
   it('draws nothing that leads to a screen the app does not have', async () => {
     const { server } = renderClient()
     await screen.findByText('Leo Park')
-    for (const text of ['New project', 'New invoice', 'See all', 'Projects', 'Invoices', 'unbilled', 'outstanding']) expect(screen.queryByText(text)).toBeNull()
-    expect(server.requests.map((request) => request.path)).toEqual(['/oauth/me', at('/contacts/12'), at('/contacts/12/people')])
+    for (const text of ['New invoice', 'See all', 'Invoices', 'outstanding']) expect(screen.queryByText(text)).toBeNull()
+    expect(server.requests.some((request) => request.path.includes('/invoices'))).toBe(false)
+  })
+
+  it('has the projects of the client, what can be billed, and the way to a new one', async () => {
+    const { server } = renderClient(ACME, { [PROJECTS]: (request) => page(request.query.status === 'archived' ? [] : [projectRowFixture()]) })
+    expect(await screen.findByRole('link', { name: /Website refresh/ })).toHaveAttribute('href', '/projects/41')
+    expect(section('Projects').getByText('1')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/projects/new?client=12')
+    expect(screen.getByRole('definition')).toHaveTextContent('$5,807.50')
+    expect(server.calls(PROJECTS).every((call) => call.query.client_id === '12')).toBe(true)
+  })
+
+  it('starts no new project for an archived client', async () => {
+    renderClient(ARCHIVED)
+    await screen.findByTestId('archived-note')
+    expect(screen.queryByRole('link', { name: 'New project' })).toBeNull()
   })
 
   it('keeps the rest of the page when the people do not load, and tries them again', async () => {
@@ -194,6 +211,9 @@ describe('ClientFigures', () => {
     expect(screen.getAllByRole('definition').map((figure) => figure.textContent)).toEqual(['5.807,50\u00a0€', '3.890,11\u00a0€'])
     expect(screen.queryByText('late')).toBeNull()
     unmount()
+    const noInvoices = renderScreen(<ClientFigures client={{ ...ACME, late_cents: 120000 }} hasInvoices={false} />)
+    expect(screen.getAllByRole('definition').map((figure) => figure.textContent)).toEqual(['$5,807.50'])
+    noInvoices.unmount()
     renderScreen(<ClientFigures client={{ ...ACME, late_cents: 120000 }} />)
     expect(screen.getByText('$1,200.00')).toHaveClass('text-out')
     expect(screen.getByText('late')).toBeInTheDocument()

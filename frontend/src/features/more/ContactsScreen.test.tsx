@@ -36,7 +36,7 @@ describe('ContactsScreen', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Clients & contacts')
     expect(screen.getByRole('tab', { name: 'Clients' })).toHaveAttribute('aria-selected', 'true')
     const [head, acme, harbor] = within(table).getAllByRole('row')
-    expect(within(head).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Client', 'Active projects', 'Open'])
+    expect(within(head).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Client', 'Active projects', 'Unbilled', 'Open'])
     expect(acme).toHaveTextContent('Ana Ruiz · ana@example.com')
     expect(within(acme).getByText('3')).not.toHaveClass('text-ink2')
     expect(harbor).toHaveTextContent('No email yet')

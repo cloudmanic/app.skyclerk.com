@@ -6,19 +6,21 @@
 
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { projectRowFixture } from '../../api/testing'
+import type { ProjectRow } from '../../api/types'
 import { renderScreen } from '../../test/render'
 import { fail, mockServer, page } from '../../test/server'
 import { at } from '../more/testData'
-import { ClientProjects, type ClientProject } from './ClientProjects'
+import { ClientProjects } from './ClientProjects'
 
 const PROJECTS = `GET ${at('/projects')}`
-const GUIDE: ClientProject = { id: 31, name: 'Brand guide', code: '', type: 'fixed_fee', month_seconds: 40500, unbilled_cents: 120000 }
-const SITE: ClientProject = { id: 32, name: 'Website refresh', code: 'WEB', type: 'time_materials', month_seconds: 0, unbilled_cents: 0 }
-const CARE: ClientProject = { id: 33, name: 'Care plan', code: '', type: 'non_billable', month_seconds: 3600, unbilled_cents: 0 }
-const OLD: ClientProject = { id: 34, name: 'Old logo', code: '', type: 'time_materials', month_seconds: 0, unbilled_cents: 5000 }
+const GUIDE = projectRowFixture({ id: 31, name: 'Brand guide', type: 'fixed_fee', month_seconds: 40500, unbilled_cents: 120000 })
+const SITE = projectRowFixture({ id: 32, name: 'Website refresh', code: 'WEB' })
+const CARE = projectRowFixture({ id: 33, name: 'Care plan', type: 'non_billable', month_seconds: 3600 })
+const OLD = projectRowFixture({ id: 34, name: 'Old logo', unbilled_cents: 5000 })
 
 /** Draws the projects of client 12. */
-function renderProjects(active: ClientProject[], archived: ClientProject[]) {
+function renderProjects(active: ProjectRow[], archived: ProjectRow[]) {
   const server = mockServer({ [PROJECTS]: (request) => page(request.query.status === 'archived' ? archived : active) })
   return { server, ...renderScreen(<ClientProjects clientId={12} />, { money: { currency: 'EUR', locale: 'de-DE' } }) }
 }

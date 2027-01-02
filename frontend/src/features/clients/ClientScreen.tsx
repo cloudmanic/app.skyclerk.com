@@ -23,6 +23,7 @@ import { addressLines, emailLink, personName, phoneLink } from '../more/contactF
 import { HeroPerson, ManagersOnly } from '../more/parts'
 import { formAddress, listAddress } from './addresses'
 import { useClientActions } from './clientActions'
+import { ClientProjects } from './ClientProjects'
 import { personLabel } from './people'
 
 const LOADING = 'Loading the client…'
@@ -121,7 +122,10 @@ function ClientPage({ client }: { client: Contact }) {
         <>
           <HeroPerson name={name} detail={<ClientReach client={client} />} url={client.avatar_url} big />
           <div className="mt-5 flex flex-wrap items-end gap-x-9 gap-y-5">
-            <div ref={buttons} className="flex flex-wrap items-center gap-2.5 lg:ml-auto">
+            {/* No invoice can be made yet, and a figure that is always nothing would say that everything is paid. */}
+            <ClientFigures client={client} hasInvoices={false} />
+            <div ref={buttons} className="flex flex-wrap items-center gap-2.5 max-lg:w-full lg:ml-auto">
+              <NewProjectLink client={client} />
               <PillLink to={form} icon={<Pencil size={17} strokeWidth={2.4} aria-hidden="true" />} data-testid="edit-client">
                 Edit
               </PillLink>
@@ -151,8 +155,11 @@ function ClientPage({ client }: { client: Contact }) {
         </Slip>
       )}
       <Columns className="max-lg:!grid-cols-1">
-        <ClientPeople client={client} form={form} />
-        <ClientAddress client={client} form={form} />
+        <ClientProjects clientId={client.id} />
+        <div className="flex min-w-0 flex-col gap-[26px]">
+          <ClientPeople client={client} form={form} />
+          <ClientAddress client={client} form={form} />
+        </div>
       </Columns>
     </Screen>
   )
@@ -185,16 +192,15 @@ function ClientReach({ client }: { client: Contact }) {
 }
 
 /**
- * What a client can still be billed for and what it owes. What is late is told in red, and only when there is some.
+ * What a client can still be billed for and, when the business has invoices, what it owes. What is late is told in red,
+ * and only when there is some.
  */
-export function ClientFigures({ client }: { client: Contact }) {
+export function ClientFigures({ client, hasInvoices = true }: { client: Contact; hasInvoices?: boolean }) {
   const cents = useCents()
   const { unbilled_cents: unbilled = 0, outstanding_cents: outstanding = 0, late_cents: late = 0 } = client
-  const items: TotalItem[] = [
-    { label: 'unbilled', text: cents(unbilled) },
-    { label: 'outstanding', text: cents(outstanding) },
-  ]
-  if (late > 0) items.push({ label: 'late', text: cents(late), flow: 'out' })
+  const items: TotalItem[] = [{ label: 'unbilled', text: cents(unbilled) }]
+  if (hasInvoices) items.push({ label: 'outstanding', text: cents(outstanding) })
+  if (hasInvoices && late > 0) items.push({ label: 'late', text: cents(late), flow: 'out' })
   return <TotalsStrip items={items} />
 }
 
