@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jinzhu/gorm"
+
+	"app.skyclerk.com/backend/library/day"
 )
 
 // Datastore interface
@@ -86,7 +88,7 @@ type Datastore interface {
 	ArchiveClient(accountId uint, contactId uint) error
 	RestoreClient(accountId uint, contactId uint) error
 	GetInvoiceRecipients(accountId uint, contactId uint) ([]Recipient, error)
-	FillClientFigures(accountId uint, clients []Client) error
+	FillClientFigures(accountId uint, clients []Client, now time.Time) error
 
 	// ClientPerson
 	AddClientPerson(person *ClientPerson) (bool, error)
@@ -129,11 +131,38 @@ type Datastore interface {
 	QueryTimeEntries(accountId uint, q TimeEntryQuery) ([]TimeEntry, int, error)
 	GetTimeTotals(accountId uint, filter TimeEntryFilter, groupBy string) (TimeTotals, error)
 	CreateTimeEntry(accountId uint, caller TimeCaller, input TimeEntryInput) (TimeEntry, bool, error)
-	UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput) error
+	UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput, now time.Time) error
 	DeleteTimeEntry(accountId uint, caller TimeCaller, id uint) error
+
+	// Timer
+	GetRunningTimer(accountId uint, userId uint) (*TimeEntry, error)
+	GetTimerAndDay(accountId uint, userId uint, date day.Day) (*TimeEntry, []TimeEntry, error)
+	StartTimer(accountId uint, caller TimeCaller, input TimerStart, now time.Time) (TimerChange, error)
+	ResumeTimeEntry(accountId uint, caller TimeCaller, id uint, input TimerResume, now time.Time) (TimerChange, error)
+	StopTimer(accountId uint, caller TimeCaller, input TimerStop, now time.Time) (stopped *TimeEntry, running *TimeEntry, err error)
+	EndTimer(accountId uint, userId uint, at time.Time) (*TimeEntry, error)
+	ConfirmTimer(accountId uint, caller TimeCaller, id uint, now time.Time) error
 
 	// TimeSettings
 	GetTimeSettings(accountId uint) (TimeSettings, error)
+
+	// Invoice
+	GetInvoiceSettings(accountId uint) (InvoiceSettings, error)
+	InvoiceDefaultsFor(accountId uint, contactId uint) (InvoiceDefaults, error)
+	GetInvoiceByAccountAndId(accountId uint, id uint) (Invoice, error)
+	GetInvoiceLines(accountId uint, invoiceId uint) ([]InvoiceLine, error)
+	GetInvoiceDetails(accountId uint, id uint, now time.Time) (InvoiceDetails, error)
+	DescribeInvoice(invoice Invoice, lines []InvoiceLine, now time.Time) (InvoiceDetails, error)
+	QueryInvoices(accountId uint, q InvoiceQuery) ([]InvoiceRow, int, error)
+	GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery, now time.Time) (InvoiceSummary, error)
+	GetDueByClient(accountId uint, now time.Time) (map[uint]ClientDue, error)
+	InvoicedForProjects(accountId uint, projectIds []uint) (map[uint]ProjectInvoiced, error)
+	PlanNewInvoice(accountId uint, userId uint, input InvoiceInput) (InvoicePlan, error)
+	CreateInvoice(accountId uint, userId uint, input InvoiceInput) (Invoice, bool, error)
+	PlanInvoiceUpdate(accountId uint, id uint, input InvoiceInput) (InvoicePlan, error)
+	UpdateInvoice(accountId uint, userId uint, id uint, input InvoiceInput) error
+	CheckInvoiceDelete(accountId uint, id uint) error
+	DeleteInvoice(accountId uint, id uint) error
 
 	// What time is worth
 	PriceTimeEntry(entry *TimeEntry) error

@@ -184,7 +184,8 @@ func (t *DB) GetUsersWhoSeeBooks(accountId uint) []User {
 
 //
 // ArchiveMember ends a person's access and keeps their row. It refuses the owner. Somebody who has no access
-// stays as they are, so it is safe to call twice.
+// stays as they are, so it is safe to call twice. A timer of the person stops and keeps its time, because nobody could
+// stop it later from their screen.
 //
 func (t *DB) ArchiveMember(accountId uint, userId uint) error {
 	return t.Transaction(func(tx Datastore) error {
@@ -203,6 +204,10 @@ func (t *DB) ArchiveMember(accountId uint, userId uint) error {
 		}
 
 		now := time.Now()
+
+		if _, err := tx.EndTimer(accountId, userId, now); err != nil {
+			return err
+		}
 
 		// Without access there may still be a row. Its first archive date stays.
 		if len(role) == 0 {

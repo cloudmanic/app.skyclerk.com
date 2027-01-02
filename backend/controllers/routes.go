@@ -101,6 +101,14 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.PUT("/:account/client-people/:id", t.UpdateClientPerson)
 		admin.DELETE("/:account/client-people/:id", t.DeleteClientPerson)
 
+		// Invoices
+		admin.GET("/:account/invoices", t.GetInvoices)
+		admin.GET("/:account/invoices/:id", t.GetInvoice)
+		admin.POST("/:account/invoices", t.CreateInvoice)
+		admin.PUT("/:account/invoices/:id", t.UpdateInvoice)
+		admin.DELETE("/:account/invoices/:id", t.DeleteInvoice)
+		admin.GET("/:account/invoice-summary", t.GetInvoiceSummary)
+
 		// Tasks
 		admin.GET("/:account/tasks", t.GetTasks)
 		admin.GET("/:account/tasks/:id", t.GetTask)
@@ -134,6 +142,14 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.PUT("/:account/time-entries/:id", t.UpdateTimeEntry)
 		apiV1.DELETE("/:account/time-entries/:id", t.DeleteTimeEntry)
 		apiV1.GET("/:account/time-totals", t.GetTimeTotals)
+
+		// Timer
+		apiV1.GET("/:account/timer", t.GetTimer)
+		apiV1.POST("/:account/timer/start", t.StartTimer)
+		apiV1.POST("/:account/timer/stop", t.StopTimer)
+		apiV1.POST("/:account/timer/confirm", t.ConfirmTimer)
+		apiV1.POST("/:account/time-entries/:id/resume", t.ResumeTimeEntry)
+		apiV1.GET("/:account/time-bootstrap", t.GetTimeBootstrap)
 
 		// Files
 		admin.POST("/:account/files", t.CreateFile)

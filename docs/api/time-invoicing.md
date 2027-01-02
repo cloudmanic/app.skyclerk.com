@@ -455,8 +455,8 @@ answers 400 `{"error": "Contact not found."}`, and a wrong field or wrong JSON a
 - `display_name` is the company name, or else the first and last name. Every `client: {id, name}` uses it.
 - `archived_at` is set for an archived client. A contact that is not a client never has it.
 - `active_project_count` is the number of projects that are not archived. `unbilled_cents` is work that is on no
-  invoice yet, `outstanding_cents` is what is due on open invoices, and `late_cents` is the part of it that is past its
-  due date. These three amounts are 0 until they can be calculated.
+  invoice yet, `outstanding_cents` is what is due on open invoices in the currency of the business, and `late_cents` is the
+  part of it that is past its due date. `unbilled_cents` is 0 until it can be calculated.
 
 #### `GET /contacts`
 
@@ -830,7 +830,7 @@ Every endpoint for one project returns it.
     { "user_id": 142, "name": "Sam Ortiz", "rate_cents": 9000, "budget_seconds": null }
   ],
   "active_task_count": 2,
-  "usage": { "time_entries": 42, "invoiced_entries": 30, "invoices": 0 },
+  "usage": { "time_entries": 42, "invoiced_entries": 30, "invoices": 2 },
   "budget": null,
   "archived_at": null,
   "created_by": { "id": 109, "name": "Jane Baker" },
@@ -850,8 +850,7 @@ Every endpoint for one project returns it.
   came.
 - `members` has only people with their own rate or hours budget here. It says nothing about who may track. People who
   left the business keep their row.
-- `usage` counts the time entries, those of them that are on an invoice, and the invoices. `invoices` is 0 until
-  invoices are built.
+- `usage` counts the time entries, those of them that are on an invoice, and the invoices with a line for the project.
 - `budget` is `null` until the spent and left amounts can be calculated.
 - `created_by` is `null` when nobody is known to have made the project.
 
@@ -1212,14 +1211,14 @@ owner who works alone and raises their rate must also change the projects that g
 
 - `GET POST /time-entries`
 - `GET PUT DELETE /time-entries/:id`
-- `POST /time-entries/:id/resume` — not built yet
+- `POST /time-entries/:id/resume`
 - `GET /time-totals`
-- `GET /timer` — not built yet
-- `POST /timer/start` — not built yet
-- `POST /timer/stop` — not built yet
-- `POST /timer/confirm` — not built yet
+- `GET /timer`
+- `POST /timer/start`
+- `POST /timer/stop`
+- `POST /timer/confirm`
 - `GET /timer-picker`
-- `GET /time-bootstrap` — not built yet
+- `GET /time-bootstrap`
 
 A time entry is one person, one project, one task, one day and a duration, with optional notes. A timer that runs is an
 entry too.
@@ -1276,7 +1275,10 @@ Every endpoint about time returns this shape:
 - `rate_cents`, `rate_source` and `amount_cents` are `null` for a `member`. That means "you may not see this". A `rate_cents`
   of 0 means that there is no rate. [What an hour is worth](#what-an-hour-is-worth) explains the three.
 - `amount_cents` is 0 for time that is not billable.
-- `stopped_at_limit` is true when a timer was cut off at 24 hours and nobody has saved the entry since.
+- `stopped_at_limit` is true when a timer was cut off at 24 hours and nobody has saved the entry since. Ask the person to
+  check the time.
+- `started_at` is when the first run of a timer began, and `ended_at` is when the last one stopped. With a break in between
+  they are further apart than `seconds`. Time that was typed has neither.
 - `is_billed` is true when the entry is on an invoice or was marked as billed by hand.
 - `invoice` is always `null` for now. Later it is `{"id": 31, "number": "HS-0042"}` for time on an invoice, and still `null`
   for a `member`.
@@ -1406,6 +1408,24 @@ the body. Entries are never joined, also not two with the same day, project and 
 
 The reply is 200 with the time entry.
 
+While a timer runs on the entry, the same call works and the timer goes on:
+
+- `seconds` is the counted time without the part that runs now. Send back the `seconds` you got, and no time is lost. Also
+  send `base_updated_at`: when somebody stopped the timer elsewhere, an old `seconds` would wipe the time of that run.
+- `timer_started_at` is when the present run began. Leave it out to keep it. The limits are those of `started_at` in
+  [`POST /timer/start`](#post-timerstart). `null` is an error, because only `/timer/stop` stops a timer.
+- `started_at` moves along when there is no earlier run with time, or when the new moment is before it.
+
+To set the time so far to what the person typed, with the [corrected clock](#how-to-draw-a-running-clock):
+
+| The person wants | Send |
+|---|---|
+| `seconds` or more | `seconds` as it is, and `timer_started_at` = now − (wanted − `seconds`) |
+| Less than `seconds` | `seconds` = wanted, and `timer_started_at` = now |
+
+This also takes idle time off a timer that goes on. To take it off and stop, use `stopped_at` in
+[`POST /timer/stop`](#post-timerstop).
+
 #### `DELETE /time-entries/:id`
 
 The reply is 204, also for an entry that was deleted before. A timer that runs on it is gone too. There is no undo.
@@ -1479,6 +1499,7 @@ Adds up time, so that a screen does not have to load every entry of a week or a 
 | 400 | `validation_failed` | `notes`: "The notes field is required." in a `PUT`, or "Notes can have up to 2,000 characters." |
 | 400 | `validation_failed` | `user_id`: "That person is not in this business." Also for somebody who is archived |
 | 400 | `validation_failed` | `external`: "The link must start with https:// or http://.", or "The outside item is too long." |
+| 400 | `validation_failed` | `timer_started_at` in a `PUT`: "This entry has no running timer.", "Use /timer/stop to stop a timer.", or a text of `started_at` in [the errors of the timer](#errors-of-the-timer) |
 | 400 | `invalid_parameter` | A parameter is wrong, `to` is before `from`, or the totals have no range or one of more than 366 days |
 | 403 | `forbidden` | A `member` asks for the time of somebody else, for `all`, or for an invoice |
 | 404 | `not_found` | No such entry in this business, it was deleted, or it is not the time of the `member` who asks |
@@ -1580,15 +1601,653 @@ Errors:
 | 401 | none | Not signed in, or not in this business |
 | 500 | `server_error` | A fault on our side. Keep using your copy |
 
+#### How a timer works
+
+A timer is a time entry with a `timer_started_at`. Nothing counts in the background. The time so far is always `seconds` +
+(now − `timer_started_at`), and a stop adds the second part to `seconds`. So a timer keeps the right time while every device
+is off.
+
+- A person has at most one timer in a business, whatever day it is on. Starting another one stops the first. Timers in two
+  businesses do not know about each other.
+- Everybody starts, resumes and confirms only their own timer. Owners and admins can also see and stop the one of somebody else.
+- Only the server works out how long a timer ran: whole seconds, never less than 0.
+- The entry stays on the `date` that the client sent, also when the timer runs past midnight. The server does not know what
+  today is for the person, so every call that needs a day asks for it.
+- An entry holds at most 86,400 seconds. A timer that ran longer is cut there when it stops: `stopped_at_limit` is then
+  true, and `ended_at` is when the day was full. Until then it is still running, with `running_seconds` cut in the same way.
+- A timer can always be stopped, also when its day was closed since.
+- Archiving a person stops their timer and keeps the time.
+- A moment that a client sends may be up to 2 minutes ahead of the server, and then counts as now. Moments are kept in whole
+  seconds.
+- The replies hold `server_time`, the clock of the server to the second. See
+  [How to draw a running clock](#how-to-draw-a-running-clock).
+
+#### `GET /timer`
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `user_id` | the caller | One id. Only an owner or admin may ask for somebody else |
+
+```json
+{
+  "timer": {
+    "id": 4815,
+    "date": "2027-03-02",
+    "seconds": 1800,
+    "is_running": true,
+    "timer_started_at": "2027-03-02T18:10:00Z",
+    "running_seconds": 754,
+    "…": "…"
+  },
+  "warn_at": "2027-03-03T04:10:00Z",
+  "server_time": "2027-03-02T18:22:34Z"
+}
+```
+
+- `timer` is a whole [time entry](#the-time-entry-object), shortened here and below. It is `null` when nothing runs.
+- `warn_at` is when to ask the person whether the timer still runs on purpose. Show the warning once the corrected clock is
+  past it. It is `null` when nothing runs, when the business wants no warning, and when the person confirmed this run.
+- The call only reads. It never stops or changes a timer.
+
+Ask again when the window gets the focus, after the device wakes up, and every 60 seconds while the window is visible. Send
+the `ETag` back as `If-None-Match`, and the reply is 304 without a body while nothing has changed. The time that passes does
+not change the `ETag`, and neither does a new name of the project or the client: the lists bring that. `Cache-Control` is
+`no-store`, because an old `server_time` would set your clock wrong. Keep the `ETag` and the reply yourself.
+
+#### `POST /timer/start`
+
+```json
+{
+  "client_uuid": "7d3f0c52-1a63-4f0c-8f0e-6f2a0d9a1b77",
+  "project_id": 5,
+  "task_id": 3,
+  "date": "2027-03-02",
+  "notes": "Contact page",
+  "started_at": null,
+  "external": null
+}
+```
+
+| Field | Rule |
+|---|---|
+| `project_id`, `task_id`, `date` | Required. `date` is today, as the person sees it |
+| `started_at` | When the work began, at most 24 hours ago. Left out or `null` = now |
+| `notes`, `external`, `client_uuid` | As in [`POST /time-entries`](#post-time-entries) |
+
+The reply is 201:
+
+```json
+{
+  "started": { "id": 4815, "is_running": true, "timer_started_at": "2027-03-02T18:10:00Z", "…": "…" },
+  "stopped": { "id": 4812, "is_running": false, "seconds": 5400, "…": "…" },
+  "warn_at": "2027-03-03T04:10:00Z",
+  "server_time": "2027-03-02T18:10:00Z"
+}
+```
+
+- `stopped` is the timer that ran until now, or `null`.
+- With a `started_at` in the past, the old timer stops at that moment, so that the two do not overlap. When the old one began
+  after that moment, it stops now and the overlap stays.
+- When the start is refused, the old timer goes on.
+- A repeat with the same `client_uuid` answers 200 with that entry as it is now, and changes nothing. It may have been
+  stopped or deleted since, so look at `started.is_running`. `stopped` is then `null`, also when the first call stopped
+  something: load the day again.
+
+#### `POST /timer/stop`
+
+```json
+{ "entry_id": 4815, "stopped_at": null }
+```
+
+Every field can be left out, and so can the body.
+
+| Field | Meaning |
+|---|---|
+| `entry_id` | Stop only when this entry is the one that runs. Always send it, so that an old screen cannot stop a timer that was started elsewhere |
+| `stopped_at` | When the work ended, not before `timer_started_at`. Left out or `null` = now |
+| `user_id` | Whose timer. Only an owner or admin may send somebody else |
+
+The reply is 200:
+
+```json
+{
+  "stopped": { "id": 4815, "is_running": false, "seconds": 2554, "ended_at": "2027-03-02T18:22:34Z", "…": "…" },
+  "timer": null,
+  "server_time": "2027-03-02T18:22:34Z"
+}
+```
+
+- When nothing runs, `stopped` and `timer` are both `null`. A second press or a repeat is never an error.
+- When another entry than `entry_id` runs, nothing stops: `stopped` is `null` and `timer` is the entry that runs. Draw that one.
+- A timer that is stopped within a second leaves an entry of 0 seconds. The person can delete it.
+
+#### `POST /timer/confirm`
+
+```json
+{ "entry_id": 4815 }
+```
+
+Says that a long timer is right. `warn_at` is then `null` on every device until the next start. The reply is 200 with the
+body of `GET /timer`. When the entry does not run any more, nothing changes, and the reply is 200 too. One that was deleted
+answers 404.
+
+#### `POST /time-entries/:id/resume`
+
+```json
+{ "date": "2027-03-02", "client_uuid": "c0a4e1b2-5a0e-4a55-8b57-1f3f3f0f6f21" }
+```
+
+`date` is required and is today, as the person sees it. Send a new `client_uuid` for every press. It is used only when a new
+entry is made.
+
+| The entry | What happens | `mode` | Status |
+|---|---|---|---|
+| Runs already | Nothing | `continued` | 200 |
+| Is on `date`, is not locked and has less than 24 hours | The same entry runs again and keeps its price | `continued` | 200 |
+| Anything else | A new entry on `date` with the same project, task, notes and outside item, 0 seconds and the price of now. The old one does not change | `copied` | 201, and 200 for a repeat |
+
+The reply is that of a start, with `mode`:
+
+```json
+{
+  "mode": "copied",
+  "started": { "id": 4820, "date": "2027-03-02", "seconds": 0, "is_running": true, "…": "…" },
+  "stopped": null,
+  "warn_at": "2027-03-03T04:30:00Z",
+  "server_time": "2027-03-02T18:30:00Z"
+}
+```
+
+- A repeat of `copied` with the same `client_uuid` gives the same new entry, as a repeated start does.
+- `continued` has nothing that tells a repeat from a new press. When a reply was lost and the timer was stopped elsewhere since,
+  sending it again starts the timer again. Look at `GET /timer` first when some time has passed.
+
+Time can only go on where new time may go. An archived project or task, a task that left the project and a closed day are
+refused as in a start, and the timer that runs goes on.
+
+#### `GET /time-bootstrap`
+
+Everything that a timer app needs when it starts, in one call. `GET /time-bootstrap?date=2027-03-02`, where `date` is required
+and is today, as the person sees it:
+
+```json
+{
+  "server_time": "2027-03-02T18:22:34Z",
+  "me": { "user_id": 109, "name": "Jane Baker", "role": "owner" },
+  "business": {
+    "id": 33,
+    "name": "Hilltop Studio",
+    "currency": "USD",
+    "locale": "en-US",
+    "time_zone": "America/Los_Angeles",
+    "week_start": "monday",
+    "active_members": 1
+  },
+  "settings": {
+    "time_format": "hhmm",
+    "timer_mode": "duration",
+    "rounding_mode": "none",
+    "rounding_minutes": 15,
+    "long_timer_enabled": true,
+    "long_timer_hours": 10,
+    "lock_date": "",
+    "updated_at": null
+  },
+  "timer": null,
+  "warn_at": null,
+  "picker": { "recent": [], "last_used": null, "clients": [], "truncated": false },
+  "entries": []
+}
+```
+
+- `settings` are the time settings of the business. `updated_at` is `null` while nobody has changed them.
+- `timer` and `warn_at` are as in `GET /timer`, for the caller.
+- `picker` is the body of [`GET /timer-picker`](#get-timer-picker) without a search.
+- `entries` are the caller's own entries of `date`, the oldest first, all of them.
+- When `active_members` is 1, hide everything about other people.
+
+#### How to draw a running clock
+
+1. With every reply that has a `server_time`, keep `offset` = `server_time` − the clock of the device. The corrected clock is
+   the clock of the device + `offset`. A device can be minutes wrong, so never compare its own clock with a moment of the API.
+2. Draw `seconds` + (corrected clock − `timer_started_at`), in whole seconds and never less than `seconds`. Work it out again
+   for every tick. Do not add 1 to the last value: a browser slows down the ticks of a window that is not visible.
+3. Stop at 86,400 seconds.
+4. Never send ticks. Call the API only when the person does something, and to ask for the timer as described in
+   [`GET /timer`](#get-timer).
+
+Use the corrected clock too for every moment that you send, such as `started_at` and `stopped_at`.
+
+#### Errors of the timer
+
+Those in the table of the time entries above, and:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | `started_at`: "A timer cannot start in the future." More than 2 minutes after the clock of the server |
+| 400 | `validation_failed` | `started_at`: "A timer can start at most 24 hours ago." |
+| 400 | `validation_failed` | `stopped_at`: "A timer cannot stop in the future.", or "A timer cannot stop before it started." |
+| 400 | `validation_failed` | `entry_id`: "The entry_id field is required." In `/timer/confirm` |
+| 400 | `invalid_parameter` | `user_id` of `GET /timer` is not one id, or `date` of `GET /time-bootstrap` is missing or wrong |
+| 403 | `forbidden` | A `member` sends the `user_id` of somebody else |
+| 403 | `forbidden` | An owner or admin resumes or confirms the entry of somebody else |
+
 ### Time settings
 
 - `GET PUT /time-settings` — not built yet
 
 ### Invoices
 
-- `GET POST /invoices` — not built yet
-- `GET PUT DELETE /invoices/:id` — not built yet
-- `GET /invoice-summary` — not built yet
+An invoice asks one client for money. It has a number, two days, lines, and if wanted a discount and up to two taxes.
+Everything here is for an owner or an admin; a `member` gets 403 `forbidden` on every call.
+
+- **A client of this API never calculates money.** A screen that shows totals while somebody types asks the server with
+  `preview: true`. Every amount is a whole number of cents.
+- `state` is stored: `draft`, `open` (sent, money is still due), `paid`, or `closed` (written off).
+- `display_status` is the word a person sees. The first row that fits decides:
+
+  | When | `display_status` |
+  |---|---|
+  | `draft` | `draft` |
+  | `closed` | `written_off` |
+  | `paid` | `paid` |
+  | `open`, and `due_date` is before today | `late` |
+  | `open`, and something was paid | `partial` |
+  | `open`, and the client looked at it after it was last sent | `viewed` |
+  | `open` | `sent` |
+
+- Today is the day in the time zone of the business. An invoice that is due today is not late. `days_late` counts from
+  the due date, and is 0 when `is_late` is false.
+- There is no credit note. A credit is a line with a negative price.
+
+Terms and the due date:
+
+| `terms` | `due_date` is | In words |
+|---|---|---|
+| `upon_receipt` | the issue date | Due on receipt |
+| `net_7`, `net_15`, `net_30`, `net_45`, `net_60` | that many days later | Net 7, Net 15, and so on |
+| `custom` | the day that was sent | the day alone |
+
+How the totals are worked out. Each step rounds half away from zero, and to a whole unit for a currency without cents:
+
+1. The amount of a line is `quantity` × `unit_price_cents`. `subtotal_cents` is the sum of the amounts.
+2. `discount_cents` is `discount_percent` of the subtotal.
+3. `tax_cents` is `tax_percent` of the lines with `taxed`, less their discount. It is worked out once on the sum, and not
+   for each line.
+4. `tax2_cents` is the same with `tax2_percent` and `taxed2`. With `tax2_compound`, the first tax on lines that have both is
+   part of what is taxed.
+5. `total_cents` is the subtotal, less the discount, plus the two taxes. `due_cents` is the total less what was paid.
+
+#### The invoice object
+
+`GET /invoices/412` answers:
+
+```json
+{
+  "id": 412,
+  "client_uuid": "5f0f6a52-7d1c-4b53-9d0a-2f2d1f1f6c11",
+  "number": "HS-0042",
+  "po_number": "PO-7781",
+  "subject": "Website refresh, January",
+  "state": "open",
+  "display_status": "partial",
+  "is_late": false,
+  "days_late": 0,
+  "client": { "id": 14, "name": "Acme Studio" },
+  "from": {
+    "name": "Hilltop Studio",
+    "address_line1": "410 Alder Street",
+    "address_line2": "Suite 3",
+    "city": "Newberg",
+    "state": "OR",
+    "zip": "97132",
+    "country": "United States",
+    "phone": "(503) 555-0142",
+    "email": "hello@hilltopstudio.example",
+    "website": "hilltopstudio.example",
+    "tax_id": "EIN 12-3456789",
+    "logo_url": "https://cdn.skyclerk.com/accounts/33/812_hilltop-logo.png?Expires=…",
+    "address_lines": ["410 Alder Street", "Suite 3", "Newberg, OR 97132"]
+  },
+  "to": {
+    "name": "Acme Studio",
+    "address_line1": "22 Mill Road",
+    "address_line2": "",
+    "city": "Portland",
+    "state": "OR",
+    "zip": "97201",
+    "country": "United States",
+    "address_lines": ["22 Mill Road", "Portland, OR 97201"]
+  },
+  "details_are_live": true,
+  "issue_date": "2027-02-01",
+  "due_date": "2027-03-03",
+  "terms": "net_30",
+  "currency": "USD",
+  "lines": [
+    {
+      "id": 901,
+      "position": 1,
+      "kind": "service",
+      "description": "[WEB] Website refresh — Design\nJan 4 – Jan 29, 2027",
+      "quantity": 12.5,
+      "unit_price_cents": 9500,
+      "amount_cents": 118750,
+      "taxed": true,
+      "taxed2": true,
+      "project": { "id": 5, "name": "Website refresh", "code": "WEB" },
+      "time": { "entry_count": 9, "seconds": 45000, "hours": 12.5 }
+    },
+    {
+      "id": 902,
+      "position": 2,
+      "kind": "service",
+      "description": "[WEB] Website refresh — Development\nJan 11 – Jan 28, 2027",
+      "quantity": 8,
+      "unit_price_cents": 11000,
+      "amount_cents": 88000,
+      "taxed": true,
+      "taxed2": true,
+      "project": { "id": 5, "name": "Website refresh", "code": "WEB" },
+      "time": { "entry_count": 4, "seconds": 28800, "hours": 8 }
+    },
+    {
+      "id": 903,
+      "position": 3,
+      "kind": "product",
+      "description": "Stock photos",
+      "quantity": 1,
+      "unit_price_cents": 4500,
+      "amount_cents": 4500,
+      "taxed": false,
+      "taxed2": true,
+      "project": null,
+      "time": null
+    }
+  ],
+  "discount_percent": 10,
+  "tax_name": "Sales tax",
+  "tax_percent": 8.25,
+  "tax2_name": "",
+  "tax2_percent": 0,
+  "tax2_compound": false,
+  "subtotal_cents": 211250,
+  "discount_cents": 21125,
+  "tax_cents": 15351,
+  "tax2_cents": 0,
+  "total_cents": 205476,
+  "paid_cents": 50000,
+  "due_cents": 155476,
+  "overpaid_cents": 0,
+  "refunded_cents": 0,
+  "notes": "Thank you for the work. Questions? Just reply to the email.",
+  "sent_at": "2027-02-01T17:20:05Z",
+  "first_viewed_at": "2027-02-01T18:02:44Z",
+  "last_viewed_at": "2027-02-09T16:31:10Z",
+  "view_count": 3,
+  "paid_at": null,
+  "paid_on": "",
+  "closed_at": null,
+  "pay_card": false,
+  "pay_ach": false,
+  "online_state": "none",
+  "online_payment": { "available": false, "methods": [], "reason": "not_configured" },
+  "payment_lock": null,
+  "reminders_off": false,
+  "source": "blank",
+  "created_by": { "id": 109, "name": "Jane Baker" },
+  "created_at": "2027-02-01T17:12:40Z",
+  "updated_at": "2027-02-10T19:44:02Z"
+}
+```
+
+- `client.name` is the name of the contact as it is now. `from` and `to` are what prints, and `to.name` is the name on paper.
+  While `details_are_live` is true they are live values too, which is always so for now.
+- `address_lines` is ready to draw: both lines, then `City, State Zip`, without the empty parts. The country is there only
+  when `from` and `to` have different ones.
+- `from.logo_url` works for 5 minutes, and is `null` without a logo.
+- `kind` is `service`, `product`, `expense`, `fee` or `other`. The first line of a `description` is its title.
+- `lines[].project` is `null` for a line without a project. `lines[].time` is the tracked time behind the line, and `null`
+  when there is none. Its `seconds` are the rounded time.
+- `currency` is the one the business had when the invoice was made. It never changes.
+- `due_cents` is never below 0. `overpaid_cents` is what was paid too much.
+- `paid_on` is the day of the last payment, and `""` until the invoice is paid. `paid_at` is when Skyclerk learned it.
+- `source` says what the invoice was made from. It is always `blank` for now. So are `pay_card` and `pay_ach` `false`,
+  `online_state` `none`, `payment_lock` `null`, and `online_payment` as above, until an invoice can be paid online.
+- `created_by` is `null` when nobody is known to have made the invoice.
+
+#### `GET /invoices`
+
+The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `state` | all | One or more, separated by commas: `draft`, `open`, `paid`, `closed` |
+| `display_status` | all | One or more: `draft`, `sent`, `viewed`, `partial`, `late`, `paid`, `written_off` |
+| `client_id` | all | One client, or several separated by commas |
+| `project_id` | all | One or more. Invoices that have a line for one of these projects |
+| `from`, `to` | none | The issue date, both days included. Each can be used alone |
+| `search` | none | Part of the number, the subject or the name of the client |
+| `order` | `issue_date` | `issue_date`, `due_date`, `number`, `client`, `total_cents`, `due_cents`, `paid_on`, `updated_at`, `id` |
+| `sort` | `desc` | `asc`, `desc` |
+
+An invoice has to match every filter that is sent. `number` sorts `HS-9` before `HS-10`. Of two invoices that are equal in
+the order, the newest comes first. A deleted invoice does not show up with `updated_since`.
+
+A row has no lines, no addresses and no notes:
+
+```json
+[
+  {
+    "id": 412,
+    "number": "HS-0042",
+    "client": { "id": 14, "name": "Acme Studio" },
+    "subject": "Website refresh, January",
+    "state": "open",
+    "display_status": "partial",
+    "is_late": false,
+    "days_late": 0,
+    "issue_date": "2027-02-01",
+    "due_date": "2027-03-03",
+    "terms": "net_30",
+    "currency": "USD",
+    "total_cents": 205476,
+    "paid_cents": 50000,
+    "due_cents": 155476,
+    "paid_on": "",
+    "closed_at": null,
+    "sent_at": "2027-02-01T17:20:05Z",
+    "last_viewed_at": "2027-02-09T16:31:10Z",
+    "online_state": "none",
+    "updated_at": "2027-02-10T19:44:02Z"
+  }
+]
+```
+
+#### `GET /invoices/:id`
+
+One invoice, in any state.
+
+#### `POST /invoices`
+
+Makes a draft. Only `client_id` and `issue_date` are required.
+
+```json
+{
+  "client_uuid": "5f0f6a52-7d1c-4b53-9d0a-2f2d1f1f6c11",
+  "preview": false,
+  "client_id": 14,
+  "issue_date": "2027-02-01",
+  "number": "HS-0042",
+  "po_number": "PO-7781",
+  "subject": "Website refresh, January",
+  "terms": "net_30",
+  "notes": "Thank you for the work. Questions? Just reply to the email.",
+  "discount_percent": 10,
+  "tax_name": "Sales tax",
+  "tax_percent": 8.25,
+  "tax2_name": "",
+  "tax2_percent": 0,
+  "tax2_compound": false,
+  "lines": [
+    {
+      "kind": "service",
+      "description": "Design\nHome page and two inner pages",
+      "quantity": 12.5,
+      "unit_price_cents": 9500,
+      "taxed": true,
+      "taxed2": true,
+      "project_id": 5
+    }
+  ]
+}
+```
+
+The reply is 201 with the invoice, or 200 with the first one when the `client_uuid` was used before.
+
+- **A field that is missing or `null` gets its default. A field that is there is used as it is, also when it is `0` or
+  `""`.** So "no tax on this one" is `tax_percent: 0`.
+- The defaults are: `terms` `net_30`, no discount, no tax, and blank texts. For a line: `kind` `service`, `quantity` 1,
+  `unit_price_cents` 0, `taxed` and `taxed2` true, and no project.
+- Send `due_date` only with `terms: "custom"`. With other terms it is an error, and is not ignored.
+- **Send `number` only when a person typed one.** Without it the server takes the next free number when it saves, so two
+  open tabs never get the same one.
+- A new line with a blank description and a price of 0 is skipped, so an empty last row of a form does no harm.
+- A tax above 0 without a name is called "Tax", and the second one "Tax 2".
+- A line break in `subject`, `po_number` or the name of a tax becomes a space.
+- Totals, `state`, `currency`, `source` and every other field of the server are ignored when they are sent.
+- The contact becomes a client. An archived client, or an archived project on a line, is fine.
+
+Numbers:
+
+- The next number is the prefix of the business with the highest number so far, plus 1. Gaps are not filled. The number of
+  a deleted invoice is free, and the highest one is offered again.
+- Somebody can type any number that is not taken, up to 30 characters. Two numbers are the same only when every letter is.
+- A typed number with the prefix of the business, and not below the next number, moves the series: after `HS-00500` comes
+  `HS-00501`. Any other typed number changes nothing.
+- A number that is typed for the very first invoice also sets the prefix, unless the numbering was set before. A later
+  change of that number does not change the prefix.
+
+#### `preview: true`
+
+On `POST` and on `PUT`. The reply is 200 with the invoice as it would be: with the defaults, a number and the totals.
+Nothing is saved, no number is used up, and `client_uuid` is ignored.
+
+- On `POST`, `id`, `created_at`, `updated_at` and the ids of the lines are `null`. On `PUT`, lines that exist keep their ids.
+- What is wrong with the fields comes back beside the totals, in an extra object `problems`, with the keys and the messages
+  of `errors` in a 400. It is `{}` when all is well.
+- A line with a problem still counts, as long as its amount can be worked out. A percentage that is wrong counts as 0.
+- To start a form, ask with only `client_id`, `issue_date` and `lines: []`.
+- Wrong JSON, an unknown client, a role and a state that forbid it still answer with an error.
+- A number that is taken, and a total below zero or below what was paid, are not in `problems`. Only the save refuses them.
+
+#### `PUT /invoices/:id`
+
+The body of `POST` without `client_uuid`, plus the ids of the lines. The reply is 200 with the invoice.
+
+```json
+{
+  "client_id": 14,
+  "number": "HS-0042",
+  "issue_date": "2027-02-01",
+  "terms": "custom",
+  "due_date": "2027-02-20",
+  "lines": [
+    { "id": 902, "kind": "service", "description": "Development", "quantity": 8, "unit_price_cents": 11000, "project_id": 5 },
+    { "kind": "service", "description": "Hosting, one year", "quantity": 1, "unit_price_cents": 12000, "project_id": null }
+  ]
+}
+```
+
+- Everything is replaced. A missing text becomes blank and a missing percentage 0.
+- `client_id`, `number`, `issue_date`, `terms` and `lines` must be there. `"lines": []` removes every line.
+- `lines` is the whole list, in the order in which it prints. A line with an `id` keeps it. **A line that is not in the list
+  is deleted, and its tracked time is unbilled again.** Changing a line never changes the time behind it.
+- When two people save the same invoice, the last one wins.
+
+What can change depends on the state:
+
+| State | What can change |
+|---|---|
+| `draft` | Everything. The client only while no line that stays holds tracked time, and each line needs a project of the new client, or none |
+| `open` | Everything but the client |
+| `paid` | `subject`, `notes` and `po_number`. With `edit_paid: true`, the same as `open` |
+| `closed` | Nothing |
+
+- On a paid invoice, a field that is sent as it is stored is fine. One that differs is 409 `invoice_paid`, so that a screen
+  can ask first and then send `edit_paid: true`.
+- After each save, an invoice with nothing due is `paid`, and one with something due is `open`. So a larger total on a paid
+  invoice opens it again. Drafts stay drafts.
+
+#### `DELETE /invoices/:id`
+
+The reply is 204. An invoice in any state can be deleted while it has no payments. Its lines go too, its tracked time is
+unbilled again, and its number is free. There is no undo. The client, the projects and the time stay.
+
+#### `GET /invoice-summary`
+
+The figures for the top of a list.
+
+| Parameter | Default | Values |
+|---|---|---|
+| `from`, `to` | 1 January and today | The days of `paid`. Send both or neither |
+| `client_id` | all | One client. Then every figure is about that client |
+
+```json
+{
+  "currency": "USD",
+  "today": "2027-02-12",
+  "open": { "count": 4, "due_cents": 612976 },
+  "late": { "count": 1, "due_cents": 84000 },
+  "draft": { "count": 2, "total_cents": 190000 },
+  "paid": { "from": "2027-01-01", "to": "2027-02-12", "count": 3, "amount_cents": 437500 },
+  "other_currency_count": 0
+}
+```
+
+- `open` holds the late invoices too, and `late` is that part of it. Drafts are in neither.
+- `paid` is the money that came in on these days, whatever the issue date, and `count` is the number of payments. Both are 0
+  until payments can be recorded.
+- The sums hold only invoices in the present currency of the business. `other_currency_count` is the number of drafts and
+  open invoices that were left out for that.
+
+#### Errors
+
+All problems of one request come together in `errors`. A problem of a line has its place in the list that was sent, counted
+from 0, such as `lines.2.description`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | See the next table |
+| 400 | `invalid_parameter` | An unknown state, status or order, a day that does not exist, or only one of the two days of the summary |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such invoice in this business |
+| 409 | `duplicate` | The typed number is taken. `details` is `{"field": "number", "suggested_number": "HS-0044"}` |
+| 409 | `invoice_closed` | `PUT`: the invoice is written off |
+| 409 | `invoice_paid` | `PUT` without `edit_paid`: a field differs that a paid invoice keeps. `details` is `{"fields": ["lines"]}` |
+| 409 | `in_use` | `DELETE`: the invoice has payments. `details` is `{"payments": 1}` |
+| 422 | `total_below_zero` | The total would be less than zero |
+| 422 | `total_below_paid` | The total changes and would be less than what was paid. `details` is `{"paid_cents": 50000, "minimum_total_cents": 50000}` |
+
+| Field | Rule |
+|---|---|
+| `client_id` | A contact of this business. See the table of `PUT` for when it can change |
+| `number` | 1 to 30 characters on one line |
+| `issue_date` | Any day, past or future |
+| `due_date` | A day with `custom` terms, not before `issue_date`. Left out or blank with any other terms |
+| `terms` | A value from the table above |
+| `po_number`, `subject`, `tax_name`, `tax2_name`, `notes` | At most 60, 200, 40, 40 and 5,000 characters |
+| `discount_percent`, `tax_percent`, `tax2_percent` | 0 to 100, with up to 3 decimals. `tax2_percent` needs a `tax_percent` above 0 |
+| `lines` | At most 1,000 |
+| `lines.N.id` | A line of this invoice, once |
+| `lines.N.kind` | A value from the list above |
+| `lines.N.description` | 1 to 5,000 characters |
+| `lines.N.quantity` | 0 to 999999.99, with up to 2 decimals |
+| `lines.N.unit_price_cents` | The price, the amount of the line and the subtotal are each at most 1000000000000, above or below 0. Whole hundreds for a currency without cents |
+| `lines.N.project_id` | A project of this client |
+
+Other calls on invoices:
+
 - `POST /invoice-from-time` — not built yet
 - `GET /invoices/:id/pdf` — not built yet
 - `GET /invoices/:id/events` — not built yet

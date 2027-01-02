@@ -77,6 +77,11 @@ func NewTestDB(dbName string) (*DB, string, error) {
 	// Run doMigrations
 	doMigrations(db)
 
+	if err := createOneTimerIndex(db); err != nil {
+		services.Error(err)
+		log.Fatal(err)
+	}
+
 	// Clear all tables.
 	truncateAllTables(db)
 
@@ -119,6 +124,9 @@ func truncateAllTables(db *gorm.DB) {
 	db.Exec("DELETE FROM Contacts;")
 	db.Exec("DELETE FROM client_people;")
 	db.Exec("DELETE FROM Categories;")
+	db.Exec("DELETE FROM invoice_lines;")
+	db.Exec("DELETE FROM invoices;")
+	db.Exec("DELETE FROM invoice_settings;")
 	db.Exec("DELETE FROM time_entries;")
 	db.Exec("DELETE FROM time_settings;")
 	db.Exec("DELETE FROM project_members;")

@@ -38,6 +38,7 @@ var (
 type Controller struct {
 	db        models.Datastore
 	jobRunner JobRunner
+	clock     func() time.Time // Nil = the clock of the server. Only tests set it
 }
 
 type ValidateRequest interface {
@@ -49,6 +50,17 @@ type ValidateRequest interface {
 //
 func (t *Controller) SetDB(db models.Datastore) {
 	t.db = db
+}
+
+//
+// now returns the time. What goes into one reply or one change should come from one call, so that it is about one moment.
+//
+func (t *Controller) now() time.Time {
+	if t.clock != nil {
+		return t.clock()
+	}
+
+	return time.Now()
 }
 
 //

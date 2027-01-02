@@ -46,6 +46,12 @@ var openRoutes = []string{
 	"PUT /time-entries/:id",
 	"DELETE /time-entries/:id",
 	"GET /time-totals",
+	"GET /timer",
+	"POST /timer/start",
+	"POST /timer/stop",
+	"POST /timer/confirm",
+	"POST /time-entries/:id/resume",
+	"GET /time-bootstrap",
 }
 
 // adminRoutes are the routes that answer 403 to a member.
@@ -92,6 +98,12 @@ var adminRoutes = []string{
 	"POST /contacts/:id/people",
 	"PUT /client-people/:id",
 	"DELETE /client-people/:id",
+	"GET /invoices",
+	"GET /invoices/:id",
+	"POST /invoices",
+	"PUT /invoices/:id",
+	"DELETE /invoices/:id",
+	"GET /invoice-summary",
 	"GET /tasks",
 	"GET /tasks/:id",
 	"POST /tasks",
@@ -134,6 +146,7 @@ type roleTest struct {
 	router *gin.Engine
 	app    models.Application
 	tokens map[uint]string
+	api    *Controller
 
 	owner  models.User
 	admin  models.User
@@ -164,15 +177,15 @@ func newRoleTest(t *testing.T) *roleTest {
 	s.join(33, s.admin, models.RoleAdmin)
 	s.join(33, s.member, models.RoleMember)
 
-	c := &Controller{}
-	c.SetDB(db)
+	s.api = &Controller{}
+	s.api.SetDB(db)
 
 	gin.SetMode("release")
 	gin.DisableConsoleColor()
 
 	s.router = gin.New()
-	s.router.Use(c.ParamValidateMiddleware())
-	c.DoRoutes(s.router)
+	s.router.Use(s.api.ParamValidateMiddleware())
+	s.api.DoRoutes(s.router)
 
 	return s
 }

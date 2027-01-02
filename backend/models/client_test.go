@@ -394,11 +394,52 @@ func TestFillClientFigures01(t *testing.T) {
 	other := addContact(t, s.db, Contact{Name: "Northwind"})
 
 	clients := []Client{{Contact: other}, {Contact: s.acme}}
-	st.Expect(t, s.db.FillClientFigures(33, clients), nil)
+	st.Expect(t, s.db.FillClientFigures(33, clients, time.Now()), nil)
 	st.Expect(t, clients[0].ActiveProjectCount, 0)
 	st.Expect(t, clients[1].ActiveProjectCount, 2)
 	st.Expect(t, clients[1].UnbilledCents, int64(0))
-	st.Expect(t, s.db.FillClientFigures(33, nil), nil)
+	st.Expect(t, s.db.FillClientFigures(33, nil, time.Now()), nil)
+}
+
+//
+// TestFillClientFigures02 - a client shows what its open invoices still bring in, and the late part of it.
+//
+func TestFillClientFigures02(t *testing.T) {
+	s := newInvoiceTest(t)
+	s.worth(900)
+	s.write(s.worth(5000).Id, map[string]interface{}{"state": InvoiceOpen, "due_date": Account{}.Today(time.Now())})
+	s.write(s.worth(700).Id, map[string]interface{}{"state": InvoiceOpen, "due_date": Account{}.Today(time.Now()).AddDays(-1)})
+
+	clients := []Client{{Contact: addContact(t, s.db, Contact{Name: "Northwind"})}, {Contact: s.acme}}
+	st.Expect(t, s.db.FillClientFigures(33, clients, time.Now()), nil)
+	st.Expect(t, []int64{clients[0].OutstandingCents, clients[0].LateCents}, []int64{0, 0})
+	st.Expect(t, []int64{clients[1].OutstandingCents, clients[1].LateCents}, []int64{5700, 700})
+}
+
+//
+// TestDeleteContactWithInvoice01 - a client with an invoice stays, and can still be archived.
+//
+func TestDeleteContactWithInvoice01(t *testing.T) {
+	s := newInvoiceTest(t)
+	northwind := addContact(t, s.db, Contact{Name: "Northwind", IsClient: true})
+	invoice := s.bill(func(i *InvoiceInput) { i.ClientId = &northwind.Id })
+
+	err := s.db.DeleteContactByAccountAndId(33, northwind.Id)
+	expectRefusal(t, err, 409, "in_use")
+	st.Expect(t, err.(*apperr.Error).Details, map[string]interface{}{"projects": 0, "time_entries": 0, "invoices": 1})
+	st.Expect(t, s.db.ArchiveClient(33, northwind.Id), nil)
+
+	// The last bill often comes after the work.
+	s.bill(func(i *InvoiceInput) { i.ClientId = &northwind.Id })
+
+	use, err := s.db.GetContactUse(34, northwind.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, use.Invoices, 0)
+
+	st.Expect(t, s.db.DeleteInvoice(33, invoice.Id), nil)
+	expectRefusal(t, s.db.DeleteContactByAccountAndId(33, northwind.Id), 409, "in_use")
+	st.Expect(t, s.db.DeleteInvoice(33, invoice.Id+1), nil)
+	st.Expect(t, s.db.DeleteContactByAccountAndId(33, northwind.Id), nil)
 }
 
 /* End File */
