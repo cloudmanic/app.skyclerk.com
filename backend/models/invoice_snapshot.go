@@ -60,7 +60,7 @@ type InvoiceReceiver struct {
 type PrintedParties struct {
 	From       InvoiceSender
 	To         InvoiceReceiver
-	LogoFileId uint // For a document that draws the logo itself. 0 = no logo
+	LogoFileId uint // For a document that draws the logo itself. 0 = no logo. The file can be gone, and LogoUrl is nil then
 	AreLive    bool // What the business and the client are now, and not what the invoice was sent with
 }
 
@@ -172,9 +172,14 @@ func (i Invoice) storedParties() (from InvoiceFromSnapshot, to InvoiceToSnapshot
 }
 
 //
-// keepParties puts what the business and the client are now on an invoice, which stays what its readers see.
+// keepParties puts what the business and the client are now on an invoice, which stays what its readers see. Without a client
+// it is an error, because nobody could fill in the blank later.
 //
 func (i *Invoice) keepParties(db Datastore) error {
+	if _, err := db.FindContact(i.AccountId, i.ContactId); err != nil {
+		return err
+	}
+
 	from, to, err := liveParties(db, *i)
 
 	if err != nil {

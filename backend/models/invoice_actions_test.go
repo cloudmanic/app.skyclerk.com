@@ -351,6 +351,12 @@ func TestCheckInvoiceAction01(t *testing.T) {
 
 	_, err = s.db.CheckInvoiceAction(34, invoice.Id, InvoiceActionMarkSent)
 	expectRefusal(t, err, 404, "not_found")
+
+	// The other actions have no state to check here.
+	for _, action := range []string{InvoiceActionEdit, InvoiceActionSend, InvoiceActionDelete, "x"} {
+		_, err = s.db.CheckInvoiceAction(33, invoice.Id, action)
+		st.Expect(t, err.Error(), action+" does not change the state of an invoice")
+	}
 }
 
 //
@@ -397,6 +403,21 @@ func TestInvoiceActions02(t *testing.T) {
 	expectRefusal(t, invoiceFacts{invoice: Invoice{State: InvoicePaid, TotalCents: 5}, payments: payments}.checkMarkDraft(), 409, "wrong_state")
 	expectRefusal(t, invoiceFacts{invoice: Invoice{State: InvoiceClosed}, payments: payments}.checkMarkDraft(), 409, "wrong_state")
 	st.Expect(t, invoiceFacts{invoice: Invoice{State: InvoiceOpen}}.checkMarkDraft(), nil)
+}
+
+//
+// TestWriteOffInvoice01 - the history gets what was still due, and not the total, with the reason.
+//
+func TestWriteOffInvoice01(t *testing.T) {
+	s := newInvoiceTest(t)
+	now := time.Date(2027, 2, 12, 20, 0, 0, 0, time.UTC)
+	invoice := s.worth(5000)
+	st.Assert(t, s.db.MarkInvoiceSentByHand(33, s.owner.Id, invoice.Id, now), nil)
+	s.write(invoice.Id, map[string]interface{}{"paid_cents": 2000, "due_cents": 3000})
+	events := s.hearEvents()
+
+	st.Expect(t, s.db.WriteOffInvoice(33, s.owner.Id, invoice.Id, "Client went out of business", now), nil)
+	st.Expect(t, events.take(), []string{fmt.Sprintf(`%d written_off by %d {"amount_cents":3000,"note":"Client went out of business"}`, invoice.Id, s.owner.Id)})
 }
 
 //
@@ -552,6 +573,15 @@ func TestDuplicateInvoice02(t *testing.T) {
 		st.Expect(t, copied.DueDate, row.dueOn)
 		st.Expect(t, copied.Terms, row.terms)
 	}
+
+	// The totals follow the currency of the copy, which has no cents here, and not the one of the business.
+	yen := s.bill(func(i *InvoiceInput) {
+		i.Lines = []InvoiceLineInput{{Description: new("Design"), Quantity: new(1.5), UnitPriceCents: cents(300)}}
+	})
+	st.Assert(t, s.write(yen.Id, map[string]interface{}{"currency": "JPY"}).TotalCents, int64(450))
+	copied, _, err := s.db.DuplicateInvoice(33, s.owner.Id, yen.Id, InvoiceCopyInput{IssueDate: new("2027-03-01")})
+	st.Expect(t, err, nil)
+	st.Expect(t, fmt.Sprint(copied.Currency, copied.TotalCents, copied.DueCents), "JPY500 500")
 
 	// Every field that is wrong has its message, and the last days of the calendar have no due date.
 	invoice := s.bill(nil)

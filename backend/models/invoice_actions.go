@@ -7,6 +7,7 @@
 package models
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -117,15 +118,16 @@ func InvoiceActions(db Datastore, invoice Invoice, lines int) ([]string, error) 
 // when the invoice was sent before, and then changes nothing.
 //
 // Call it inside a transaction. It reads the invoice again, because the caller may have read it before that transaction
-// began. It records no event: the caller does that, when the result is true, because only the caller knows what happened.
+// began. When the transaction fails later, invoice says more than is stored, so do not show it then. It records no event: the
+// caller does that, when the result is true, because only the caller knows what happened.
 //
 func MarkInvoiceSent(tx Datastore, invoice *Invoice, now time.Time) (bool, error) {
 	return moveInvoice(tx, invoice, InvoiceActionMarkSent, now)
 }
 
 //
-// CheckInvoiceAction says whether one of the four moves would change an invoice. It is false for a repeat, and an error when
-// the invoice does not allow the move.
+// CheckInvoiceAction says whether an action that changes the state (mark_sent, mark_draft, write_off or reopen) would change
+// an invoice. It is false for a repeat, and an error when the invoice does not allow it.
 //
 func (t *DB) CheckInvoiceAction(accountId uint, id uint, action string) (bool, error) {
 	facts, err := findInvoiceFacts(t, accountId, id)
@@ -210,7 +212,11 @@ func findInvoiceFacts(db Datastore, accountId uint, id uint) (invoiceFacts, erro
 // needs says whether a move would change the invoice. It is an error when the invoice does not allow it.
 //
 func (f invoiceFacts) needs(action string) (bool, error) {
-	move := invoiceMoves[action]
+	move, found := invoiceMoves[action]
+
+	if !found {
+		return false, errors.New(action + " does not change the state of an invoice")
+	}
 
 	if move.isDone(f.invoice) {
 		return false, nil

@@ -35,32 +35,23 @@ func (i *invoiceCopyInput) Validate(db models.Datastore, action string, userId u
 // MarkInvoiceSent marks a draft as sent for an owner who gives it to the client by hand. Skyclerk sends nothing.
 //
 func (t *Controller) MarkInvoiceSent(c *gin.Context) {
-	t.moveInvoice(c, models.InvoiceActionMarkSent, t.db.MarkInvoiceSentByHand)
+	t.moveInvoice(c, models.InvoiceActionMarkSent, nil, t.db.MarkInvoiceSentByHand)
 }
 
 //
 // MarkInvoiceDraft takes a sent invoice back to draft.
 //
 func (t *Controller) MarkInvoiceDraft(c *gin.Context) {
-	t.moveInvoice(c, models.InvoiceActionMarkDraft, t.db.MarkInvoiceDraft)
+	t.moveInvoice(c, models.InvoiceActionMarkDraft, nil, t.db.MarkInvoiceDraft)
 }
 
 //
 // WriteOffInvoice closes an invoice whose money nobody expects any more. The body, with a note, can be left out.
 //
 func (t *Controller) WriteOffInvoice(c *gin.Context) {
-	if _, ok := t.findInvoice(c); !ok {
-		return
-	}
-
 	input := models.InvoiceWriteOffInput{}
-	allowNoBody(c)
 
-	if !t.bindAndValidate(c, &input, "update") {
-		return
-	}
-
-	t.moveInvoice(c, models.InvoiceActionWriteOff, func(accountId uint, userId uint, id uint, now time.Time) error {
+	t.moveInvoice(c, models.InvoiceActionWriteOff, &input, func(accountId uint, userId uint, id uint, now time.Time) error {
 		return t.db.WriteOffInvoice(accountId, userId, id, input.Note, now)
 	})
 }
@@ -69,7 +60,7 @@ func (t *Controller) WriteOffInvoice(c *gin.Context) {
 // ReopenInvoice makes an invoice that was written off one that is owed again.
 //
 func (t *Controller) ReopenInvoice(c *gin.Context) {
-	t.moveInvoice(c, models.InvoiceActionReopen, t.db.ReopenInvoice)
+	t.moveInvoice(c, models.InvoiceActionReopen, nil, t.db.ReopenInvoice)
 }
 
 //
@@ -104,9 +95,10 @@ func (t *Controller) DuplicateInvoice(c *gin.Context) {
 
 //
 // moveInvoice brings the invoice in the address to another state and answers with it. An invoice that is there already stays
-// as it is and gets the same reply, so a client can send the request again.
+// as it is and gets the same reply, so a client can send the request again. The body is read into input after the state is
+// checked. Nil = the action has no body.
 //
-func (t *Controller) moveInvoice(c *gin.Context, action string, move invoiceMover) {
+func (t *Controller) moveInvoice(c *gin.Context, action string, input ValidateRequest, move invoiceMover) {
 	accountId := uint(c.MustGet("accountId").(int))
 	id, ok := idInAddress(c)
 
@@ -116,8 +108,16 @@ func (t *Controller) moveInvoice(c *gin.Context, action string, move invoiceMove
 
 	needed, err := t.db.CheckInvoiceAction(accountId, id, action)
 
-	// As in UpdateInvoice, a check that uses the network belongs between the two. The move checks the state again, because
-	// it can have changed since.
+	if err == nil && needed && input != nil {
+		allowNoBody(c)
+
+		if !t.bindAndValidate(c, input, "update") {
+			return
+		}
+	}
+
+	// As in UpdateInvoice, a check that uses the network belongs here. The move checks the state again, because it can have
+	// changed since.
 	if err == nil && needed {
 		err = move(accountId, uint(c.MustGet("userId").(int)), id, t.now())
 	}

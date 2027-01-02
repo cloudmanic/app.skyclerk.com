@@ -2245,7 +2245,8 @@ For somebody who gives the invoice to the client without Skyclerk, such as on pa
 #### `POST /invoices/:id/write-off`
 
 For money that nobody expects any more. The body can say why: `{"note": "Client went out of business"}`, at most 1,000
-characters. The note is for the history of the invoice, which is not built yet. It is not in the reply.
+characters. The note is for the history of the invoice and is not in the reply. That history is not built yet, and until then
+the note is checked but not kept.
 
 - `closed_at` becomes the time now. `due_cents` keeps the amount that was given up, and no figure of what is owed counts it.
 - Payments stay, tracked time stays billed, and the ledger does not change.

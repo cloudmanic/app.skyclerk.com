@@ -133,6 +133,17 @@ func TestInvoiceParties02(t *testing.T) {
 }
 
 //
+// TestKeepParties01 - an invoice whose client is gone is not sent, because its copy would stay blank.
+//
+func TestKeepParties01(t *testing.T) {
+	s := newInvoiceTest(t)
+	invoice := s.worth(5000)
+	st.Assert(t, s.db.New().Where("ContactsId = ?", s.acme.Id).Delete(&Contact{}).Error, nil)
+	expectRefusal(t, s.db.MarkInvoiceSentByHand(33, s.owner.Id, invoice.Id, time.Now()), 404, "not_found")
+	st.Expect(t, s.stored(invoice.Id).State, InvoiceDraft)
+}
+
+//
 // TestInvoiceParties03 - a key that a stored copy does not have is blank and not the value of today. A logo whose file is
 // gone has no link, and a copy that cannot be read is a fault and not a blank page.
 //

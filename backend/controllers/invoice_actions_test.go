@@ -19,6 +19,21 @@ import (
 	"app.skyclerk.com/backend/models"
 )
 
+// writeOffStore notes what a write-off is asked to do, because the note is in no reply.
+type writeOffStore struct {
+	models.Datastore
+	calls []string
+}
+
+//
+// WriteOffInvoice notes the call and does it.
+//
+func (w *writeOffStore) WriteOffInvoice(accountId uint, userId uint, id uint, note string, now time.Time) error {
+	w.calls = append(w.calls, fmt.Sprintf("%d %d %d %s", accountId, userId, id, note))
+
+	return w.Datastore.WriteOffInvoice(accountId, userId, id, note, now)
+}
+
 // oneLine is a line of 50.00 for the body of an invoice.
 const oneLine = `,"lines":[{"description":"Design","unit_price_cents":5000}]`
 
@@ -282,6 +297,21 @@ func TestWriteOff01(t *testing.T) {
 
 	s.now = s.now.Add(time.Hour)
 	st.Expect(t, s.act(200, id, "write-off", "").Raw, reply.Raw)
+}
+
+//
+// TestWriteOff02 - the note and the person reach the model. The state counts before the note, and a repeat asks for nothing.
+//
+func TestWriteOff02(t *testing.T) {
+	s := newInvoicesTest(t)
+	id := idOf(s.bill(oneLine))
+	store, tooLong := &writeOffStore{Datastore: s.db}, fmt.Sprintf(`{"note":"%s"}`, strings.Repeat("x", 1001))
+	s.api.SetDB(store)
+	st.Expect(t, s.act(409, id, "write-off", tooLong).Get("code").String(), "wrong_state")
+	s.act(200, id, "mark-sent", "")
+	s.act(200, id, "write-off", `{"note":" Client went out of business\n"}`)
+	s.act(200, id, "write-off", tooLong)
+	st.Expect(t, store.calls, []string{fmt.Sprintf("33 %d %d Client went out of business", s.owner.Id, id)})
 }
 
 //
