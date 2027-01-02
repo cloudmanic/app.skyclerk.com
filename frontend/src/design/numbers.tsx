@@ -204,29 +204,32 @@ function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWi
 }
 
 /**
+ * Writes cents with two decimals. A currency without cents gets none, unless that would hide some.
+ */
+export function writeCents(cents: number, format: MoneyFormat): string {
+  const decimals = hasCents(format) || cents % 100 !== 0 ? 2 : 0
+  return formatNumber(fromCents(cents), format.locale, decimals, decimals)
+}
+
+/**
+ * Reads a typed amount as whole cents. Beyond the safe whole numbers the cents would no longer be exact.
+ */
+export function readCents(text: string, format: MoneyFormat, allowsNegative: boolean = false): Reading {
+  const amount = readNumber(text, format)
+  if (amount === null) return BLANK
+  const cents = toCents(amount)
+  if (!Number.isSafeInteger(cents)) return { value: null, problem: `Type an amount, such as ${formatNumber(1200, format.locale, 0, 0)}.` }
+  if (!allowsNegative && (amount < 0 || Object.is(amount, -0))) return { value: null, problem: BELOW_ZERO }
+  return { value: cents, problem: null }
+}
+
+/**
  * An amount of money in an ordinary row of a form. Money goes in and out as whole cents. Text with more than
  * two decimals is rounded half away from zero.
  */
 export function MoneyField({ allowsNegative = false, ...row }: MoneyFieldProps) {
   const format = useContext(MoneyFormatContext)
-
-  /** Writes cents with two decimals. A currency without cents gets none, unless that would hide some. */
-  function write(cents: number): string {
-    const decimals = hasCents(format) || cents % 100 !== 0 ? 2 : 0
-    return formatNumber(fromCents(cents), format.locale, decimals, decimals)
-  }
-
-  /** Reads an amount. Beyond the safe whole numbers the cents would no longer be exact. */
-  function read(text: string): Reading {
-    const amount = readNumber(text, format)
-    if (amount === null) return BLANK
-    const cents = toCents(amount)
-    if (!Number.isSafeInteger(cents)) return { value: null, problem: `Type an amount, such as ${formatNumber(1200, format.locale, 0, 0)}.` }
-    if (!allowsNegative && (amount < 0 || Object.is(amount, -0))) return { value: null, problem: BELOW_ZERO }
-    return { value: cents, problem: null }
-  }
-
-  return <TypedRow {...row} symbol={currencySymbol(format)} read={read} write={write} />
+  return <TypedRow {...row} symbol={currencySymbol(format)} read={(text) => readCents(text, format, allowsNegative)} write={(cents) => writeCents(cents, format)} />
 }
 
 /**
