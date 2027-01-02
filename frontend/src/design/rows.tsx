@@ -49,12 +49,14 @@ interface NavRowProps {
   onClick?: () => void
   /** Draws the title in red, for a row that signs out or destroys. */
   danger?: boolean
+  /** Turns a row with `onClick` off, when there is nothing left for it to do. The subtitle says why. */
+  disabled?: boolean
 }
 
 /**
  * A row that leads somewhere: an icon, a title, and a chevron at the end.
  */
-export function NavRow({ title, subtitle, icon, value, to, onClick, danger }: NavRowProps) {
+export function NavRow({ title, subtitle, icon, value, to, onClick, danger, disabled }: NavRowProps) {
   const body = (
     <span className={cx('flex items-center gap-3 py-2', subtitle ? 'min-h-[58px]' : 'min-h-12')}>
       {icon && <span className="flex size-[26px] shrink-0 items-center justify-center text-ink">{icon}</span>}
@@ -63,7 +65,7 @@ export function NavRow({ title, subtitle, icon, value, to, onClick, danger }: Na
         {subtitle && <span className="t-meta mt-1 line-clamp-2 block text-ink2">{subtitle}</span>}
       </span>
       {value && <span className="t-label truncate text-ink2">{value}</span>}
-      <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-ink2" aria-hidden="true" />
+      {!disabled && <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-ink2" aria-hidden="true" />}
     </span>
   )
   if (to !== undefined) {
@@ -74,7 +76,7 @@ export function NavRow({ title, subtitle, icon, value, to, onClick, danger }: Na
     )
   }
   return (
-    <button type="button" className={ROW_PRESS} onClick={onClick}>
+    <button type="button" className={cx(ROW_PRESS, 'disabled:bg-transparent disabled:opacity-60')} onClick={onClick} disabled={disabled}>
       {body}
     </button>
   )

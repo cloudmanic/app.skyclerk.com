@@ -68,6 +68,16 @@ describe('NavRow', () => {
     expect(link).toHaveTextContent('Yearly')
   })
 
+  it('does nothing and has no chevron when it is switched off', async () => {
+    const onClick = vi.fn()
+    const { user } = renderScreen(<NavRow title="Add to all projects" subtitle="All your projects have it" onClick={onClick} disabled />)
+    const button = screen.getByRole('button', { name: /Add to all projects/ })
+    expect(button).toBeDisabled()
+    expect(button.querySelector('svg')).toBeNull()
+    await user.click(button)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
   it('draws a row that destroys differently from one that does not', () => {
     renderScreen(
       <>

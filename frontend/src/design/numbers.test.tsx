@@ -274,6 +274,31 @@ describe('MoneyField', () => {
     expect(box()).toBeDisabled()
     expect(screen.getByText('Rate')).toHaveClass('md:w-[150px]')
   })
+
+  it('shows no label in a cell of a table, but still has its name', () => {
+    render(<Held start={12000}>{money({ bare: true, suffix: 'an hour' })}</Held>)
+    expect(screen.queryByText('Rate')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Rate' })).toHaveValue('120.00')
+    expect(box()).toHaveClass('text-right')
+    expect(box()).toHaveAccessibleDescription('an hour')
+  })
+
+  it('reads and tidies in a cell of a table as it does in a row', async () => {
+    expect(await typeAndLeave('1200', money({ bare: true }))).toEqual({ reported: 120000, shown: '1,200.00', problem: null, told: null })
+  })
+
+  it('says under the field what is wrong in a cell of a table, and ties it to the field', async () => {
+    expect(await typeAndLeave('abc', money({ bare: true, hint: 'Before tax.' }))).toEqual({ reported: null, shown: 'abc', problem: NOT_MONEY, told: NOT_MONEY })
+    expect(box()).toHaveAccessibleDescription(NOT_MONEY)
+    expect(box()).toBeInvalid()
+    await userEvent.clear(box())
+    expect(box()).toHaveAccessibleDescription('Before tax.')
+  })
+
+  it('can be switched off in a cell of a table', () => {
+    render(<Held start={100}>{money({ bare: true, disabled: true })}</Held>)
+    expect(box()).toBeDisabled()
+  })
 })
 
 describe('every currency on offer', () => {

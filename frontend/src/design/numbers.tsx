@@ -28,6 +28,12 @@ export interface MoneyFieldProps extends NumberRowProps {
   /** Hears what is wrong with the typed text when the field is left, and null when it is right again. */
   onProblem?: (problem: string | null) => void
   allowsNegative?: boolean
+  /**
+   * Leaves the label row out, for a cell of a table. The label then names the field for screen readers, the digits
+   * stand at the right like the other figures of the table, and a dashed line shows that they can be typed over. The
+   * field takes the width it is given.
+   */
+  bare?: boolean
 }
 
 export interface PercentFieldProps extends NumberRowProps {
@@ -155,50 +161,70 @@ interface TypedRowProps extends NumberRowProps, TypedTextOptions {
   symbol?: string
   /** True when no decimals can be typed, which gives a phone the plain number keys. */
   isWhole?: boolean
+  bare?: boolean
 }
 
 /**
  * The row that the three number fields share.
  */
-function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWidth, value, onChange, onProblem, symbol, isWhole, read, write }: TypedRowProps) {
+function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWidth, value, onChange, onProblem, symbol, isWhole, bare, read, write }: TypedRowProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const { text, found, type, leave, check } = useTypedText({ value, onChange, onProblem, read, write })
   const shown = problem || found
-  const described = [suffix && `${id}suffix`, (shown || hint) && `${id}note`].filter(Boolean).join(' ')
-  return (
-    <FieldRow label={label} htmlFor={id} problem={shown} hint={hint} noteId={`${id}note`} labelWidth={labelWidth} className={disabled ? 'opacity-60' : undefined}>
-      {/* A press on the sign or the words beside the number is meant for the number. */}
-      <div className="flex min-w-0 flex-1 cursor-text items-center gap-2.5" onClick={() => input.current?.focus()}>
-        {symbol && (
-          <span aria-hidden="true" className="t-field shrink-0 text-ink">
-            {symbol}
-          </span>
-        )}
-        <input
-          id={id}
-          ref={input}
-          type="text"
-          inputMode={isWhole ? 'numeric' : 'decimal'}
-          autoComplete="off"
-          value={text}
-          placeholder={placeholder}
-          disabled={disabled}
-          onChange={(event) => type(event.target.value)}
-          onBlur={leave}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') check()
-          }}
-          aria-invalid={shown ? true : undefined}
-          aria-describedby={described || undefined}
-          className={cx(INPUT_CLASS, 'flex-1')}
-        />
-        {suffix && (
-          <span id={`${id}suffix`} className="t-body shrink-0 text-ink2">
-            {suffix}
-          </span>
+  const note = shown || hint
+  const described = [suffix && `${id}suffix`, note && `${id}note`].filter(Boolean).join(' ')
+  const line = (
+    // A press on the sign or the words beside the number is meant for the number.
+    <div className={cx('flex min-w-0 flex-1 cursor-text items-center', bare ? 'group relative gap-1.5' : 'gap-2.5')} onClick={() => input.current?.focus()}>
+      {symbol && (
+        <span aria-hidden="true" className="t-field shrink-0 text-ink">
+          {symbol}
+        </span>
+      )}
+      <input
+        id={id}
+        ref={input}
+        type="text"
+        inputMode={isWhole ? 'numeric' : 'decimal'}
+        autoComplete="off"
+        value={text}
+        placeholder={placeholder}
+        disabled={disabled}
+        onChange={(event) => type(event.target.value)}
+        onBlur={leave}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') check()
+        }}
+        aria-label={bare ? label : undefined}
+        aria-invalid={shown ? true : undefined}
+        aria-describedby={described || undefined}
+        className={cx(INPUT_CLASS, 'flex-1', bare && '!min-h-11 text-right')}
+      />
+      {suffix && (
+        <span id={`${id}suffix`} className="t-body shrink-0 text-ink2">
+          {suffix}
+        </span>
+      )}
+      {bare && <span aria-hidden="true" className={cx('absolute inset-x-0 bottom-1 border-b', shown ? 'border-out' : 'border-dashed border-(--dashed) group-focus-within:border-solid group-focus-within:border-pen')} />}
+    </div>
+  )
+  if (bare) {
+    return (
+      <div className={cx('w-full min-w-0', disabled && 'opacity-60')}>
+        {line}
+        {note && (
+          // A right-hand cell of a table keeps its figures on one line. Words must wrap, or they would push the table wide.
+          <p id={`${id}note`} role={shown ? 'alert' : undefined} className={cx('t-meta pb-[9px] text-right whitespace-normal', shown ? 'text-out' : 'text-ink2')}>
+            {note}
+          </p>
         )}
       </div>
+    )
+  }
+  return (
+    <FieldRow label={label} htmlFor={id} problem={shown} hint={hint} noteId={`${id}note`} labelWidth={labelWidth} className={disabled ? 'opacity-60' : undefined}>
+      {line}
     </FieldRow>
   )
 }
@@ -224,8 +250,8 @@ export function readCents(text: string, format: MoneyFormat, allowsNegative: boo
 }
 
 /**
- * An amount of money in an ordinary row of a form. Money goes in and out as whole cents. Text with more than
- * two decimals is rounded half away from zero.
+ * An amount of money in an ordinary row of a form, or in a cell of a table when it is `bare`. Money goes in and out
+ * as whole cents. Text with more than two decimals is rounded half away from zero.
  */
 export function MoneyField({ allowsNegative = false, ...row }: MoneyFieldProps) {
   const format = useContext(MoneyFormatContext)
