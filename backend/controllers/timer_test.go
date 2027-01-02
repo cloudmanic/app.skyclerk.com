@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -389,8 +390,11 @@ func TestTimerMember01(t *testing.T) {
 		}
 	}
 
+	// The fraction of a second in a moment can be any digits, also those of a rate.
+	shown := regexp.MustCompile(`T[0-9:.]+Z`).ReplaceAllString(boot.Raw, "")
+
 	for _, secret := range []string{"cost", "9500", "14250", "12345", "6789"} {
-		st.Expect(t, strings.Contains(boot.Raw, secret), false)
+		st.Expect(t, strings.Contains(shown, secret), false)
 	}
 }
 
