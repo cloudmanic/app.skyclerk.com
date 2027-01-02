@@ -330,9 +330,11 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
               <div className="flex w-full flex-col gap-2.5">
                 <FormError>{message}</FormError>
                 <div className="flex w-full gap-2.5">
-                  <Pill type="submit" variant="main" size="big" data-testid="project-save">
-                    Save project
-                  </Pill>
+                  <div className="min-w-0 flex-1">
+                    <Pill type="submit" variant="main" size="big" data-testid="project-save">
+                      Save project
+                    </Pill>
+                  </div>
                   <Pill size="big" fills={false} onClick={() => void (back === true ? navigate(-1) : navigate(back))} className="shrink-0">
                     Cancel
                   </Pill>

@@ -369,6 +369,10 @@
   }
 }
 
+/* The buttons at the foot of a page lie over it, so a field that gets the keyboard must scroll clear of them. */
+html:has(.page-keys) { scroll-padding-bottom: 6.5rem; }
+html:has(.shell[data-bar] .page-keys) { scroll-padding-bottom: calc(6.5rem + 56px); }
+
 /*
  * A screen that stands beside its list on a wide window lies on the paper, so the window has one hero and
  * not two. The pane's own hero gives back every colour it would set.

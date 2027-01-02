@@ -184,7 +184,7 @@ function PageScreen({ title, headline, trailing, tone = 'hero', width = 'regular
  */
 function Keys({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cx('no-print sticky bottom-(--bar-h) z-10 bg-linear-to-b from-transparent to-paper to-30% pt-5 pb-3.5', className)}>
+    <div className={cx('page-keys no-print sticky bottom-(--bar-h) z-10 bg-linear-to-b from-transparent to-paper to-30% pt-5 pb-3.5', className)}>
       {className ? <div className="flex max-w-[560px] gap-2.5">{children}</div> : children}
     </div>
   )

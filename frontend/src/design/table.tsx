@@ -81,8 +81,11 @@ function cellClass<Row>(column: Column<Row>, isFirst: boolean): string {
   return cx(!isFirst && 'pl-4', column.align === 'right' ? 'text-right' : 'text-left', column.hidesWhenNarrow && 'max-lg:hidden')
 }
 
-/** With little room, a row of a table that stacks is a box whose cells wrap to a second line. */
-const STACKED_ROW = '@max-[480px]:flex @max-[480px]:flex-wrap @max-[480px]:items-center'
+/**
+ * With little room, a row of a table that stacks is a box whose cells wrap to a second line. Between the two lines is
+ * an empty item as wide as the row, because the first cell can shrink to nothing and would never make the row break.
+ */
+const STACKED_ROW = "@max-[480px]:flex @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:before:order-1 @max-[480px]:before:basis-full @max-[480px]:before:content-['']"
 
 /**
  * Returns what a cell adds to its classes in a table that stacks: the first takes the room that the others leave, and
@@ -229,7 +232,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, 
                       isPressable && !isFirst && ABOVE_ROW,
                       stacks && !isSecondLine && stackedClass(isFirst, !column.stacks),
                       // The width of the column is set on the cell, and a second line is shared by halves.
-                      isSecondLine && '@max-[480px]:flex @max-[480px]:h-auto @max-[480px]:!w-1/2 @max-[480px]:grow @max-[480px]:items-baseline @max-[480px]:gap-3 @max-[480px]:border-b-0 @max-[480px]:pt-0 @max-[480px]:pl-0 @max-[480px]:not-last:pr-5',
+                      isSecondLine && '@max-[480px]:order-2 @max-[480px]:flex @max-[480px]:h-auto @max-[480px]:!w-1/2 @max-[480px]:grow @max-[480px]:items-baseline @max-[480px]:gap-3 @max-[480px]:border-b-0 @max-[480px]:pt-0 @max-[480px]:pl-0 @max-[480px]:not-last:pr-5',
                     )}
                   >
                     {/* The head already names the column to a screen reader. */}
