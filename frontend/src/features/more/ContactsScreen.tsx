@@ -149,7 +149,7 @@ function ContactList() {
         </div>
       }
     >
-      <WordTabs label="Which contacts" value={tab} segments={TABS} onChange={(next) => apply(next, typed)} className="-mb-3" />
+      <WordTabs label="Which contacts" value={tab} segments={TABS} onChange={(next) => apply(next, typed)} className={tab === 'clients' && list?.items.length ? '-mb-7' : '-mb-3'} />
       {contacts.isError && !list ? (
         <ErrorState message={errorMessage(contacts.error, FAILED)} onRetry={() => void contacts.refetch()} />
       ) : !list ? (
@@ -183,7 +183,7 @@ export function useClientColumns(): Record<'client' | 'projects' | 'unbilled' | 
       title: 'Active projects',
       align: 'right',
       hidesWhenNarrow: true,
-      cell: ({ active_project_count: count = 0 }) => figure(count, count.toLocaleString('en-US')),
+      cell: ({ active_project_count: count = 0 }) => <span className="t-body">{figure(count, count.toLocaleString('en-US'))}</span>,
     },
     unbilled: { id: 'unbilled', title: 'Unbilled', align: 'right', cell: ({ unbilled_cents: unbilled = 0 }) => figure(unbilled, cents(unbilled)) },
     outstanding: {

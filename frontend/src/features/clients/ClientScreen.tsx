@@ -244,13 +244,13 @@ function ClientAddress({ client, form }: { client: Contact; form: string }) {
   return (
     <RowGroup title="Billing address">
       {lines.length > 0 ? (
-        <address className="t-body flex flex-col gap-1 py-3.5 text-ink not-italic" data-testid="client-address">
+        <address className="t-body flex flex-col py-3.5 text-ink not-italic" data-testid="client-address">
           {lines.map((line, index) => (
             <span key={index}>{line}</span>
           ))}
         </address>
       ) : (
-        <p className="t-body flex min-h-[58px] flex-wrap items-center gap-x-2.5 text-ink2">
+        <p className="t-body flex min-h-[58px] flex-wrap items-center gap-x-2.5 py-2 text-ink2">
           No address yet. It prints on their invoices.
           <TextLink to={form}>Add one</TextLink>
         </p>
