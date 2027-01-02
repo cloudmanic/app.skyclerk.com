@@ -478,7 +478,7 @@ func TestSettleInvoice01(t *testing.T) {
 	s := newInvoiceTest(t)
 	settle := func(id uint) Invoice {
 		invoice := s.stored(id)
-		st.Expect(t, SettleInvoice(s.db, &invoice), nil)
+		st.Expect(t, SettleInvoice(s.db, &invoice, time.Now()), nil)
 		stored := s.stored(id)
 		st.Expect(t, invoice.State+string(invoice.PaidOn), stored.State+string(stored.PaidOn))
 		st.Expect(t, invoice.PaidAt == nil, stored.PaidAt == nil)

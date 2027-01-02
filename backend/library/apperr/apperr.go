@@ -35,6 +35,7 @@ const (
 	CodeHasInvoices      = "has_invoices"
 	CodeClientArchived   = "client_archived"
 	CodeChangedElsewhere = "changed_elsewhere"
+	CodeWrongState       = "wrong_state"
 	CodeTooManyRequests  = "too_many_requests"
 	CodeServerError      = "server_error"
 )
