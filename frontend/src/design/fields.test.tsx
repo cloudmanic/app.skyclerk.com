@@ -383,6 +383,15 @@ describe('PickerRow', () => {
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
+  it('has room for a line of help, which a problem takes the place of', () => {
+    const { rerender } = render(<PickerRow id="zone" label="Time zone" value="Denver" hint="Taken from this browser." onClick={() => {}} />)
+    const row = screen.getByRole('button', { name: 'Time zone: Denver' })
+    expect(row).toHaveAttribute('id', 'zone')
+    expect(row).toHaveAccessibleDescription('Taken from this browser.')
+    rerender(<PickerRow id="zone" label="Time zone" value="Denver" hint="Taken from this browser." problem="Choose a time zone from the list." onClick={() => {}} />)
+    expect(row).toHaveAccessibleDescription('Choose a time zone from the list.')
+  })
+
   it.each([undefined, null, ''])('shows "Choose" when the value is %j', (value) => {
     render(<PickerRow label="Category" value={value} onClick={() => {}} />)
     expect(screen.getByRole('button', { name: 'Category: Choose' })).toHaveTextContent('Choose')

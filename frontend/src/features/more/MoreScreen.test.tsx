@@ -37,6 +37,7 @@ describe('MoreScreen', () => {
     const links: Record<string, string> = {
       Profile: '/settings/profile',
       Password: '/settings/password',
+      'Business profile': '/settings/business',
       'Account settings': '/settings/account',
       Users: '/settings/users',
       Contacts: '/settings/contacts',

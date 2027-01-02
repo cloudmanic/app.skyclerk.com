@@ -219,9 +219,96 @@ it gets a page of the web app, with status 200.
 
 ### Business profile
 
-- `GET PUT /business-profile` — not built yet
-- `POST DELETE /business-profile/logo` — not built yet
-- `POST /business-profile/time-zone` — not built yet
+The facts about the business that print at the top of an invoice, its time zone, and the day its week starts. The time
+zone decides which day is today, and so when an invoice is late.
+
+- `GET /business-profile`
+- `PUT /business-profile`
+- `POST /business-profile/time-zone`
+- `POST /business-profile/logo`
+- `DELETE /business-profile/logo`
+
+Every role may read. The other four are for the owner and admins. All five answer 200 with the whole profile:
+
+```json
+{
+  "name": "Hilltop Studio",
+  "address_line1": "120 Oak Street",
+  "address_line2": "Suite 4",
+  "city": "Portland",
+  "state": "OR",
+  "zip": "97201",
+  "country": "United States",
+  "phone": "503-555-0100",
+  "email": "hello@hilltopstudio.example",
+  "website": "hilltopstudio.example",
+  "tax_id": "EIN 12-3456789",
+  "time_zone": "America/Los_Angeles",
+  "week_start": "monday",
+  "logo": {
+    "file_id": 88,
+    "name": "hilltop-logo.png",
+    "type": "image/png",
+    "size": 48213,
+    "url": "https://..."
+  },
+  "time_zone_is_set": true,
+  "currency": "USD",
+  "updated_at": "2027-01-04T18:20:11Z"
+}
+```
+
+- A fact that nobody filled in is `""`. `logo` is `null` without a logo.
+- `logo.url` is the picture as it was uploaded, not cut to a square. The link works for five minutes. Load the profile
+  again for a new one.
+- `time_zone` is never blank. Until somebody sets it, it is `America/Los_Angeles` and `time_zone_is_set` is `false`.
+- `email` is where clients write to. It is not the email of anybody's login.
+
+#### `PUT /business-profile`
+
+Send every field below. A field that is left out is saved as blank. `logo`, `time_zone_is_set`, `currency` and
+`updated_at` are ignored. Spaces at both ends of a text are removed.
+
+| Field | Rule | Message |
+|---|---|---|
+| `name` | Required, 1 to 50 characters | "The name field is required." |
+| `address_line1`, `address_line2` | Up to 100 | "That is too long. Use up to 100 characters." |
+| `city`, `state`, `country`, `tax_id` | Up to 60 | The same, with 60 |
+| `zip` | Up to 20 | The same, with 20 |
+| `phone` | Up to 40 | The same, with 40 |
+| `email` | Up to 254, blank or an email address | "That email address does not look right." |
+| `website` | Up to 200, blank or a web address, with or without `https://` | "Type a web address, such as example.com." |
+| `time_zone` | Required, a name such as `America/Denver` | "Choose a time zone from the list." |
+| `week_start` | `monday` or `sunday` | "Choose Monday or Sunday." |
+
+#### `POST /business-profile/time-zone`
+
+Send the time zone of the browser or phone: `{"time_zone": "America/Denver"}`. It is saved only when the business has
+none yet. Otherwise nothing changes, and the reply is still 200, with the time zone that is set.
+
+#### `POST /business-profile/logo`
+
+Send the picture as `multipart/form-data` in a field named `file`. It replaces the logo right away. The old file is
+kept, because invoices that were sent still print it. What the file is comes from its bytes, not from its name.
+
+| The file | Message, in `errors.file` |
+|---|---|
+| is missing | "A file is required." |
+| is not a PNG or JPEG, or is damaged | "Choose a PNG or JPEG." |
+| is over 5 MB (5 × 1024 × 1024 bytes) | "A logo can be up to 5 MB." |
+| is over 6000 pixels wide or high | "That picture is too large. Use one up to 6000 pixels wide." |
+| has more pixels than a PDF can take: 20 million, or 10 million with 16 bits per color or in CMYK | "That picture is too large. Use a smaller one." |
+
+#### `DELETE /business-profile/logo`
+
+Takes the logo off the profile. Without a logo it changes nothing and answers 200.
+
+#### Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | A field or the file breaks a rule above |
+| 403 | `forbidden` | The caller is a `member` and the call is not `GET` |
 
 ### Members
 

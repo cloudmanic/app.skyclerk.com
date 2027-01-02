@@ -87,6 +87,44 @@ func TestNewDB01(t *testing.T) {
 }
 
 //
+// TestNewDB02 - a business from before the business profile keeps its address, and gets the defaults of the rest.
+//
+func TestNewDB02(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "books.db")
+	t.Setenv("DB_PATH", path)
+
+	old, err := sql.Open("sqlite3", path)
+	st.Assert(t, err, nil)
+	defer old.Close()
+
+	for _, statement := range []string{
+		`CREATE TABLE "accounts" ("id" integer primary key autoincrement,"created_at" datetime NOT NULL,"updated_at" datetime NOT NULL,
+			"owner_id" integer NOT NULL,"billing_id" integer NOT NULL,"name" varchar(255) NOT NULL,"address" TEXT NOT NULL,"city" varchar(255) NOT NULL,
+			"state" varchar(255) NOT NULL,"zip" varchar(255) NOT NULL,"country" varchar(255) NOT NULL,"locale" varchar(255) NOT NULL DEFAULT 'en-US',
+			"currency" varchar(255) NOT NULL DEFAULT 'USD',"last_activity" datetime NOT NULL,"starred" bool NOT NULL DEFAULT 0)`,
+		`INSERT INTO accounts (id, created_at, updated_at, owner_id, billing_id, name, address, city, state, zip, country, last_activity)
+			VALUES (33, '2020-01-01', '2020-01-01', 1, 1, 'Hilltop Studio', '120 Oak Street', 'Portland', 'OR', '97201', 'USA', '2020-01-01')`,
+	} {
+		_, err := old.Exec(statement)
+		st.Assert(t, err, nil)
+	}
+
+	// The second start finds every column in place.
+	for i := 0; i < 2; i++ {
+		db, err := NewDB()
+		st.Assert(t, err, nil)
+
+		profile, err := db.GetBusinessProfile(33)
+		st.Expect(t, err, nil)
+		st.Expect(t, profile.BusinessProfileInput, BusinessProfileInput{Name: "Hilltop Studio", AddressLine1: "120 Oak Street", City: "Portland",
+			State: "OR", Zip: "97201", Country: "USA", TimeZone: "America/Los_Angeles", WeekStart: "monday"})
+		st.Expect(t, profile.TimeZoneIsSet, false)
+		st.Expect(t, profile.Logo == nil, true)
+		db.Close()
+	}
+}
+
+//
 // TestRequireTransaction01 - a save, an update and a delete that get no transaction change nothing and say
 // so, also when the lock is free again a moment later.
 //

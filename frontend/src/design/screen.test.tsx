@@ -43,6 +43,14 @@ describe('Screen on the page', () => {
     expect(screen.getByTestId('screen-title')).toBe(headings[0])
   })
 
+  it.each([
+    [false, 'max-w-[560px]'],
+    [true, 'lg:max-w-[560px]'],
+  ])('can let the buttons at the foot take the whole width while the page is narrow: %s', (fills, limit) => {
+    renderScreen(<Screen title="Profile" bottomFills={fills} bottom={<button type="button">Save</button>} />)
+    expect(screen.getByRole('button', { name: 'Save' }).parentElement?.className.split(' ')).toContain(limit)
+  })
+
   it('uses the title as the headline when there is none', () => {
     renderScreen(<Screen title="Support" />)
     expect(screen.getByRole('heading', { level: 1, name: 'Support' })).toHaveTextContent('Support')

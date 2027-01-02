@@ -106,7 +106,10 @@ func (t *DB) StoreFile(accountId uint, filePath string) (File, error) {
 	o.Host = "amazon-s3"
 	o.Name = cleanedFileName
 	o.AccountId = accountId
-	t.New().Save(&o)
+
+	if err := t.New().Save(&o).Error; err != nil {
+		return File{}, err
+	}
 
 	// Set upload path
 	up := fmt.Sprintf("accounts/%d/%d_%s", accountId, o.Id, cleanedFileName)
@@ -121,7 +124,10 @@ func (t *DB) StoreFile(accountId uint, filePath string) (File, error) {
 
 	// Update the file path now that we have an id
 	o.Path = up
-	t.New().Save(&o)
+
+	if err := t.New().Save(&o).Error; err != nil {
+		return File{}, err
+	}
 
 	// Create and store at S3 the thumbnail image.
 	err = t.CreateAndStoreThumbnailImage(&o, cleanedFileName, filePath, fileType)

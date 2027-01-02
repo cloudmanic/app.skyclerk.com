@@ -9,6 +9,7 @@ package pdf
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -26,6 +27,9 @@ import (
 // maxPixels keeps a small file that holds a huge picture from filling the server's memory. A pixel with
 // 16 bits per color, or with the four colors of print, takes twice the memory and counts as two.
 const maxPixels = 20_000_000
+
+// ErrTooManyPixels says that a picture is over the limit, so that an upload can tell a person to use a smaller one.
+var ErrTooManyPixels = errors.New("the picture has too many pixels")
 
 // maxSide is the longest side of a picture in a document, in pixels. It is sharp at the size of a logo.
 const maxSide = 800
@@ -131,8 +135,12 @@ func readPicture(path string) (image.Image, error) {
 		pixels *= 2
 	}
 
-	if pixels < 1 || pixels > maxPixels {
-		return nil, fmt.Errorf("it has %d × %d pixels", config.Width, config.Height)
+	if pixels < 1 {
+		return nil, errors.New("it has no pixels")
+	}
+
+	if pixels > maxPixels {
+		return nil, fmt.Errorf("%w: %d × %d", ErrTooManyPixels, config.Width, config.Height)
 	}
 
 	if _, err := file.Seek(0, io.SeekStart); err != nil {

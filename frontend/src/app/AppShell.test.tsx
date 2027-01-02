@@ -6,7 +6,8 @@
 
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useLocation, type RouteObject } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { memberFixture, profileFixture } from '../api/testing'
 import type { Me } from '../api/types'
 import { Screen } from '../design/screen'
 import { useMoney } from '../lib/money'
@@ -79,8 +80,13 @@ const APP: RouteObject[] = [
 ]
 
 /** Opens the small app at an address for a person the server answers with. */
-function renderApp({ route = '/', me = json(TEST_ME), signedIn = true }: { route?: string; me?: Handler; signedIn?: boolean } = {}) {
-  const server = mockServer({ 'GET /oauth/me': me })
+function renderApp({ route = '/', me = json(TEST_ME), signedIn = true, routes = {} }: { route?: string; me?: Handler; signedIn?: boolean; routes?: Record<string, Handler> } = {}) {
+  const server = mockServer({
+    'GET /oauth/me': me,
+    'GET /api/v3/1/business-profile': json(profileFixture()),
+    'GET /api/v3/2/members': json([memberFixture()]),
+    ...routes,
+  })
   return { ...renderScreen(null, { route, path: '/__unused', routes: APP, signedIn }), server }
 }
 
@@ -291,6 +297,62 @@ describe('AppShell', () => {
       expect(await screen.findByTestId('where')).toHaveTextContent('/ledger/12')
       expect(getSession().accountId).toBe(1)
       expect(location()).toBe('/ledger/12')
+    })
+  })
+
+  describe('the first time zone', () => {
+    const PROFILE = 'GET /api/v3/1/business-profile'
+    const FIRST_ZONE = 'POST /api/v3/1/business-profile/time-zone'
+    const unset = profileFixture({ time_zone: 'America/Los_Angeles', time_zone_is_set: false })
+    /** The test person in somebody else's business. */
+    const guest = json({ ...TEST_ME, accounts: [{ ...TEST_ACCOUNT, owner_id: 99 }] })
+
+    beforeEach(() => {
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'America/Denver' } as Intl.ResolvedDateTimeFormatOptions)
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('is taken from the browser once, when the business has none', async () => {
+      const { server, client } = renderApp({ routes: { [PROFILE]: json(unset), [FIRST_ZONE]: json(profileFixture({ time_zone: 'America/Denver' })) } })
+      await waitFor(() => expect(server.calls(FIRST_ZONE)).toHaveLength(1))
+      expect(server.calls(FIRST_ZONE)[0].body).toEqual({ time_zone: 'America/Denver' })
+      await waitFor(() => expect(client.getQueryData(['account', 1, 'business-profile'])).toMatchObject({ time_zone: 'America/Denver', time_zone_is_set: true }))
+
+      // Also when the server still says that there is none, it is not sent again.
+      await act(() => client.invalidateQueries({ queryKey: ['account', 1, 'business-profile'] }))
+      expect(server.calls(PROFILE)).toHaveLength(2)
+      expect(server.calls(FIRST_ZONE)).toHaveLength(1)
+    })
+
+    it('is taken from the browser of an admin too', async () => {
+      const { server } = renderApp({
+        me: guest,
+        routes: { [PROFILE]: json(unset), [FIRST_ZONE]: json(profileFixture()), 'GET /api/v3/1/members': json([memberFixture({ role: 'admin' })]) },
+      })
+      await waitFor(() => expect(server.calls(FIRST_ZONE)).toHaveLength(1))
+    })
+
+    it('leaves a time zone that is set alone', async () => {
+      const { server } = renderApp()
+      await waitFor(() => expect(server.calls(PROFILE)).toHaveLength(1))
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      expect(server.calls(FIRST_ZONE)).toHaveLength(0)
+    })
+
+    it('is never sent for a member, who may not set it', async () => {
+      const { server } = renderApp({ me: guest, routes: { [PROFILE]: json(unset), 'GET /api/v3/1/members': json([memberFixture()]) } })
+      await waitFor(() => expect(server.calls('GET /api/v3/1/members')).toHaveLength(1))
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      expect(server.calls(FIRST_ZONE)).toHaveLength(0)
+    })
+
+    it('says nothing when it could not be saved', async () => {
+      const { server } = renderApp({ routes: { [PROFILE]: json(unset), [FIRST_ZONE]: fail('The server is being updated.', 503) } })
+      await waitFor(() => expect(server.calls(FIRST_ZONE)).toHaveLength(1))
+      expect(screen.getByTestId('where')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
     })
   })
 

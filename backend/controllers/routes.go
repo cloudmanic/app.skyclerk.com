@@ -42,6 +42,13 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.GET("/:account/account/billing-history", t.GetBillingHistory)
 		apiV1.POST("/:account/account/apple-in-app", t.UpdateAccountAppleInApp)
 
+		// Business profile
+		apiV1.GET("/:account/business-profile", t.GetBusinessProfile)
+		admin.PUT("/:account/business-profile", t.UpdateBusinessProfile)
+		admin.POST("/:account/business-profile/time-zone", t.SetFirstTimeZone)
+		admin.POST("/:account/business-profile/logo", t.UploadLogo)
+		admin.DELETE("/:account/business-profile/logo", t.DeleteLogo)
+
 		// Me
 		apiV1.PUT("/:account/me", t.UpdateMe)
 		apiV1.POST("/:account/me/change-password", t.ChangePassword)

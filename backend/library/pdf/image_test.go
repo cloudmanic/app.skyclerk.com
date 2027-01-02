@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -20,7 +21,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/nbio/st"
@@ -247,7 +247,7 @@ func TestLoadImage02(t *testing.T) {
 
 		// These are refused for their size, before the pixels are read.
 		if name == "huge.png" || name == "deep.png" {
-			st.Expect(t, strings.Contains(err.Error(), " pixels"), true)
+			st.Expect(t, errors.Is(err, ErrTooManyPixels), true)
 		}
 
 		width, height := d.DrawImage(img, 54, 54, 160, 48, "L")

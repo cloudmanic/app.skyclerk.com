@@ -7,6 +7,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Me } from '../../api/types'
+import { profileFixture } from '../../api/testing'
 import { renderScreen, TEST_ACCOUNT, TEST_ME } from '../../test/render'
 import { fail, failFields, json, mockServer, type Handler } from '../../test/server'
 import { AccountSettingsScreen } from './AccountSettingsScreen'
@@ -69,6 +70,16 @@ describe('AccountSettingsScreen as the owner', () => {
     expect(server.calls(PUT)[0].body).toEqual({ name: 'Hilltop Bakery Co', locale: 'en-US', currency: 'USD', owner_id: 7 })
     expect(server.calls('GET /oauth/me')).toHaveLength(2)
     await waitFor(() => expect(screen.getByTestId('account-save')).toBeDisabled())
+  })
+
+  it('marks the business profile as old, so its form does not bring the old name back', async () => {
+    const { client, user } = await renderSettings(TEST_ME, accountRoutes({ ...TEST_ACCOUNT, name: 'Hilltop Bakery Co' }))
+    const key = ['account', TEST_ACCOUNT.id, 'business-profile']
+    client.setQueryData(key, profileFixture())
+    await user.type(screen.getByLabelText('Business name'), ' Co')
+    await user.click(screen.getByTestId('account-save'))
+    await screen.findByTestId('toast')
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
   })
 
   it('finds a currency by search, shows how money will look, and saves it with its number format', async () => {

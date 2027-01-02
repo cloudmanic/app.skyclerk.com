@@ -8,6 +8,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { matchRoutes, Outlet, type RouteObject } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isSignedIn } from '../lib/session'
+import { profileFixture } from '../api/testing'
 import { renderScreen, TEST_ME } from '../test/render'
 import { fail, json, mockServer } from '../test/server'
 import { AppShell, GuestOnly, RequireSignIn } from './AppShell'
@@ -36,6 +37,7 @@ const IN_THE_APP = [
   '/more',
   '/settings/profile',
   '/settings/password',
+  '/settings/business',
   '/settings/account',
   '/settings/users',
   '/settings/users/add',
@@ -87,7 +89,7 @@ function insideRoot(children: RouteObject[]): RouteObject[] {
 
 /** Opens the app's own route table, with stand-in screens, at an address. */
 function renderApp(route: string, { signedIn = true, ping = json({ status: 'ok' }) } = {}) {
-  const server = mockServer({ 'GET /oauth/me': json(TEST_ME), 'GET /api/v3/1/ping': ping })
+  const server = mockServer({ 'GET /oauth/me': json(TEST_ME), 'GET /api/v3/1/ping': ping, 'GET /api/v3/1/business-profile': json(profileFixture()) })
   return { ...renderScreen(null, { route, path: '/__unused', routes: withStandIns(routes), signedIn }), server }
 }
 

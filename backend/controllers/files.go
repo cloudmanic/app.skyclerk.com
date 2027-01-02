@@ -25,6 +25,22 @@ import (
 	"app.skyclerk.com/backend/services"
 )
 
+// uploadLimits says which files an upload takes, and what it tells a person about the others.
+type uploadLimits struct {
+	MaxSize   string   // Such as "50MB", where a MB is 1024 * 1024 bytes.
+	Types     []string // The content types, found from the first bytes of the file.
+	TooLarge  string
+	WrongType string
+}
+
+// documentLimits are for receipts and other files of the books.
+var documentLimits = uploadLimits{
+	MaxSize:   "50MB",
+	Types:     []string{"image/jpeg", "image/png", "image/gif", "application/pdf"},
+	TooLarge:  "We have a 50MB upload limit.",
+	WrongType: "We only allow image and pdf files to be uploaded.",
+}
+
 //
 // CreateFile - Upload a file to the account.
 //
@@ -87,9 +103,17 @@ func (t *Controller) DoFileUpload(c *gin.Context) (models.File, error) {
 		return models.File{}, err
 	}
 
-	// Validate file we are uploading. JSON error set in function.
-	o, err := t.ValidateUploadedFile(c, filePath, accountId)
+	// Validate file we are uploading.
+	if err := t.ValidateUploadedFile(filePath, documentLimits); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"errors": gin.H{"file": err.Error()}})
+		return models.File{}, err
+	}
+
+	// Store the file with S3 and create Files entry.
+	o, err := t.db.StoreFile(accountId, filePath)
 	if err != nil {
+		services.Info(err)
+		c.JSON(http.StatusBadRequest, gin.H{"errors": gin.H{"file": "An error happend when uploading file (#003). Please contact help@skyclerk.com."}})
 		return models.File{}, err
 	}
 
@@ -102,42 +126,38 @@ func (t *Controller) DoFileUpload(c *gin.Context) (models.File, error) {
 }
 
 //
-// ValidateUploadedFile - Validate a file we are uploading.
+// ValidateUploadedFile checks a file against the limits of its kind of upload. The error is a sentence for the
+// person who sent the file. Each caller writes its own reply, because older endpoints answer without a code.
 //
-func (t *Controller) ValidateUploadedFile(c *gin.Context, filePath string, accountId uint) (models.File, error) {
+func (t *Controller) ValidateUploadedFile(filePath string, limits uploadLimits) error {
 	// Setup validators
-	max, _ := filer.LengthInBytes("50MB")
-	min, _ := filer.LengthInBytes("1B")
-	val := validator.NewSizeValidator(max, min)
-	val2 := validator.NewMimeTypeValidator([]string{"image/jpeg", "image/png", "image/gif", "application/pdf"})
+	max, err := filer.LengthInBytes(limits.MaxSize)
+
+	if err != nil {
+		return err
+	}
 
 	// Open file so we can validate
-	vf, _ := os.Open(filePath)
+	vf, err := os.Open(filePath)
+
+	if err != nil {
+		return err
+	}
+
+	defer vf.Close()
 
 	// Validate max size
-	if _, err := val.Validate(vf); err != nil {
-
-		c.JSON(http.StatusBadRequest, gin.H{"errors": gin.H{"file": "We have a 50MB upload limit."}})
-		return models.File{}, err
+	if _, err := validator.NewSizeValidator(max, 1).Validate(vf); err != nil {
+		return errors.New(limits.TooLarge)
 	}
 
 	// Validate file type
-	if _, err := val2.Validate(vf); err != nil {
-		// TODO(spicer): Validate max file size.
-		c.JSON(http.StatusBadRequest, gin.H{"errors": gin.H{"file": "We only allow image and pdf files to be uploaded."}})
-		return models.File{}, err
-	}
-
-	// Store the file with S3 and create Files entry.
-	o, err := t.db.StoreFile(accountId, filePath)
-	if err != nil {
-		services.Info(err)
-		c.JSON(http.StatusBadRequest, gin.H{"errors": gin.H{"file": "An error happend when uploading file (#003). Please contact help@skyclerk.com."}})
-		return models.File{}, err
+	if _, err := validator.NewMimeTypeValidator(limits.Types).Validate(vf); err != nil {
+		return errors.New(limits.WrongType)
 	}
 
 	// Return happy
-	return o, nil
+	return nil
 }
 
 /* End File */

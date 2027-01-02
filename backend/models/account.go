@@ -13,12 +13,16 @@ import (
 	"fmt"
 	"time"
 
+	"app.skyclerk.com/backend/library/day"
 	"app.skyclerk.com/backend/library/sendy"
 	"app.skyclerk.com/backend/library/stripe"
 	"app.skyclerk.com/backend/services"
 
 	validation "github.com/go-ozzo/ozzo-validation"
 )
+
+// defaultTimeZone is where a business is until somebody sets its time zone.
+const defaultTimeZone = "America/Los_Angeles"
 
 // Account struct
 type Account struct {
@@ -28,15 +32,46 @@ type Account struct {
 	OwnerId      uint      `sql:"not null" json:"owner_id"`
 	BillingId    uint      `sql:"not null" json:"-"`
 	Name         string    `sql:"not null" json:"name"`
-	Address      string    `sql:"not null;type:TEXT" json:"-"`
+	Address      string    `sql:"not null;type:TEXT" json:"-"` // The first line. The API calls it address_line1.
+	AddressLine2 string    `sql:"not null;type:TEXT;default:''" json:"-"`
 	City         string    `sql:"not null" json:"-"`
 	State        string    `sql:"not null" json:"-"`
 	Zip          string    `sql:"not null" json:"-"`
 	Country      string    `sql:"not null" json:"-"`
-	Locale       string    `sql:"not null;default:'en-US'" json:"locale"` // BCP 47 language tag
-	Currency     string    `sql:"not null;default:'USD'" json:"currency"` // The ISO 4217 currency code, such as USD for the US dollar and EUR for the euro.
+	Phone        string    `sql:"not null;type:TEXT;default:''" json:"-"`
+	Email        string    `sql:"not null;type:TEXT;default:''" json:"-"` // Where clients write to. It is not the email of the owner's login.
+	Website      string    `sql:"not null;type:TEXT;default:''" json:"-"`
+	TaxId        string    `sql:"not null;type:TEXT;default:''" json:"-"`
+	LogoFileId   uint      `sql:"not null;default:0" json:"-"`                  // A row of Files. 0 = no logo
+	TimeZone     string    `sql:"not null;type:TEXT;default:''" json:"-"`       // Blank = never set. Read it with BusinessLocation.
+	WeekStart    string    `sql:"not null;type:TEXT;default:'monday'" json:"-"` // monday or sunday
+	Locale       string    `sql:"not null;default:'en-US'" json:"locale"`       // BCP 47 language tag
+	Currency     string    `sql:"not null;default:'USD'" json:"currency"`       // The ISO 4217 currency code, such as USD for the US dollar and EUR for the euro.
 	LastActivity time.Time `sql:"not null" json:"-"`
 	Starred      bool      `sql:"not null;default:0" json:"starred"` // Starred accounts show first in lists. Every member of the account sees the same star.
+}
+
+//
+// BusinessLocation returns the time zone of a business, so "today" means the owner's today.
+//
+func (a Account) BusinessLocation() *time.Location {
+	location, _ := a.storedLocation()
+
+	return location
+}
+
+//
+// storedLocation is BusinessLocation, and says whether the zone is the business's own and not the fallback.
+//
+func (a Account) storedLocation() (*time.Location, bool) {
+	if location, err := day.LoadZone(a.TimeZone); err == nil {
+		return location, true
+	}
+
+	// The time zones are inside the program, so this one always loads.
+	fallback, _ := day.LoadZone(defaultTimeZone)
+
+	return fallback, false
 }
 
 //
@@ -47,7 +82,7 @@ func (a Account) Validate(db Datastore, action string, userId uint, accountId ui
 		// Name
 		validation.Field(&a.Name,
 			validation.Required.Error("The name field is required."),
-			validation.Length(1, 50).Error("The name is too long."),
+			validation.RuneLength(1, 50).Error("The name is too long."),
 		),
 
 		// Locale
@@ -134,6 +169,9 @@ func (t *DB) ClearAccount(accountId uint) {
 	// Delete look up tables.
 	t.New().Where("FilesToLedgerLedgerId IN (?)", ledgerIds).Delete(FilesToLedger{})
 	t.New().Where("LabelsToLedgerLedgerId IN (?)", ledgerIds).Delete(LabelsToLedger{})
+
+	// The file of the logo goes with all the others below.
+	t.New().Exec("UPDATE accounts SET logo_file_id = 0 WHERE id = ?", accountId)
 
 	// Clear database tables.
 	t.New().Exec("DELETE FROM activities WHERE account_id = ?", accountId)

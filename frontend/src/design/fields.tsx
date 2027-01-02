@@ -271,23 +271,36 @@ interface PickerRowProps {
   value?: ReactNode
   placeholder?: string
   problem?: string | null
+  /** A quiet line of help under the value. */
+  hint?: string
   onClick: () => void
   /** Something drawn in front of the value, such as a contact's avatar. */
   leading?: ReactNode
   disabled?: boolean
   labelWidth?: LabelWidth
+  /** The id of the button, for a form that sends the keyboard to a wrong field. */
+  id?: string
 }
 
 /**
  * A line of a form whose value is picked from a list. Clicking it opens the picker.
  */
-export function PickerRow({ label, value, placeholder = 'Choose', problem, onClick, leading, disabled, labelWidth }: PickerRowProps) {
+export function PickerRow({ label, value, placeholder = 'Choose', problem, hint, onClick, leading, disabled, labelWidth, id }: PickerRowProps) {
+  const noteId = useId()
   const hasValue = value !== undefined && value !== null && value !== ''
   // A value that is drawn, such as a name with a picture, cannot be put into words here, so the row then reads out what it shows.
   const spoken = !hasValue ? placeholder : typeof value === 'string' || typeof value === 'number' ? String(value) : null
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className="block w-full text-left hover:opacity-80 active:opacity-55 disabled:opacity-60" aria-label={spoken === null ? undefined : `${label}: ${spoken}`}>
-      <FieldRow label={label} problem={problem} labelWidth={labelWidth}>
+    <button
+      type="button"
+      id={id}
+      onClick={onClick}
+      disabled={disabled}
+      className="block w-full text-left hover:opacity-80 active:opacity-55 disabled:opacity-60"
+      aria-label={spoken === null ? undefined : `${label}: ${spoken}`}
+      aria-describedby={problem || hint ? noteId : undefined}
+    >
+      <FieldRow label={label} problem={problem} hint={hint} noteId={noteId} labelWidth={labelWidth}>
         <span className="flex min-w-0 flex-1 items-center gap-2.5">
           {hasValue && leading}
           <span className={cx('min-w-0 flex-1 truncate', hasValue ? 't-field text-ink' : 't-body-strong text-pen')}>{hasValue ? value : placeholder}</span>
