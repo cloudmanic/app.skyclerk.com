@@ -6,12 +6,12 @@
 
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { isPlaceRoot, placeOf, PlaceGlyph, PLACES, type PlaceId } from './places'
+import { BAR_PLACES, barPlaceOf, isPlaceRoot, placeOf, PlaceGlyph, PLACES, placesFor, type PlaceId } from './places'
 
 describe('PLACES', () => {
-  it('lists the four places in the order the bars show them', () => {
-    expect(PLACES.map((place) => place.id)).toEqual(['dashboard', 'ledger', 'snapclerk', 'more'])
-    expect(PLACES.map((place) => place.to)).toEqual(['/', '/ledger', '/snapclerk', '/more'])
+  it('lists the six places in the order the sidebar shows them', () => {
+    expect(PLACES.map((place) => place.id)).toEqual(['dashboard', 'ledger', 'time', 'invoices', 'snapclerk', 'more'])
+    expect(PLACES.map((place) => place.to)).toEqual(['/', '/ledger', '/time', '/invoices', '/snapclerk', '/more'])
   })
 
   it('gives every place a title and a short title', () => {
@@ -19,42 +19,84 @@ describe('PLACES', () => {
       expect(place.title).not.toBe('')
       expect(place.shortTitle).not.toBe('')
     }
-    expect(PLACES.map((place) => place.title)).toEqual(['Dashboard', 'Ledger', 'Snap!Clerk', 'More'])
+    expect(PLACES.map((place) => place.title)).toEqual(['Dashboard', 'Ledger', 'Time', 'Invoices', 'Snap!Clerk', 'More'])
   })
 })
 
+describe('BAR_PLACES', () => {
+  it('lists the four places of the phone bar in their order', () => {
+    expect(BAR_PLACES.map((place) => place.id)).toEqual(['dashboard', 'ledger', 'snapclerk', 'more'])
+  })
+})
+
+describe('placesFor', () => {
+  it('gives the owner and admins every place', () => {
+    expect(placesFor(true)).toEqual(PLACES)
+  })
+
+  it('leaves Invoices out for a member, and only that', () => {
+    expect(placesFor(false).map((place) => place.id)).toEqual(['dashboard', 'ledger', 'time', 'snapclerk', 'more'])
+  })
+})
+
+/** Every kind of address, with the place the sidebar marks and the place the phone bar marks. */
+const MARKS: [string, PlaceId, PlaceId][] = [
+  ['/', 'dashboard', 'dashboard'],
+  ['/reports', 'dashboard', 'dashboard'],
+  ['/reports/income-statement', 'dashboard', 'dashboard'],
+  ['/activity', 'dashboard', 'dashboard'],
+  ['/ledger', 'ledger', 'ledger'],
+  ['/ledger/', 'ledger', 'ledger'],
+  ['/ledger/12', 'ledger', 'ledger'],
+  ['/ledger/12/edit', 'ledger', 'ledger'],
+  ['/time', 'time', 'more'],
+  ['/time/week', 'time', 'more'],
+  ['/projects', 'time', 'more'],
+  ['/projects/12', 'time', 'more'],
+  ['/projects/12/edit', 'time', 'more'],
+  ['/invoices', 'invoices', 'more'],
+  ['/invoices/5', 'invoices', 'more'],
+  ['/snapclerk', 'snapclerk', 'snapclerk'],
+  ['/snapclerk/7', 'snapclerk', 'snapclerk'],
+  ['/more', 'more', 'more'],
+  ['/settings/profile', 'more', 'more'],
+  ['/settings/contacts/5', 'more', 'more'],
+  ['/clients', 'more', 'more'],
+  ['/clients/12', 'more', 'more'],
+  ['/support', 'more', 'more'],
+  ['/somewhere-else', 'dashboard', 'dashboard'],
+  // Only whole parts of an address count.
+  ['/timeline', 'dashboard', 'dashboard'],
+  ['/projections', 'dashboard', 'dashboard'],
+  ['/invoices-old', 'dashboard', 'dashboard'],
+  ['/ledgers', 'dashboard', 'dashboard'],
+  ['/reports/time', 'dashboard', 'dashboard'],
+]
+
 describe('placeOf', () => {
-  it.each<[string, PlaceId]>([
-    ['/', 'dashboard'],
-    ['/reports', 'dashboard'],
-    ['/reports/income-statement', 'dashboard'],
-    ['/activity', 'dashboard'],
-    ['/ledger', 'ledger'],
-    ['/ledger/12', 'ledger'],
-    ['/ledger/12/edit', 'ledger'],
-    ['/snapclerk', 'snapclerk'],
-    ['/snapclerk/7', 'snapclerk'],
-    ['/more', 'more'],
-    ['/settings/profile', 'more'],
-    ['/settings/contacts/5', 'more'],
-    ['/support', 'more'],
-    ['/somewhere-else', 'dashboard'],
-  ])('puts %s in %s', (path, place) => {
+  it.each(MARKS)('puts %s in %s', (path, place) => {
     expect(placeOf(path)).toBe(place)
   })
 })
 
+describe('barPlaceOf', () => {
+  it.each(MARKS)('marks the place in the phone bar for %s (the sidebar marks %s, the bar %s)', (path, _place, barPlace) => {
+    expect(barPlaceOf(path)).toBe(barPlace)
+  })
+})
+
 describe('isPlaceRoot', () => {
-  it.each(['/', '/ledger', '/snapclerk', '/more'])('says %s is the first screen of a place', (path) => {
+  it.each(['/', '/ledger', '/time', '/projects', '/invoices', '/snapclerk', '/more'])('says %s is the first screen of a place', (path) => {
     expect(isPlaceRoot(path)).toBe(true)
   })
 
   it('allows a slash at the end', () => {
     expect(isPlaceRoot('/ledger/')).toBe(true)
     expect(isPlaceRoot('/more//')).toBe(true)
+    expect(isPlaceRoot('/projects/')).toBe(true)
   })
 
-  it.each(['/ledger/12', '/ledger/12/edit', '/snapclerk/7', '/reports', '/activity', '/settings/profile', '/support', '/ledgers', ''])('says %j is not', (path) => {
+  it.each(['/ledger/12', '/ledger/12/edit', '/snapclerk/7', '/reports', '/activity', '/settings/profile', '/support', '/time/week', '/projects/12', '/invoices/5', '/clients', '/ledgers', '/timeline', ''])('says %j is not', (path) => {
     expect(isPlaceRoot(path)).toBe(false)
   })
 })
@@ -68,7 +110,7 @@ describe('PlaceGlyph', () => {
       expect(svg?.children.length).toBeGreaterThan(0)
       return svg?.innerHTML
     })
-    expect(new Set(drawn).size).toBe(4)
+    expect(new Set(drawn).size).toBe(6)
   })
 
   it('is drawn at the size asked for', () => {

@@ -7,7 +7,7 @@
 import { CreditCard } from 'lucide-react'
 import { changeSubscription, useBilling, useBillingHistory } from '../../api/billing'
 import { useAccount, useRefresh } from '../../api/core'
-import type { Billing, BillingInvoice } from '../../api/types'
+import type { Billing, SubscriptionCharge } from '../../api/types'
 import { Pill, PillLink, TextButton } from '../../design/buttons'
 import { Columns, RowGroup } from '../../design/groups'
 import { PenWord } from '../../design/marks'
@@ -187,22 +187,22 @@ function BillingHero({ summary }: { summary: BillingSummary }) {
  */
 function PaymentHistory() {
   const history = useBillingHistory()
-  const invoices = history.data ? [...history.data].sort((a, b) => (parseMoment(b.date)?.getTime() ?? 0) - (parseMoment(a.date)?.getTime() ?? 0)) : null
+  const charges = history.data ? [...history.data].sort((a, b) => (parseMoment(b.date)?.getTime() ?? 0) - (parseMoment(a.date)?.getTime() ?? 0)) : null
   return (
-    <RowGroup title="Payments" detail={invoices && invoices.length > 0 ? String(invoices.length) : undefined}>
+    <RowGroup title="Payments" detail={charges && charges.length > 0 ? String(charges.length) : undefined}>
       {history.isError ? (
         <div className="flex flex-wrap items-center gap-3 py-3.5" data-testid="history-error">
           <span className="t-small text-ink2">We could not load your payments.</span>
           <TextButton onClick={() => void history.refetch()}>Try again</TextButton>
         </div>
-      ) : !invoices ? (
+      ) : !charges ? (
         <LoadingState text="Loading your payments…" className="!py-4" />
-      ) : invoices.length === 0 ? (
+      ) : charges.length === 0 ? (
         <p className="t-small py-3.5 text-ink2" data-testid="history-empty">
           No payments yet.
         </p>
       ) : (
-        invoices.map((invoice, index) => <InvoiceRow key={`${invoice.transaction}-${index}`} invoice={invoice} />)
+        charges.map((charge, index) => <ChargeRow key={`${charge.transaction}-${index}`} charge={charge} />)
       )}
     </RowGroup>
   )
@@ -211,17 +211,17 @@ function PaymentHistory() {
 /**
  * One payment: when, how, how much, and the receipt when the server has one. Payments are always in US dollars.
  */
-function InvoiceRow({ invoice }: { invoice: BillingInvoice }) {
-  const date = parseMoment(invoice.date)
+function ChargeRow({ charge }: { charge: SubscriptionCharge }) {
+  const date = parseMoment(charge.date)
   return (
     <ListRow
       title={date ? formatDate(date) : 'Payment'}
-      subtitle={invoice.payment_method || undefined}
+      subtitle={charge.payment_method || undefined}
       trailing={
         <span className="flex flex-col items-end gap-0.5">
-          <span className="t-body-strong text-ink">{invoice.amount === 0 ? 'Free' : dollars(invoice.amount)}</span>
-          {invoice.invoice_url && (
-            <a href={invoice.invoice_url} target="_blank" rel="noreferrer" className="t-small-strong text-pen underline underline-offset-2">
+          <span className="t-body-strong text-ink">{charge.amount === 0 ? 'Free' : dollars(charge.amount)}</span>
+          {charge.invoice_url && (
+            <a href={charge.invoice_url} target="_blank" rel="noreferrer" className="t-small-strong text-pen underline underline-offset-2">
               Receipt<span className="sr-only"> for {date ? formatDate(date) : 'this payment'} (opens in a new tab)</span>
             </a>
           )}

@@ -56,6 +56,8 @@ interface ScreenProps {
   /** Where Back goes. Leave it out on a place's first screen. `true` goes one step back in the browser's history. */
   back?: To | true
   backLabel?: string
+  /** Shows Back only where there is no sidebar, for a place that a phone opens from More. */
+  backOnlyNarrow?: boolean
   /** Hides the headline when the hero brings its own, as the Dashboard does. */
   hidesHeadline?: boolean
   /** What stands in the hero under the headline. */
@@ -84,9 +86,10 @@ export function Screen(props: ScreenProps) {
 /**
  * The line at the top of a hero: Back, Cancel or the business name on the left, the quiet words on the right.
  */
-function TopLine({ back, backLabel = 'Back', trailing, env, hasBottom }: Pick<ScreenProps, 'back' | 'backLabel' | 'trailing'> & { env: ScreenEnv; hasBottom: boolean }) {
+function TopLine({ back, backLabel = 'Back', backOnlyNarrow, trailing, env, hasBottom }: Pick<ScreenProps, 'back' | 'backLabel' | 'backOnlyNarrow' | 'trailing'> & { env: ScreenEnv; hasBottom: boolean }) {
   const navigate = useNavigate()
   const linkClass = 't-body-strong -ml-1 inline-flex min-h-11 min-w-11 items-center gap-1.5 px-1 text-ink hover:opacity-70 active:opacity-55'
+  const backClass = cx(linkClass, backOnlyNarrow && 'lg:hidden')
   let lead: ReactNode = null
   if (env.kind === 'sheet') {
     lead = (
@@ -96,14 +99,14 @@ function TopLine({ back, backLabel = 'Back', trailing, env, hasBottom }: Pick<Sc
     )
   } else if (back === true) {
     lead = (
-      <button type="button" className={linkClass} onClick={() => navigate(-1)} data-testid="back">
+      <button type="button" className={backClass} onClick={() => navigate(-1)} data-testid="back">
         <ChevronLeft size={17} strokeWidth={3} aria-hidden="true" />
         {backLabel}
       </button>
     )
   } else if (back !== undefined) {
     lead = (
-      <Link to={back} className={linkClass} data-testid="back">
+      <Link to={back} className={backClass} data-testid="back">
         <ChevronLeft size={17} strokeWidth={3} aria-hidden="true" />
         {backLabel}
       </Link>
@@ -134,9 +137,9 @@ function Headline({ title, headline, small }: { title: string; headline?: ReactN
 /**
  * A screen on the page: the hero on top, or beside the page when `placement` is `side` and there is room.
  */
-function PageScreen({ title, headline, trailing, tone = 'hero', width = 'regular', placement = 'top', back, backLabel, hidesHeadline, hero, bottom, bottomFills, children, env }: ScreenProps & { env: ScreenEnv }) {
+function PageScreen({ title, headline, trailing, tone = 'hero', width = 'regular', placement = 'top', back, backLabel, backOnlyNarrow, hidesHeadline, hero, bottom, bottomFills, children, env }: ScreenProps & { env: ScreenEnv }) {
   const surface = tone === 'sun' ? 'surface-sun' : 'surface-hero'
-  const top = <TopLine back={back} backLabel={backLabel} trailing={trailing} env={env} hasBottom={Boolean(bottom)} />
+  const top = <TopLine back={back} backLabel={backLabel} backOnlyNarrow={backOnlyNarrow} trailing={trailing} env={env} hasBottom={Boolean(bottom)} />
   const head = hidesHeadline ? <h1 className="sr-only">{title}</h1> : <Headline title={title} headline={headline} />
 
   if (placement === 'side') {

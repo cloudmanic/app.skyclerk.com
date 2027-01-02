@@ -11,6 +11,7 @@ import { signInForTest } from '../test/render'
 import { fail, json, mockServer, NO_CONTENT } from '../test/server'
 import { changeSubscription, getBilling, getBillingHistory, saveStripeToken, useBilling, useBillingHistory } from './billing'
 import { renderApiHook } from './testing'
+import type { SubscriptionCharge } from './types'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
@@ -73,9 +74,9 @@ describe('getBilling', () => {
 
 describe('getBillingHistory', () => {
   it('gets the past charges as the server orders them', async () => {
-    const history = [
-      { date: '2026-01-02T00:00:00Z', amount: 0, transaction: 'Free Trial', payment_method: '', invoice: '' },
-      { date: '2026-12-01T00:00:00Z', amount: 6, transaction: 'in_1ABC', payment_method: 'Visa 4242', invoice: 'https://pay.stripe.test/invoice/1' },
+    const history: SubscriptionCharge[] = [
+      { date: '2026-01-02T00:00:00Z', amount: 0, transaction: 'Free Trial', payment_method: '', invoice_url: '' },
+      { date: '2026-12-01T00:00:00Z', amount: 6, transaction: 'in_1ABC', payment_method: 'Visa 4242', invoice_url: 'https://pay.stripe.test/invoice/1' },
     ]
     const server = mockServer({ 'GET /api/v3/1/account/billing-history': json(history) })
     expect(await getBillingHistory()).toEqual(history)

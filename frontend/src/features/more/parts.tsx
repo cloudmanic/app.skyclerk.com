@@ -178,14 +178,3 @@ export function useOwner(ownerId?: number): User | undefined {
   const { data: users } = useUsers({ enabled: ownerId !== undefined })
   return users?.find((user) => user.id === ownerId)
 }
-
-interface LaterChipProps {
-  children: ReactNode
-}
-
-/**
- * A dashed pill for something the app does not have yet. It is no button, so nobody waits for a click to do something.
- */
-export function LaterChip({ children }: LaterChipProps) {
-  return <span className="t-small-strong inline-flex items-center rounded-full border-[1.5px] border-dashed border-(--dashed) px-[15px] py-[7px] whitespace-nowrap text-ink2">{children}</span>
-}
