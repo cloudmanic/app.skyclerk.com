@@ -61,6 +61,31 @@ describe('Toggle', () => {
     expect(screen.getByRole('switch')).not.toBeChecked()
   })
 
+  it('says under it why it could not be changed', () => {
+    const { rerender } = render(<Toggle label="This is a client" detail="You do work for them." checked onChange={() => {}} problem="This client has 2 projects." />)
+    const toggle = screen.getByRole('switch', { name: 'This is a client' })
+    expect(screen.getByRole('alert')).toHaveTextContent('This client has 2 projects.')
+    expect(toggle).toHaveAttribute('aria-invalid', 'true')
+    expect(toggle).toHaveAccessibleDescription('You do work for them. This client has 2 projects.')
+    rerender(<Toggle label="This is a client" checked onChange={() => {}} problem="" />)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('switch')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('keeps its name for screen readers when it is bare, and works by the label beside it', async () => {
+    const onChange = vi.fn()
+    render(
+      <>
+        <label htmlFor="gets">Invoices</label>
+        <Toggle bare id="gets" label="Gets invoices" checked={false} onChange={onChange} />
+      </>,
+    )
+    expect(screen.getByRole('switch', { name: 'Gets invoices' })).not.toBeChecked()
+    expect(screen.queryByText('Gets invoices')).toBeNull()
+    await userEvent.click(screen.getByText('Invoices'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
   it('reports nothing when it is disabled', async () => {
     const onChange = vi.fn()
     render(<Toggle label="Email me" checked={false} onChange={onChange} disabled />)

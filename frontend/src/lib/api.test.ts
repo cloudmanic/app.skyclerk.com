@@ -44,6 +44,12 @@ describe('ApiError', () => {
     expect(error.fields).toEqual({ name: 'Too long.' })
   })
 
+  it('carries the reason and the facts behind it, and neither unless they are given', () => {
+    const error = new ApiError(409, 'In use.', {}, { code: 'in_use', details: { projects: 2 } })
+    expect(error).toMatchObject({ code: 'in_use', details: { projects: 2 } })
+    expect(new ApiError(400, 'Nope.')).toMatchObject({ code: '', details: {} })
+  })
+
   it('has no field messages unless some are given', () => {
     expect(new ApiError(500, 'Broken.').fields).toEqual({})
   })
@@ -162,6 +168,15 @@ describe('toApiError', () => {
     const error = toApiError(400, { error: 'Please fix the form.', errors: { name: 'The name field is required.' } })
     expect(error.message).toBe('Please fix the form.')
     expect(error.fields).toEqual({ name: 'The name field is required.' })
+  })
+
+  it('keeps the reason and the facts a screen acts on', () => {
+    const body = { error: 'Archive its projects first.', code: 'active_projects', details: { projects: [{ id: 3, name: 'Brand guide' }] } }
+    expect(toApiError(409, body)).toMatchObject({ status: 409, message: 'Archive its projects first.', code: 'active_projects', details: { projects: [{ id: 3, name: 'Brand guide' }] } })
+  })
+
+  it.each([{ error: 'x' }, { error: 'x', code: 7, details: 'none' }, { error: 'x', code: null, details: null }])('has an empty reason for %j', (body) => {
+    expect(toApiError(400, body)).toMatchObject({ message: 'x', code: '', details: {} })
   })
 
   it('reads the message of an answer that has other keys beside it', () => {

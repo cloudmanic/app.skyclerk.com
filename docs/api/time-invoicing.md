@@ -511,8 +511,8 @@ count for that too.
 
 The fields of `POST`. The reply is 200 with the client object.
 
-- `is_client` and `address2` keep their value when they are left out. Every other field is emptied.
-- `fax` and `account_number` are set when a contact is made, and do not change here.
+- `is_client`, `address2`, `fax` and `account_number` keep their value when they are left out. Every other field is
+  emptied.
 - `is_client: false` on an archived client also clears `archived_at`. The people of the client stay.
 
 | Status | Code | When |

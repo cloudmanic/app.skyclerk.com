@@ -14,20 +14,29 @@ import type { Contact } from './types'
 /** How many contacts a list or a picker asks for at a time. */
 export const CONTACTS_PAGE_SIZE = 50
 
+/** What the server works out or sets itself. */
+type ServerFields = 'id' | 'account_id' | 'avatar_url' | 'archived_at' | 'display_name' | 'active_project_count' | 'unbilled_cents' | 'outstanding_cents' | 'late_cents'
+
 /** Everything about a contact that can be typed in. */
-export type ContactFields = Omit<Contact, 'id' | 'account_id' | 'avatar_url'>
+export type ContactFields = Omit<Contact, ServerFields>
 
 /** The parts of a contact a form has filled in. Needs a company name, or a first and a last name. */
 export type ContactInput = Partial<ContactFields>
 
+/** Clients, every contact that is not archived, or archived clients. */
+export type ContactKind = 'clients' | 'all' | 'archived'
+
 /** Which contacts to list. */
 export interface ContactListParams {
-  /** Finds contacts whose company, first or last name holds this text. */
+  /** Without a kind the list has every contact, archived clients too, and no figures. */
+  kind?: ContactKind
+  /** Finds contacts whose company, first or last name holds this text. With a kind it also finds emails and people. */
   search?: string
   /** How many a page. 0 asks for every contact at once. */
   limit?: number
   page?: number
-  order?: 'ContactsName' | 'ContactsId'
+  /** `display_name` mixes companies and people by the name they go by. */
+  order?: 'ContactsName' | 'ContactsId' | 'display_name'
   sort?: 'ASC' | 'DESC'
 }
 
@@ -59,20 +68,23 @@ export function contactName(contact: Pick<Contact, 'name' | 'first_name' | 'last
 }
 
 /**
- * Builds the body the server takes for a contact. Every field is always sent, because the server saves
- * a field that is left out as empty.
+ * Builds the body the server takes for a contact. Every old field is always sent, because the server saves
+ * one that is left out as empty. It keeps the second address line and the client mark when they are left out, so
+ * a caller that does not know them must not send them.
  */
 export function contactBody(input: ContactInput): ContactFields {
   const body = {} as ContactFields
   for (const field of FIELD_NAMES) body[field] = String(input[field] ?? '').trim()
+  if (input.address2 !== undefined) body.address2 = input.address2.trim()
+  if (input.is_client !== undefined) body.is_client = input.is_client
   return body
 }
 
 /**
  * Gets one page of the contacts, sorted by company name unless asked otherwise.
  */
-export function listContacts({ search, limit = CONTACTS_PAGE_SIZE, page = 1, order, sort }: ContactListParams = {}): Promise<Page<Contact>> {
-  return getPage<Contact>('/contacts', { page, limit, search: search?.trim(), order, sort })
+export function listContacts({ kind, search, limit = CONTACTS_PAGE_SIZE, page = 1, order, sort }: ContactListParams = {}): Promise<Page<Contact>> {
+  return getPage<Contact>('/contacts', { kind, page, limit, search: search?.trim(), order, sort })
 }
 
 /**
@@ -93,7 +105,7 @@ export async function createContact(input: ContactInput): Promise<Contact> {
 
 /**
  * Saves a contact. The whole contact has to be passed, not only what changed, because the server
- * empties every field that is missing. The fax and account number can only be set when a contact is added.
+ * empties every field that is missing.
  */
 export async function updateContact(id: number, contact: ContactFields): Promise<Contact> {
   const saved = await api.put<Contact>(`/contacts/${id}`, contactBody(contact))
@@ -102,7 +114,26 @@ export async function updateContact(id: number, contact: ContactFields): Promise
 }
 
 /**
- * Deletes a contact. The server refuses while an entry still uses it.
+ * Puts a client away. The server refuses while it has projects that are not archived.
+ */
+export async function archiveContact(id: number): Promise<Contact> {
+  const saved = await api.post<Contact>(`/contacts/${id}/archive`)
+  track('client-archive')
+  return saved
+}
+
+/**
+ * Brings an archived client back. Its projects stay archived.
+ */
+export async function restoreContact(id: number): Promise<Contact> {
+  const saved = await api.post<Contact>(`/contacts/${id}/restore`)
+  track('client-restore')
+  return saved
+}
+
+/**
+ * Deletes a contact, and the people of a client with it. The server refuses while an entry, a project or an invoice
+ * still uses it.
  */
 export async function deleteContact(id: number): Promise<void> {
   await api.delete(`/contacts/${id}`)

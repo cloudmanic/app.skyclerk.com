@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { safeRedirect } from './redirect'
 
 describe('safeRedirect', () => {
-  it.each(['/ledger', '/ledger/12?tab=files', '/settings/contacts/new', '/reports/income-statement?start=2026-01-01&end=2026-12-31', '/loginx', '/registered'])('keeps the path %s', (target) => {
+  it.each(['/ledger', '/ledger/12?tab=files', '/settings/clients/new', '/reports/income-statement?start=2026-01-01&end=2026-12-31', '/loginx', '/registered'])('keeps the path %s', (target) => {
     expect(safeRedirect(target)).toBe(target)
   })
 

@@ -14,7 +14,7 @@ import { serverLogout } from '../../api/me'
 import { useRole } from '../../api/members'
 import type { Account } from '../../api/types'
 import { Pill, pillClass } from '../../design/buttons'
-import { Columns, RowGroup } from '../../design/groups'
+import { AddRow, Columns, RowGroup } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
 import { HandNote, Marked, PenSign } from '../../design/pen'
 import { NavRow } from '../../design/rows'
@@ -23,7 +23,7 @@ import { cx } from '../../lib/cx'
 import { getSession } from '../../lib/session'
 import { useAddAccount, useStarAccount } from './accountActions'
 import { summarizeBilling } from './billingSummary'
-import { AddRow, LinkRow, listName } from './parts'
+import { LinkRow, listName } from './parts'
 
 /** The pages on skyclerk.com the app links to. */
 export const LINKS = {
@@ -112,7 +112,7 @@ export function MoreScreen() {
             {isOwner && !several && <AddRow title="Add account" onClick={() => void addAccount()} testId="add-account" />}
           </RowGroup>
           <RowGroup title="Your books">
-            <NavRow title="Contacts" subtitle="Everyone you pay or bill" icon={<Contact {...ICON} />} to="/settings/contacts" />
+            {canManage && <NavRow title="Clients & contacts" subtitle="Who you bill and who you pay" icon={<Contact {...ICON} />} to="/settings/clients" />}
             <NavRow title="Categories & labels" subtitle="How your entries are sorted" icon={<Tag {...ICON} />} to="/settings/categories-labels" />
           </RowGroup>
         </div>

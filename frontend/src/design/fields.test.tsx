@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type ReactNode } from 'react'
+import { createRef, useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { toDayString } from '../lib/dates'
 import { CheckboxRow, CheckMark, DateField, FieldRow, FigureField, NoteField, PickerRow, SearchField, TextField, type TextKind } from './fields'
@@ -191,6 +191,29 @@ describe('TextField', () => {
     expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByText('We never share it.')).toBeInTheDocument()
+  })
+
+  it('is named by its label without showing it when it is bare', async () => {
+    const onChange = vi.fn()
+    const ref = createRef<HTMLInputElement>()
+    render(<Held onChange={onChange}>{(value, set) => <TextField ref={ref} bare label="First name" kind="name" value={value} onChange={set} className="flex-1" />}</Held>)
+    const input = screen.getByRole('textbox', { name: 'First name' })
+    expect(ref.current).toBe(input)
+    expect(input).toHaveAttribute('placeholder', 'First name')
+    expect(screen.queryByText('First name')).toBeNull()
+    expect(input.parentElement).toHaveClass('flex-1')
+    await userEvent.type(input, 'Leo')
+    expect(onChange).toHaveBeenLastCalledWith('Leo')
+  })
+
+  it('shows what is wrong under a bare field, in place of its hint', () => {
+    const { rerender } = render(<TextField bare label="Email" kind="email" value="x" onChange={() => {}} hint="For invoices." />)
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('For invoices.')
+    rerender(<TextField bare label="Email" kind="email" value="x" onChange={() => {}} hint="For invoices." problem="This email address does not look right." />)
+    expect(screen.getByRole('alert')).toHaveTextContent('This email address does not look right.')
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('This email address does not look right.')
+    expect(screen.queryByText('For invoices.')).toBeNull()
   })
 
   it('uses the id it is given, and passes on what an input takes', () => {

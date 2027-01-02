@@ -1354,6 +1354,31 @@ func TestUpdateContactClient05(t *testing.T) {
 }
 
 //
+// TestUpdateContactFax01 - the fax and the account number are saved when they are sent, also as blank. An app that
+// leaves them out does not lose them.
+//
+func TestUpdateContactFax01(t *testing.T) {
+	s := newRoleTest(t)
+
+	w := s.call(s.owner, "POST", "/33/contacts", `{"name": "Acme Studio", "fax": " 555-0100 ", "account_number": " A-1 "}`)
+	acme := uint(expectClient(t, w, 201, "Acme Studio", false, false).Get("id").Uint())
+	st.Expect(t, s.stored(acme).Fax, "555-0100")
+	st.Expect(t, s.stored(acme).AccountNumber, "A-1")
+
+	reply := expectClient(t, s.putContact(acme, `{"name": "Acme Studio", "fax": " 555-0111 ", "account_number": " B-2 "}`), 200, "Acme Studio", false, false)
+	st.Expect(t, reply.Get("fax").String(), "555-0111")
+	st.Expect(t, reply.Get("account_number").String(), "B-2")
+
+	expectClient(t, s.putContact(acme, `{"name": "Acme Studio", "fax": null}`), 200, "Acme Studio", false, false)
+	st.Expect(t, s.stored(acme).Fax, "555-0111")
+	st.Expect(t, s.stored(acme).AccountNumber, "B-2")
+
+	expectClient(t, s.putContact(acme, `{"name": "Acme Studio", "fax": "", "account_number": ""}`), 200, "Acme Studio", false, false)
+	st.Expect(t, s.stored(acme).Fax, "")
+	st.Expect(t, s.stored(acme).AccountNumber, "")
+}
+
+//
 // TestDeleteContactClient02 - a client with work is refused with the counts.
 //
 func TestDeleteContactClient02(t *testing.T) {

@@ -7,7 +7,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { EmptyState, ErrorState, FormError, FormNote, LoadingState, Spinner } from './states'
+import { EmptyState, ErrorState, FormError, FormNote, LoadingState, SectionState, Spinner } from './states'
 
 describe('Spinner', () => {
   it('tells screen readers that something is loading', () => {
@@ -84,6 +84,23 @@ describe('ErrorState', () => {
     const onRetry = vi.fn()
     render(<ErrorState message="Broken." onRetry={onRetry} />)
     await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SectionState', () => {
+  it('shows a small spinner while the section loads', () => {
+    render(<SectionState />)
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says when the section did not load, and tries again when asked', async () => {
+    const onRetry = vi.fn()
+    render(<SectionState onRetry={onRetry} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('These did not load.')
+    expect(screen.queryByRole('status')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 })

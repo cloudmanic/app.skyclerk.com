@@ -9,7 +9,7 @@ import { ChevronRight, Paperclip, Text as TextIcon } from 'lucide-react'
 import { Link, type To } from 'react-router'
 import { cx } from '../lib/cx'
 import { isToday, toDayString } from '../lib/dates'
-import { Avatar, LabelChip, MoneyText, type MoneyFlow } from './marks'
+import { Avatar, flowClass, LabelChip, MoneyText, type MoneyFlow } from './marks'
 import { HandNote, Looped, Marked } from './pen'
 
 /** The classes that make a row answer to the pointer and the keyboard. */
@@ -183,7 +183,7 @@ export interface TotalItem {
   amount?: number
   /** Plain text in place of an amount, such as a count of entries. */
   text?: string
-  /** Colours the amount green or red whatever its sign. */
+  /** Colours the amount or the text green or red whatever its sign. */
   flow?: MoneyFlow
   /** Colours the amount by its own sign. */
   bySign?: boolean
@@ -203,7 +203,7 @@ export function TotalsStrip({ items, className }: TotalsStripProps) {
       {items.map((item) => (
         <div key={item.label} className="flex flex-col-reverse gap-[5px]">
           <dt className="t-label text-ink">{item.label}</dt>
-          <dd className="t-money-big text-ink">
+          <dd className={cx('t-money-big', (item.text !== undefined && flowClass(item.flow)) || 'text-ink')}>
             {item.text ?? <MoneyText amount={item.amount ?? 0} sign="negative" tone={item.flow ?? (item.bySign ? 'ledger' : 'inherit')} className="!text-[21px] ![font:inherit]" />}
           </dd>
         </div>

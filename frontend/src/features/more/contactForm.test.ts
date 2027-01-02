@@ -7,9 +7,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Contact } from '../../api/types'
 import { ApiError } from '../../lib/api'
-import { contactDetail, contactFields, contactProblem, contactServerProblem, emailLink, emptyContact, hasDetails, NAME_REQUIRED, personName, phoneLink, websiteLink } from './contactForm'
+import { addressLines, contactDetail, contactFields, contactProblem, contactServerProblem, emailLink, emptyContact, hasDetails, isSameForm, NAME_REQUIRED, personName, phoneLink, websiteLink } from './contactForm'
 
-const FIELD_COUNT = 16
+/** The sixteen old fields, the second address line and the client mark. */
+const FIELD_COUNT = 18
 
 /** A stored contact with every field filled in. */
 const FULL_CONTACT: Contact = {
@@ -32,14 +33,23 @@ const FULL_CONTACT: Contact = {
   facebook: 'bluebirdcoffee',
   linkedin: 'bluebird-coffee',
   country: 'United States',
+  address2: 'Suite 2',
+  is_client: true,
+  display_name: 'Bluebird Coffee',
+  unbilled_cents: 500,
 }
 
 describe('emptyContact', () => {
   it('has every field empty and starts in the United States', () => {
-    const fields = emptyContact()
+    const fields = emptyContact(false)
     expect(Object.keys(fields)).toHaveLength(FIELD_COUNT)
     expect(fields.country).toBe('United States')
-    expect(Object.entries(fields).filter(([key, value]) => key !== 'country' && value !== '')).toEqual([])
+    expect(Object.entries(fields).filter(([key, value]) => key !== 'country' && key !== 'is_client' && value !== '')).toEqual([])
+  })
+
+  it('is a client only when it is asked to be', () => {
+    expect(emptyContact(true).is_client).toBe(true)
+    expect(emptyContact(false).is_client).toBe(false)
   })
 })
 
@@ -49,6 +59,9 @@ describe('contactFields', () => {
     expect(Object.keys(fields)).toHaveLength(FIELD_COUNT)
     expect(fields).not.toHaveProperty('id')
     expect(fields).not.toHaveProperty('avatar_url')
+    expect(fields).not.toHaveProperty('display_name')
+    expect(fields).not.toHaveProperty('unbilled_cents')
+    expect(fields).toMatchObject({ address2: 'Suite 2', is_client: true })
     expect(fields).toMatchObject({ name: 'Bluebird Coffee', fax: '503-555-0199', account_number: 'A-77', linkedin: 'bluebird-coffee', country: 'United States' })
   })
 
@@ -56,55 +69,81 @@ describe('contactFields', () => {
     const fields = contactFields({ id: 6, name: 'Bare' } as Contact)
     expect(fields.first_name).toBe('')
     expect(fields.country).toBe('')
-    expect(Object.values(fields).every((value) => typeof value === 'string')).toBe(true)
+    expect(fields.is_client).toBe(false)
+    expect(Object.entries(fields).every(([key, value]) => key === 'is_client' || typeof value === 'string')).toBe(true)
   })
 })
 
 describe('hasDetails', () => {
-  it('is false for names alone', () => {
-    expect(hasDetails({ ...emptyContact(), country: '', name: 'Acme', first_name: 'A', last_name: 'B' })).toBe(false)
+  it('is false while only the fields that are always shown are filled in', () => {
+    expect(hasDetails(emptyContact(true))).toBe(false)
+    expect(hasDetails({ ...emptyContact(true), name: 'Acme', phone: '555-0100', website: 'acme.example', address2: 'Suite 2' })).toBe(false)
   })
 
-  it('is true once anything else is filled in', () => {
-    expect(hasDetails(emptyContact())).toBe(true)
-    expect(hasDetails({ ...emptyContact(), country: '', twitter: '@acme' })).toBe(true)
-    expect(hasDetails({ ...emptyContact(), country: '', phone: '  ' })).toBe(false)
+  it.each(['fax', 'twitter', 'facebook', 'linkedin', 'account_number'] as const)('is true once there is a %s', (field) => {
+    expect(hasDetails({ ...emptyContact(false), [field]: 'x' })).toBe(true)
+    expect(hasDetails({ ...emptyContact(false), [field]: '  ' })).toBe(false)
+  })
+})
+
+describe('isSameForm', () => {
+  const form = contactFields(FULL_CONTACT)
+
+  it('sees every field that changed, and the client mark', () => {
+    expect(isSameForm(form, { ...form })).toBe(true)
+    for (const field of Object.keys(form)) expect(isSameForm(form, { ...form, [field]: field === 'is_client' ? false : 'other' })).toBe(false)
+  })
+
+  it('does not count spaces at the ends, which are not saved', () => {
+    expect(isSameForm(form, { ...form, city: ' Portland ' })).toBe(true)
+  })
+})
+
+describe('addressLines', () => {
+  it('has the lines that exist, in the order of a letter', () => {
+    expect(addressLines(FULL_CONTACT)).toEqual(['12 Mill Street', 'Suite 2', 'Portland, OR 97201', 'United States'])
+    expect(addressLines({ address: '', address2: '', city: '', state: 'OR', zip: '', country: '' })).toEqual(['OR'])
+    expect(addressLines({ address: ' 1 Way ', city: 'Bend', state: '', zip: '', country: '' })).toEqual(['1 Way', 'Bend'])
+  })
+
+  it('counts a country alone as no address', () => {
+    expect(addressLines({ address: '', city: ' ', state: '', zip: '', country: 'United States' })).toEqual([])
   })
 })
 
 describe('contactProblem', () => {
   it('passes a company, or a first and a last name', () => {
-    expect(contactProblem({ ...emptyContact(), name: 'Acme' })).toBeNull()
-    expect(contactProblem({ ...emptyContact(), first_name: 'Jane', last_name: 'Doe' })).toBeNull()
+    expect(contactProblem({ ...emptyContact(false), name: 'Acme' })).toBeNull()
+    expect(contactProblem({ ...emptyContact(false), first_name: 'Jane', last_name: 'Doe' })).toBeNull()
   })
 
   it('refuses no name at all, and half a person', () => {
-    expect(contactProblem(emptyContact())).toEqual({ field: 'name', text: NAME_REQUIRED })
-    expect(contactProblem({ ...emptyContact(), first_name: 'Jane', last_name: '  ' })).toEqual({ field: 'name', text: NAME_REQUIRED })
-    expect(contactProblem({ ...emptyContact(), name: '  ', last_name: 'Doe' })).toEqual({ field: 'name', text: NAME_REQUIRED })
+    expect(contactProblem(emptyContact(false))).toEqual({ field: 'name', text: NAME_REQUIRED })
+    expect(contactProblem({ ...emptyContact(false), first_name: 'Jane', last_name: '  ' })).toEqual({ field: 'name', text: NAME_REQUIRED })
+    expect(contactProblem({ ...emptyContact(false), name: '  ', last_name: 'Doe' })).toEqual({ field: 'name', text: NAME_REQUIRED })
   })
 })
 
 describe('contactServerProblem', () => {
   it('shows a clash of company names under the company', () => {
     const error = new ApiError(400, 'Contact name is already in use.', { name: 'Contact name is already in use.' })
-    expect(contactServerProblem(error, { ...emptyContact(), name: 'Acme' })).toEqual({ field: 'name', text: 'Contact name is already in use.' })
+    expect(contactServerProblem(error, { ...emptyContact(false), name: 'Acme' })).toEqual({ field: 'name', text: 'Contact name is already in use.' })
   })
 
   it('shows a clash of two people under the last name', () => {
     const error = new ApiError(400, 'x', { name: 'Contact first and last name is already in use.' })
-    expect(contactServerProblem(error, { ...emptyContact(), first_name: 'Jane', last_name: 'Doe' })).toEqual({ field: 'last_name', text: 'Contact first and last name is already in use.' })
+    expect(contactServerProblem(error, { ...emptyContact(false), first_name: 'Jane', last_name: 'Doe' })).toEqual({ field: 'last_name', text: 'Contact first and last name is already in use.' })
   })
 
   it('shows the missing name under the company', () => {
     const error = new ApiError(400, NAME_REQUIRED, { name: NAME_REQUIRED })
-    expect(contactServerProblem(error, emptyContact())).toEqual({ field: 'name', text: NAME_REQUIRED })
+    expect(contactServerProblem(error, emptyContact(false))).toEqual({ field: 'name', text: NAME_REQUIRED })
   })
 
   it('leaves every other error alone', () => {
-    expect(contactServerProblem(new ApiError(400, 'Contact not found.'), emptyContact())).toBeNull()
-    expect(contactServerProblem(new ApiError(400, 'x', { email: 'Bad email.' }), emptyContact())).toBeNull()
-    expect(contactServerProblem(new Error('boom'), emptyContact())).toBeNull()
+    expect(contactServerProblem(new ApiError(400, 'Contact not found.'), emptyContact(false))).toBeNull()
+    expect(contactServerProblem(new ApiError(400, 'x', { email: 'Bad email.' }), emptyContact(false))).toBeNull()
+    expect(contactServerProblem(new Error('boom'), emptyContact(false))).toBeNull()
   })
 })
 
