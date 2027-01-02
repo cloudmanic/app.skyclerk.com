@@ -223,6 +223,19 @@ describe('Modal', () => {
       expect(opener).toHaveFocus()
     })
 
+    it('goes back also when a field of the modal took the keyboard by itself', async () => {
+      render(
+        <Page>
+          <input aria-label="Search" autoFocus />
+        </Page>,
+      )
+      const opener = screen.getByRole('button', { name: 'Open' })
+      await userEvent.click(opener)
+      expect(screen.getByLabelText('Search')).toHaveFocus()
+      await userEvent.keyboard('{Escape}')
+      expect(opener).toHaveFocus()
+    })
+
     it('stays inside the modal when Tab is pressed on its last control', async () => {
       render(
         <Page>
