@@ -139,7 +139,7 @@ function SoloView({ person }: { person: Member }) {
         width="wide"
         back="/more"
         hero={
-          <div className="mt-3 max-w-[560px]">
+          <div className="mt-[18px] max-w-[560px]">
             {/* The field has this name already, so a screen reader does not need it twice. */}
             <p aria-hidden="true" className="t-label text-ink">
               Your hourly rate
@@ -181,6 +181,7 @@ function SoloView({ person }: { person: Member }) {
             icon={<Users size={22} strokeWidth={2.4} aria-hidden="true" />}
             title="Working with someone?"
             message="Invite a partner, a bookkeeper or someone who tracks time for you. You pick what they can see."
+            className="!pt-0.5"
           />
         </Columns>
       </Screen>

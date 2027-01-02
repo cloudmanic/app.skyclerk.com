@@ -257,7 +257,7 @@ export function FigureField({ label = 'Amount', value, onChange, symbol, problem
   )
   return (
     <div className="group @container flex flex-col gap-1.5">
-      <label htmlFor={id} className={cx('t-money-huge flex min-h-[78px] items-baseline gap-0.5', flow === 'in' ? 'text-in' : flow === 'out' ? 'text-out' : 'text-ink')} style={{ fontSize: size }}>
+      <label htmlFor={id} className={cx('t-money-huge flex items-baseline gap-0.5', suffix ? 'min-h-[72px]' : 'min-h-[78px]', flow === 'in' ? 'text-in' : flow === 'out' ? 'text-out' : 'text-ink')} style={{ fontSize: size }}>
         <span aria-hidden="true">{symbol}</span>
         {suffix ? (
           <>
@@ -268,7 +268,7 @@ export function FigureField({ label = 'Amount', value, onChange, symbol, problem
               </span>
               {input}
             </span>
-            <span id={`${id}suffix`} className="t-verb ml-2 shrink-0">
+            <span id={`${id}suffix`} className="t-verb ml-2 shrink-0 tracking-normal">
               {suffix}
             </span>
           </>
