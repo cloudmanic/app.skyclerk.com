@@ -33,7 +33,7 @@ func TestGenerateRandomString01(t *testing.T) {
 func TestGenerateRandomString02(t *testing.T) {
 	seen := map[string]bool{}
 
-	for i := 0; i < 1000; i++ {
+	for i := 0; i < 10000; i++ {
 		s, err := GenerateRandomString(32)
 
 		st.Expect(t, err, nil)

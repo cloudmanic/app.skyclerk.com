@@ -250,4 +250,45 @@ func TestClearAccount05(t *testing.T) {
 	st.Expect(t, left[0].AccountId, uint(34))
 }
 
+//
+// TestClearAccount06 - clearing the books removes the invoices with their lines and their settings, of this business only.
+//
+func TestClearAccount06(t *testing.T) {
+	s := newInvoiceTest(t)
+	s.numbered("HS-0001")
+	s.worth(5000)
+	theirs := s.worth(5000)
+	st.Assert(t, s.db.New().Exec("UPDATE invoices SET account_id = 34 WHERE id = ?", theirs.Id).Error, nil)
+	st.Assert(t, s.db.New().Exec("UPDATE invoice_lines SET account_id = 34 WHERE invoice_id = ?", theirs.Id).Error, nil)
+	st.Assert(t, s.db.New().Create(&InvoiceSettings{AccountId: 34, NextNumber: 1}).Error, nil)
+
+	count := func(table string, accountId uint) int {
+		rows := 0
+		st.Assert(t, s.db.New().Table(table).Where("account_id = ?", accountId).Count(&rows).Error, nil)
+
+		return rows
+	}
+
+	tables := []string{"invoices", "invoice_lines", "invoice_settings"}
+
+	for _, table := range tables {
+		st.Expect(t, count(table, 33) > 0, true)
+	}
+
+	s.db.ClearAccount(33)
+
+	for _, table := range tables {
+		st.Expect(t, count(table, 33), 0)
+		st.Expect(t, count(table, 34), 1)
+	}
+}
+
+//
+// TestToday01 - the day of a business can be another one than the day of the server. These two zones are 25 hours apart.
+//
+func TestToday01(t *testing.T) {
+	first, last := Account{TimeZone: "Pacific/Kiritimati"}, Account{TimeZone: "Pacific/Pago_Pago"}
+	st.Expect(t, last.Today().Before(first.Today()), true)
+}
+
 /* End File */
