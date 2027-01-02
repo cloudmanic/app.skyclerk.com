@@ -196,7 +196,8 @@ func (t *DB) RepriceProject(accountId uint, id uint, userId uint, input ProjectR
 			return apperr.Invalid(problems)
 		}
 
-		// A preview of a change that the project cannot get would promise something that never happens.
+		// A preview of a type that the project cannot get would promise something that never happens. A timer that runs on
+		// a task that is left out also stops an update, but only until somebody stops it, so a preview lets that pass.
 		if err := checkInvoiced(tx, project, work.projects[id].project); err != nil {
 			return err
 		}

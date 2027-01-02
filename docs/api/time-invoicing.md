@@ -1171,7 +1171,8 @@ reply is the true one.
 - A field that is left out or `null` has its saved value.
 - `tasks` and `members` stand for the whole list when they are sent. A task that is not in the list counts as removed, so its
   time is counted under `locked`.
-- The values get the checks of `PUT /projects/:id`, but no other field of the project is checked.
+- The values get the checks of `PUT /projects/:id`, but no other field of the project is checked. A preview can leave out a
+  task on which a timer runs. The `PUT` answers 409 `timer_running` until the timer is stopped.
 
 #### `POST /members/:id/reprice`
 
@@ -1189,6 +1190,9 @@ projects do not use the default rate. The body and the reply are as above, with 
 ```
 
 Each of these projects gets its own line in the activity feed.
+
+A new default rate never changes the `rate_cents` of a project. A new project copies the owner's default rate once. So an
+owner who works alone and raises their rate must also change the projects that go on with `bill_by: project`.
 
 #### Errors
 

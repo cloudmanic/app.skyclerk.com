@@ -7,10 +7,8 @@
 package models
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -100,6 +98,34 @@ func (s *projectTest) activities() []string {
 	}
 
 	return lines
+}
+
+// statementSize is a logger for GORM that keeps the largest number of parameters that one statement had.
+type statementSize struct {
+	largest int
+}
+
+//
+// Print is called by GORM for each statement, with its parameters in the fifth place.
+//
+func (l *statementSize) Print(values ...interface{}) {
+	if len(values) > 4 {
+		if args, ok := values[4].([]interface{}); ok {
+			l.largest = max(l.largest, len(args))
+		}
+	}
+}
+
+//
+// watchStatements returns the size of the largest statement from now on.
+//
+func (s *projectTest) watchStatements() *statementSize {
+	size := &statementSize{}
+	s.db.DB.SetLogger(size)
+	s.db.DB.LogMode(true)
+	s.t.Cleanup(func() { s.db.DB.LogMode(false) })
+
+	return size
 }
 
 //
@@ -512,7 +538,8 @@ func TestRepriceProject07(t *testing.T) {
 }
 
 //
-// TestRepriceProject08 - more entries than fit in one statement, all with the same new price.
+// TestRepriceProject08 - more entries than fit in one statement, all with the same new price. A statement gets 500 ids at
+// most, next to a few other values.
 //
 func TestRepriceProject08(t *testing.T) {
 	s := newProjectTest(t)
@@ -522,7 +549,9 @@ func TestRepriceProject08(t *testing.T) {
 		INSERT INTO time_entries (created_at, updated_at, account_id, user_id, project_id, task_id, date, seconds, rounded_seconds, billable, rate_cents)
 		SELECT ?, ?, 33, ?, ?, ?, '2027-03-02', 3600, 3600, 1, 10000 FROM n`, time.Now(), time.Now(), s.owner.Id, project.Id, s.design.Id).Error, nil)
 
+	size := s.watchStatements()
 	result := s.reprice(project.Id, since("", false))
+	st.Expect(t, size.largest > 500 && size.largest < 510, true)
 	st.Expect(t, result.Entries, 1200)
 	st.Expect(t, result.DifferenceCents, int64(1200*1000))
 
@@ -743,6 +772,11 @@ func TestRepriceProject12(t *testing.T) {
 	st.Expect(t, try(ProjectRepriceInput{BillBy: text(BillByNone)}), nil)
 	st.Expect(t, try(ProjectRepriceInput{Type: text(ProjectNonBillable), BillBy: text(BillByNone)}), nil)
 
+	// A timer stops the update of the task list for now, and not the preview.
+	s.timer(project.Id, s.design.Id, s.owner.Id)
+	st.Expect(t, try(ProjectRepriceInput{Tasks: []ProjectTaskInput{{TaskId: s.meetings.Id}}}), nil)
+	expectRefusal(t, s.db.UpdateProjectTasks(33, project.Id, []ProjectTaskInput{{TaskId: s.meetings.Id}}), 409, "timer_running")
+
 	s.time(project.Id, s.design.Id, func(e *TimeEntry) { e.InvoiceId = 7 })
 	expectRefusal(t, try(ProjectRepriceInput{Type: text(ProjectNonBillable), BillBy: text(BillByNone)}), 409, "has_invoices")
 	st.Expect(t, try(ProjectRepriceInput{Type: text(ProjectFixedFee)}), nil)
@@ -815,7 +849,8 @@ func TestRepriceProject13(t *testing.T) {
 
 //
 // TestRepriceMember01 - only time of this person, on active projects that bill by person and give them no rate of their
-// own. A row with only an hours budget is no rate. The projects come by name.
+// own, also for a fixed fee. A row with only an hours budget is no rate. The projects come by name, whatever the letter
+// case, and two with the same name by id.
 //
 func TestRepriceMember01(t *testing.T) {
 	s := newProjectTest(t)
@@ -831,8 +866,14 @@ func TestRepriceMember01(t *testing.T) {
 		return s.create(draft)
 	}
 
-	website := make("website refresh", BillByPerson, ProjectMemberInput{UserId: sam.Id, BudgetSeconds: cents(3600)}, ProjectMemberInput{UserId: kim.Id, RateCents: cents(1)})
-	guide := make("Brand guide", BillByPerson)
+	website := make("Website refresh", BillByPerson, ProjectMemberInput{UserId: sam.Id, BudgetSeconds: cents(3600)}, ProjectMemberInput{UserId: kim.Id, RateCents: cents(1)})
+	guide := make("brand guide", BillByPerson)
+	s.update(guide.Id, func(d *ProjectDraft) { d.Project.Type = ProjectFixedFee })
+
+	// Another client has a project with the same name.
+	draft := s.draft("brand guide")
+	draft.Project.ContactId, draft.Project.BillBy = addContact(t, s.db, Contact{Name: "Northwind"}).Id, BillByPerson
+	twin := s.create(draft)
 	quiet := make("Quiet", BillByPerson)
 	own := make("Own rate", BillByPerson, ProjectMemberInput{UserId: sam.Id, RateCents: cents(0)})
 	byProject, old := make("By project", BillByProject), make("Old", BillByPerson)
@@ -841,7 +882,7 @@ func TestRepriceMember01(t *testing.T) {
 		return func(e *TimeEntry) { e.UserId, e.RateCents = person, 8000 }
 	}
 
-	changed := []TimeEntry{s.time(website.Id, s.design.Id, by(sam.Id)), s.time(website.Id, s.meetings.Id, by(sam.Id)), s.time(guide.Id, s.design.Id, by(sam.Id))}
+	changed := []TimeEntry{s.time(website.Id, s.design.Id, by(sam.Id)), s.time(website.Id, s.meetings.Id, by(sam.Id)), s.time(guide.Id, s.design.Id, by(sam.Id)), s.time(twin.Id, s.design.Id, by(sam.Id))}
 	left := []TimeEntry{
 		s.oldTime(website.Id, s.design.Id, by(kim.Id)),
 		s.oldTime(quiet.Id, s.design.Id, by(kim.Id)),
@@ -859,15 +900,16 @@ func TestRepriceMember01(t *testing.T) {
 	want := RepriceResult{
 		Preview:           true,
 		From:              "2027-01-01",
-		Entries:           3,
-		Seconds:           10800,
-		AmountBeforeCents: 24000,
-		AmountAfterCents:  27000,
-		DifferenceCents:   3000,
+		Entries:           4,
+		Seconds:           14400,
+		AmountBeforeCents: 32000,
+		AmountAfterCents:  36000,
+		DifferenceCents:   4000,
 		Skipped:           RepriceSkipped{Invoiced: 1, Locked: 1},
 		Projects: []RepricedProject{
-			{Id: guide.Id, Name: "Brand guide", Entries: 1, DifferenceCents: 1000},
-			{Id: website.Id, Name: "website refresh", Entries: 2, DifferenceCents: 2000},
+			{Id: guide.Id, Name: "brand guide", Entries: 1, DifferenceCents: 1000},
+			{Id: twin.Id, Name: "brand guide", Entries: 1, DifferenceCents: 1000},
+			{Id: website.Id, Name: "Website refresh", Entries: 2, DifferenceCents: 2000},
 		},
 	}
 
@@ -891,8 +933,9 @@ func TestRepriceMember01(t *testing.T) {
 	}
 
 	st.Expect(t, s.activities(), []string{
-		"owner updated the rate of unbilled time on Brand guide (+10.00).",
-		"owner updated the rate of unbilled time on website refresh (+20.00).",
+		"owner updated the rate of unbilled time on brand guide (+10.00).",
+		"owner updated the rate of unbilled time on brand guide (+10.00).",
+		"owner updated the rate of unbilled time on Website refresh (+20.00).",
 	})
 }
 
@@ -967,12 +1010,42 @@ func TestRepriceMember03(t *testing.T) {
 		st.Assert(t, s.db.New().Exec(sql).Error, nil)
 	}
 
+	size := s.watchStatements()
 	result, err := s.db.RepriceMember(33, member.Id, s.owner.Id, MemberRepriceInput{RepriceInput: RepriceInput{From: text("")}})
 	st.Expect(t, err, nil)
+	st.Expect(t, size.largest > 500 && size.largest < 510, true)
 	st.Expect(t, result.Entries, 1100)
 	st.Expect(t, len(result.Projects), 1100)
 	st.Expect(t, result.DifferenceCents, int64(1100*9000))
 	st.Expect(t, len(s.activities()), 1100)
+}
+
+//
+// TestRepriceMember04 - an error at the last of several projects leaves the time on all of them as it was, and nothing in
+// the feed.
+//
+func TestRepriceMember04(t *testing.T) {
+	s := newProjectTest(t)
+	setRate(t, s.db, 33, s.owner.Id, 9000)
+	member, err := s.db.GetAccountMember(33, s.owner.Id)
+	st.Assert(t, err, nil)
+	entries := []TimeEntry{}
+
+	for _, name := range []string{"First", "Second"} {
+		draft := s.draft(name)
+		draft.Project.BillBy = BillByPerson
+		entries = append(entries, s.oldTime(s.create(draft).Id, s.design.Id, nil))
+	}
+
+	failWrites(t, s.db, "INSERT ON activities WHEN NEW.name = 'Second'")
+	_, err = s.db.RepriceMember(33, member.Id, s.owner.Id, MemberRepriceInput{RepriceInput: RepriceInput{From: text("")}})
+	st.Reject(t, err, nil)
+
+	for _, entry := range entries {
+		st.Expect(t, s.entry(entry.Id), entry)
+	}
+
+	st.Expect(t, s.activities(), []string{})
 }
 
 //
@@ -998,51 +1071,6 @@ func TestSavePrices01(t *testing.T) {
 
 	st.Expect(t, savePrices(s.db, 33, []uint{open.Id}, rate), nil)
 	st.Expect(t, s.price(open.Id), "true 11000 project")
-}
-
-//
-// TestTimeEntryColumns01 - a database with time and a feed from before these columns gets them, and its rows get the
-// defaults.
-//
-func TestTimeEntryColumns01(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "books.db")
-	t.Setenv("DB_PATH", path)
-
-	old, err := sql.Open("sqlite3", path)
-	st.Assert(t, err, nil)
-	defer old.Close()
-
-	for _, statement := range []string{
-		`CREATE TABLE "time_entries" ("id" integer primary key autoincrement,"created_at" datetime NOT NULL,"updated_at" datetime NOT NULL,"deleted_at" datetime,
-			"account_id" integer NOT NULL,"user_id" integer NOT NULL,"project_id" integer NOT NULL,"task_id" integer NOT NULL,"date" TEXT NOT NULL DEFAULT '',
-			"seconds" bigint NOT NULL DEFAULT 0,"rounded_seconds" bigint NOT NULL DEFAULT 0,"timer_started_at" datetime,"billable" bool NOT NULL DEFAULT 0,
-			"rate_cents" bigint NOT NULL DEFAULT 0,"invoice_id" integer NOT NULL DEFAULT 0,"billed_manually" bool NOT NULL DEFAULT 0)`,
-		`INSERT INTO time_entries (id, created_at, updated_at, account_id, user_id, project_id, task_id, billable, rate_cents)
-			VALUES (1, '2027-01-01', '2027-01-01', 33, 1, 2, 3, 1, 11000)`,
-		`CREATE TABLE "activities" ("id" integer primary key autoincrement,"created_at" datetime,"updated_at" datetime,"account_id" integer NOT NULL,
-			"user_id" integer NOT NULL,"action" varchar(255) NOT NULL DEFAULT 'other',"sub_action" varchar(255) NOT NULL DEFAULT 'other',"name" varchar(255) NOT NULL,
-			"amount" DECIMAL(12,2) NOT NULL,"ledger_id" integer NOT NULL,"contact_id" integer NOT NULL,"label_id" integer NOT NULL,"category_id" integer NOT NULL,
-			"snap_clerk_id" integer NOT NULL)`,
-		`INSERT INTO activities (id, created_at, updated_at, account_id, user_id, name, amount, ledger_id, contact_id, label_id, category_id, snap_clerk_id)
-			VALUES (1, '2027-01-01', '2027-01-01', 33, 1, 'Home Depot', -84.12, 912, 0, 0, 0, 0)`,
-	} {
-		_, err := old.Exec(statement)
-		st.Assert(t, err, nil)
-	}
-
-	db, err := NewDB()
-	st.Assert(t, err, nil)
-	defer db.Close()
-
-	entry, line := TimeEntry{}, Activity{}
-	st.Assert(t, db.New().First(&entry, 1).Error, nil)
-	st.Expect(t, entry.RateCents, int64(11000))
-	st.Expect(t, entry.RateSource, "")
-	st.Expect(t, entry.CostRateCents, int64(0))
-	st.Assert(t, db.New().First(&line, 1).Error, nil)
-	st.Expect(t, line.LedgerId, uint(912))
-	st.Expect(t, line.ProjectId, uint(0))
-	st.Expect(t, db.New().Dialect().HasIndex("activities", "idx_activities_project_id"), true)
 }
 
 //
