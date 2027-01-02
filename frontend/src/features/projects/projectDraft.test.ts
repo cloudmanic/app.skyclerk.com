@@ -404,10 +404,10 @@ describe('draftOf', () => {
       { user_id: 10, name: 'Lee Moss', rate_cents: null, budget_seconds: 3600 },
     ]
     expect(opened({ members }, TEAM).people).toEqual([
-      { userId: 7, name: 'Jane Baker', isArchived: false, ownRateCents: 9500, rateCents: null, seconds: null },
-      { userId: 8, name: 'Sam Ortiz', isArchived: false, ownRateCents: 8000, rateCents: 8800, seconds: null },
-      { userId: 9, name: 'Priya Shah', isArchived: false, ownRateCents: 0, rateCents: null, seconds: null },
-      { userId: 10, name: 'Lee Moss', isArchived: true, ownRateCents: null, rateCents: null, seconds: 3600 },
+      { userId: 7, name: 'Jane Baker', isMe: true, isArchived: false, ownRateCents: 9500, rateCents: null, seconds: null },
+      { userId: 8, name: 'Sam Ortiz', isMe: false, isArchived: false, ownRateCents: 8000, rateCents: 8800, seconds: null },
+      { userId: 9, name: 'Priya Shah', isMe: false, isArchived: false, ownRateCents: 0, rateCents: null, seconds: null },
+      { userId: 10, name: 'Lee Moss', isMe: false, isArchived: true, ownRateCents: null, rateCents: null, seconds: 3600 },
     ])
   })
 

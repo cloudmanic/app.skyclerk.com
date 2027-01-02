@@ -45,6 +45,8 @@ export interface TaskRow {
 export interface PersonRow {
   userId: number
   name: string
+  /** True for the signed-in person. */
+  isMe: boolean
   isArchived: boolean
   /** The person's rate in the business. Null is not known, as for somebody who left. */
   ownRateCents: number | null
@@ -97,6 +99,15 @@ export type FieldKey = NumberKey | 'client' | 'name' | 'code' | 'notes' | 'start
 
 /** What is wrong, by field. */
 export type Problems = Partial<Record<FieldKey, string>>
+
+/** Everything that changes while somebody types. */
+export interface FormState {
+  draft: ProjectDraft
+  /** What the fields say about text that is no number. Their value is blank then. */
+  unreadable: Problems
+  /** What the last try to save found wrong. */
+  problems: Problems
+}
 
 /** The most hours a budget can have: 100,000. */
 export const MAX_BUDGET_SECONDS = 360_000_000
@@ -165,7 +176,7 @@ function rowOf(task: Task, isNew: boolean): TaskRow {
  * The row of somebody who is in the business, without anything of their own on the project.
  */
 function personOf(member: Member): PersonRow {
-  return { userId: member.user_id, name: member.name, isArchived: false, ownRateCents: member.default_rate_cents, rateCents: null, seconds: null }
+  return { userId: member.user_id, name: member.name, isMe: member.is_me, isArchived: false, ownRateCents: member.default_rate_cents, rateCents: null, seconds: null }
 }
 
 /**
@@ -279,7 +290,7 @@ export function draftOf(project: Project, members: Member[], tasks: Task[]): Pro
       ...members.map((member) => ({ ...personOf(member), rateCents: settings.get(member.user_id)?.rate_cents ?? null, seconds: settings.get(member.user_id)?.budget_seconds ?? null })),
       ...project.members
         .filter((member) => !active.has(member.user_id))
-        .map((member) => ({ userId: member.user_id, name: member.name, isArchived: true, ownRateCents: null, rateCents: member.rate_cents, seconds: member.budget_seconds })),
+        .map((member) => ({ userId: member.user_id, name: member.name, isMe: false, isArchived: true, ownRateCents: null, rateCents: member.rate_cents, seconds: member.budget_seconds })),
     ],
   }
 }
@@ -486,7 +497,7 @@ function isNumberKey(key: FieldKey): key is NumberKey {
  * Cleans up after a change that took fields off the form. What could not be saved there can no longer be put right, so
  * such a field goes back to what it started with.
  */
-export function settle(before: ProjectDraft, after: ProjectDraft, start: ProjectDraft, unreadable: Problems): { draft: ProjectDraft; unreadable: Problems } {
+export function settle(before: ProjectDraft, after: ProjectDraft, start: ProjectDraft, unreadable: Problems): Omit<FormState, 'problems'> {
   const shown = shownFields(after)
   let draft = after
   const left: Problems = { ...unreadable }

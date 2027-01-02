@@ -250,16 +250,16 @@ describe('DataTable with cells on a second line', () => {
     { id: 'hours', title: 'Hours', align: 'right', width: '120px', stacks: true, cell: (project) => (project.id === 2 ? null : project.hours), total: '53.75' },
   ]
 
-  it('puts the title in front of such a cell on a narrow window, and leaves an empty one out', () => {
+  it('puts the title in front of such a cell where there is little room, and leaves an empty one out', () => {
     draw({ columns: STACKED, totalTitle: 'Total' })
     const [, first, second, total] = screen.getAllByRole('row')
     const cell = within(first).getByText('42.50').closest('td') as HTMLElement
-    expect(cell).toHaveClass('max-lg:flex')
-    expect(within(cell).getByText('Hours')).toHaveClass('lg:hidden')
+    expect(cell).toHaveClass('@max-[480px]:flex')
+    expect(within(cell).getByText('Hours')).toHaveClass('@min-[480px]:hidden')
     expect(within(cell).getByText('Hours')).toHaveAttribute('aria-hidden', 'true')
-    expect(second.lastElementChild).toHaveClass('max-lg:hidden')
-    expect(total.lastElementChild).toHaveClass('max-lg:block')
-    expect(total.children[1]).toHaveClass('max-lg:hidden')
+    expect(second.lastElementChild).toHaveClass('@max-[480px]:hidden')
+    expect(total.lastElementChild).toHaveClass('@max-[480px]:block')
+    expect(total.children[1]).toHaveClass('@max-[480px]:hidden')
   })
 
   it('stays a table to a screen reader, also where it is drawn as boxes', () => {
@@ -275,6 +275,6 @@ describe('DataTable with cells on a second line', () => {
     draw()
     const table = screen.getByRole('table', { name: 'Projects' })
     expect(table).not.toHaveAttribute('role')
-    expect(table.querySelectorAll('[class*="max-lg:flex"]')).toHaveLength(0)
+    expect(table.querySelectorAll('[class*="@max-"]')).toHaveLength(0)
   })
 })
