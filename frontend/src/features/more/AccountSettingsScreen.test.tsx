@@ -12,15 +12,16 @@ import { renderScreen, TEST_ACCOUNT, TEST_ME } from '../../test/render'
 import { fail, failFields, json, mockServer, type Handler } from '../../test/server'
 import { AccountSettingsScreen } from './AccountSettingsScreen'
 import { LINKS } from './MoreScreen'
-import { accountRoutes, at, JANE, makeBilling, ME_MEMBER, meRoute, SAM, STRIPE_ACTIVE } from './testData'
+import { accountRoutes, at, JANE, makeBilling, ME_MEMBER, meRoute, SAM, SAM_OWNS, STRIPE_ACTIVE } from './testData'
 
 const PUT = `PUT ${at('/account')}`
 const USERS = `GET ${at('/users')}`
+const MEMBERS = `GET ${at('/members')}`
 const BILLING = `GET ${at('/account/billing')}`
 
 /** Draws the account settings for a person once the account has loaded. */
 async function renderSettings(me: Me = TEST_ME, routes: Record<string, Handler> = {}) {
-  const server = mockServer({ ...meRoute(me), [USERS]: json([JANE, SAM]), [BILLING]: json(makeBilling()), ...routes })
+  const server = mockServer({ ...meRoute(me), [USERS]: json([JANE, SAM]), [MEMBERS]: json(SAM_OWNS), [BILLING]: json(makeBilling()), ...routes })
   const rendered = renderScreen(<AccountSettingsScreen />, { route: '/settings/account' })
   await waitFor(() => expect(screen.queryByText('Loading the account…')).not.toBeInTheDocument())
   return { server, ...rendered }
@@ -28,7 +29,8 @@ async function renderSettings(me: Me = TEST_ME, routes: Record<string, Handler> 
 
 describe('AccountSettingsScreen as a member', () => {
   it('shows the values, names the owner and offers no way to change anything', async () => {
-    const { server } = await renderSettings(ME_MEMBER)
+    // The list of users is closed to a member.
+    const { server } = await renderSettings(ME_MEMBER, { [USERS]: fail('You cannot do this.', 403) })
     expect(screen.getByText('Hilltop Bakery')).toBeInTheDocument()
     expect(screen.getByText('United States Dollar')).toBeInTheDocument()
     expect(screen.getByText('$1,234.56')).toBeInTheDocument()
@@ -42,7 +44,7 @@ describe('AccountSettingsScreen as a member', () => {
   })
 
   it('still says the owner decides when the people do not load', async () => {
-    await renderSettings(ME_MEMBER, { [USERS]: fail('No.', 500) })
+    await renderSettings(ME_MEMBER, { [MEMBERS]: fail('No.', 500) })
     expect(screen.getByTestId('owner-note')).toHaveTextContent('Only the owner can change these settings.')
     expect(screen.getByTestId('owner-note')).not.toHaveTextContent('Ask')
   })

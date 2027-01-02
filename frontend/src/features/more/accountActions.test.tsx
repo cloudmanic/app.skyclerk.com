@@ -200,6 +200,7 @@ describe('useHandOver', () => {
     const { user } = await renderActions(TEST_ME, {}, { people: [JANE] })
     await user.click(screen.getByText('hand over'))
     expect(screen.getByTestId('dialog-title')).toHaveTextContent('Nobody to hand it to')
+    expect(screen.getByTestId('dialog-message')).toHaveTextContent('Invite the person under People first.')
   })
 
   it('offers everyone but the owner, asks, and saves the whole account with the new owner', async () => {

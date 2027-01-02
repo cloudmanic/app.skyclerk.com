@@ -8,8 +8,10 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer } from '../../test/server'
-import { AddRow, FormSection, HeroPerson, LaterChip, LinkRow, listName, LooseText, OwnerOnly, RowAction } from './parts'
-import { at, JANE, ME_MEMBER, meRoute, SAM } from './testData'
+import { AddRow, FormSection, HeroPerson, LaterChip, LinkRow, listName, LooseText, ManagersOnly, OwnerOnly, RoleSection, RowAction } from './parts'
+import { at, JANE_MEMBER, ME_MEMBER, meRoute, SAM, SAM_MEMBER, SAM_OWNS } from './testData'
+
+const MEMBERS = `GET ${at('/members')}`
 
 describe('listName', () => {
   it('uses the full name, and the email of someone without one', () => {
@@ -97,18 +99,86 @@ describe('HeroPerson and LaterChip', () => {
 
 describe('OwnerOnly', () => {
   it('names the owner once the people have loaded', async () => {
-    mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/users')}`]: json([JANE, SAM]) })
+    mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: json(SAM_OWNS) })
     renderScreen(<OwnerOnly message="The owner looks after the subscription." />)
     expect(screen.getByText('For the owner only')).toBeInTheDocument()
     expect(screen.getByText('The owner looks after the subscription.')).toBeInTheDocument()
     expect(await screen.findByTestId('owner-name')).toHaveTextContent('The owner is Sam Ortiz.')
   })
 
+  it('takes another title, and can name the owner in its own sentence', async () => {
+    mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: json(SAM_OWNS) })
+    renderScreen(<OwnerOnly title="For the owner and admins" message={(owner) => `Ask ${owner} about it.`} />)
+    expect(screen.getByText('For the owner and admins')).toBeInTheDocument()
+    expect(screen.getByText('Ask the owner about it.')).toBeInTheDocument()
+    expect(await screen.findByText('Ask Sam Ortiz about it.')).toBeInTheDocument()
+    expect(screen.queryByTestId('owner-name')).not.toBeInTheDocument()
+  })
+
   it('still explains itself when the people do not load', async () => {
-    const server = mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/users')}`]: fail('No.', 500) })
+    const server = mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: fail('No.', 500) })
     renderScreen(<OwnerOnly message="The owner looks after the subscription." />)
-    await vi.waitFor(() => expect(server.calls(`GET ${at('/users')}`).length).toBeGreaterThan(0))
+    await vi.waitFor(() => expect(server.calls(MEMBERS).length).toBeGreaterThan(0))
     expect(screen.getByText('For the owner only')).toBeInTheDocument()
     expect(screen.queryByTestId('owner-name')).not.toBeInTheDocument()
+  })
+})
+
+describe('ManagersOnly', () => {
+  const gate = (
+    <ManagersOnly title="People" back="/more">
+      <p>The screen</p>
+    </ManagersOnly>
+  )
+
+  it('opens for the owner', async () => {
+    mockServer(meRoute())
+    renderScreen(gate)
+    expect(screen.getByText('Getting everyone…')).toBeInTheDocument()
+    expect(await screen.findByText('The screen')).toBeInTheDocument()
+  })
+
+  it('opens for an admin, and shows neither the screen nor the closed state while the role is not known', async () => {
+    let answer: (reply: ReturnType<typeof json>) => void = () => {}
+    const server = mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: () => new Promise((resolve) => (answer = resolve)) })
+    renderScreen(gate)
+    await vi.waitFor(() => expect(server.calls(MEMBERS)).toHaveLength(1))
+    expect(screen.getByText('Getting everyone…')).toBeInTheDocument()
+    expect(screen.queryByText('The screen')).not.toBeInTheDocument()
+    expect(screen.queryByText('For the owner and admins')).not.toBeInTheDocument()
+    answer(json([{ ...JANE_MEMBER, role: 'admin' }, { ...SAM_MEMBER, role: 'owner' }]))
+    expect(await screen.findByText('The screen')).toBeInTheDocument()
+  })
+
+  it('tells a member whom to ask', async () => {
+    mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: json(SAM_OWNS) })
+    renderScreen(gate)
+    expect(await screen.findByText('For the owner and admins')).toBeInTheDocument()
+    expect(screen.getByText('Ask Sam Ortiz if something here should change.')).toBeInTheDocument()
+    expect(screen.queryByText('The screen')).not.toBeInTheDocument()
+  })
+
+  it('offers a retry when the role cannot be loaded', async () => {
+    const server = mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: fail('No.', 500) })
+    const { user } = renderScreen(gate)
+    expect(await screen.findByText('We could not load the people. Please try again.')).toBeInTheDocument()
+    expect(screen.queryByText('The screen')).not.toBeInTheDocument()
+    server.on({ [MEMBERS]: json([{ ...JANE_MEMBER, role: 'admin' }]) })
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('The screen')).toBeInTheDocument()
+  })
+})
+
+describe('RoleSection', () => {
+  it('explains both roles, reports a choice and shows what is wrong', async () => {
+    const choose = vi.fn()
+    const { user } = renderScreen(<RoleSection title="What they can do" value="member" onChange={choose} problem="Pick another one." />, { signedIn: false })
+    expect(screen.getByRole('radio', { name: 'Member' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Member' })).toHaveAccessibleDescription('Tracks their own time. Sees no rates, no amounts and no invoices.')
+    expect(screen.getByRole('radio', { name: 'Admin' })).toHaveAccessibleDescription('Sees and changes everything. Billing and closing the business stay with the owner.')
+    expect(screen.getByText('Some screens are not ready for members yet.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick another one.')
+    await user.click(screen.getByRole('radio', { name: 'Admin' }))
+    expect(choose).toHaveBeenCalledWith('admin')
   })
 })
