@@ -104,8 +104,6 @@ func (u ContactUse) CheckUnmark() error {
 //
 func (t *DB) GetContactUse(accountId uint, contactId uint) (ContactUse, error) {
 	use := ContactUse{}
-
-	// Invoices have no table yet, so they stay at 0. Count them here.
 	err := t.New().Model(&Ledger{}).Where("LedgerAccountId = ? AND LedgerContactId = ?", accountId, contactId).Count(&use.LedgerEntries).Error
 
 	if err != nil {
@@ -135,13 +133,19 @@ func (t *DB) GetContactUse(accountId uint, contactId uint) (ContactUse, error) {
 		return ContactUse{}, err
 	}
 
+	err = t.New().Model(&Invoice{}).Where("+account_id = ? AND contact_id = ?", accountId, contactId).Count(&use.Invoices).Error
+
+	if err != nil {
+		return ContactUse{}, err
+	}
+
 	return use, nil
 }
 
 //
 // FillClientFigures fills the figures of a whole page of clients, with one grouped query for each figure.
 //
-func (t *DB) FillClientFigures(accountId uint, clients []Client) error {
+func (t *DB) FillClientFigures(accountId uint, clients []Client, now time.Time) error {
 	if len(clients) == 0 {
 		return nil
 	}
@@ -165,11 +169,18 @@ func (t *DB) FillClientFigures(accountId uint, clients []Client) error {
 		active[row.ContactId] = row.Projects
 	}
 
-	for key, client := range clients {
-		clients[key].ActiveProjectCount = active[client.Id]
+	due, err := t.GetDueByClient(accountId, now)
+
+	if err != nil {
+		return err
 	}
 
-	// The amounts stay at 0. Fill them here when something calculates unbilled work and when there are invoices.
+	// UnbilledCents stays at 0, because nothing calculates unbilled work.
+	for key, client := range clients {
+		clients[key].ActiveProjectCount = active[client.Id]
+		clients[key].OutstandingCents, clients[key].LateCents = due[client.Id].OutstandingCents, due[client.Id].LateCents
+	}
+
 	return nil
 }
 

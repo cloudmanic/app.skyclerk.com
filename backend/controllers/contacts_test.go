@@ -27,6 +27,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"app.skyclerk.com/backend/library/files"
+	"app.skyclerk.com/backend/library/test"
 	"app.skyclerk.com/backend/models"
 )
 
@@ -247,6 +248,10 @@ func TestGetContact01(t *testing.T) {
 	c := &Controller{}
 	c.SetDB(db)
 
+	// The figures of a client are in the currency and the time zone of the business.
+	account := test.GetRandomAccount(33)
+	db.Save(&account)
+
 	// Test contacts. -- First 2 are to make sure we don't get them as they are not our account.
 	db.Save(&models.Contact{AccountId: 34, Name: "Apple Inc.", FirstName: "", LastName: ""})
 	db.Save(&models.Contact{AccountId: 34, Name: "Matthews Etc. LLC", FirstName: "Spicer", LastName: "Matthews"})
@@ -307,6 +312,10 @@ func TestCreateContact01(t *testing.T) {
 	// Create controller
 	c := &Controller{}
 	c.SetDB(db)
+
+	// The figures of a client are in the currency and the time zone of the business.
+	account := test.GetRandomAccount(33)
+	db.Save(&account)
 
 	// Post data
 	post := models.Contact{Name: "Contact #1"}
@@ -448,6 +457,10 @@ func TestCreateContact04(t *testing.T) {
 	c := &Controller{}
 	c.SetDB(db)
 
+	// The figures of a client are in the currency and the time zone of the business.
+	account := test.GetRandomAccount(33)
+	db.Save(&account)
+
 	// Post data
 	post := models.Contact{FirstName: " Jane ", LastName: "   Wells "}
 
@@ -501,6 +514,10 @@ func TestCreateContact05(t *testing.T) {
 	// Create controller
 	c := &Controller{}
 	c.SetDB(db)
+
+	// The figures of a client are in the currency and the time zone of the business.
+	account := test.GetRandomAccount(33)
+	db.Save(&account)
 
 	// Post data
 	post := models.Contact{
@@ -637,6 +654,10 @@ func TestUpdateContact01(t *testing.T) {
 	// Create controller
 	c := &Controller{}
 	c.SetDB(db)
+
+	// The figures of a client are in the currency and the time zone of the business.
+	account := test.GetRandomAccount(33)
+	db.Save(&account)
 
 	// Test contacts. -- First 2 are to make sure we don't get them as they are not our account.
 	db.Save(&models.Contact{AccountId: 34, Name: "Apple Inc.", FirstName: "", LastName: ""})
@@ -1251,7 +1272,7 @@ func (b busyStore) DeleteContactByAccountAndId(accountId uint, contactId uint) e
 //
 // FillClientFigures gives every client the same figures.
 //
-func (b busyStore) FillClientFigures(accountId uint, clients []models.Client) error {
+func (b busyStore) FillClientFigures(accountId uint, clients []models.Client, now time.Time) error {
 	for key := range clients {
 		clients[key].ActiveProjectCount, clients[key].UnbilledCents = 2, 103125
 		clients[key].OutstandingCents, clients[key].LateCents = 250000, 1200

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/nbio/st"
+
+	"app.skyclerk.com/backend/library/day"
 )
 
 //
@@ -248,6 +250,50 @@ func TestClearAccount05(t *testing.T) {
 	st.Assert(t, db.New().Find(&left).Error, nil)
 	st.Assert(t, len(left), 1)
 	st.Expect(t, left[0].AccountId, uint(34))
+}
+
+//
+// TestClearAccount06 - clearing the books removes the invoices with their lines and their settings, of this business only.
+//
+func TestClearAccount06(t *testing.T) {
+	s := newInvoiceTest(t)
+	s.numbered("HS-0001")
+	s.worth(5000)
+	theirs := s.worth(5000)
+	st.Assert(t, s.db.New().Exec("UPDATE invoices SET account_id = 34 WHERE id = ?", theirs.Id).Error, nil)
+	st.Assert(t, s.db.New().Exec("UPDATE invoice_lines SET account_id = 34 WHERE invoice_id = ?", theirs.Id).Error, nil)
+	st.Assert(t, s.db.New().Create(&InvoiceSettings{AccountId: 34, NextNumber: 1}).Error, nil)
+
+	count := func(table string, accountId uint) int {
+		rows := 0
+		st.Assert(t, s.db.New().Table(table).Where("account_id = ?", accountId).Count(&rows).Error, nil)
+
+		return rows
+	}
+
+	tables := []string{"invoices", "invoice_lines", "invoice_settings"}
+
+	for _, table := range tables {
+		st.Expect(t, count(table, 33) > 0, true)
+	}
+
+	s.db.ClearAccount(33)
+
+	for _, table := range tables {
+		st.Expect(t, count(table, 33), 0)
+		st.Expect(t, count(table, 34), 1)
+	}
+}
+
+//
+// TestToday01 - one moment falls on another day in each business. The first and the last zone are 25 hours apart.
+//
+func TestToday01(t *testing.T) {
+	now := time.Date(2027, 3, 4, 10, 30, 0, 0, time.UTC)
+
+	for zone, today := range map[string]day.Day{"Pacific/Kiritimati": "2027-03-05", "America/Los_Angeles": "2027-03-04", "Pacific/Pago_Pago": "2027-03-03"} {
+		st.Expect(t, Account{TimeZone: zone}.Today(now), today)
+	}
 }
 
 /* End File */

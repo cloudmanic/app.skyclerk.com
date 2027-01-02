@@ -223,7 +223,7 @@ func saveProfileColumns(t *DB, accountId uint, columns map[string]interface{}) (
 // findBusiness returns an account. Unlike GetAccountById, it does not hide a fault of the database, which would
 // look like a business without a profile.
 //
-func findBusiness(t *DB, accountId uint) (Account, error) {
+func findBusiness(t Datastore, accountId uint) (Account, error) {
 	account := Account{}
 	result := t.New().Where("id = ?", accountId).First(&account)
 

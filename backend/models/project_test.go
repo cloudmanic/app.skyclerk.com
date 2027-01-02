@@ -909,4 +909,29 @@ func TestQueryProjects02(t *testing.T) {
 	st.Expect(t, rows[1].BudgetSize.Cents, int64(100))
 }
 
+//
+// TestProjectWithInvoice01 - a line for a project keeps it from a delete and from another client, also without tracked
+// time. Each invoice counts once.
+//
+func TestProjectWithInvoice01(t *testing.T) {
+	s := newInvoiceTest(t)
+	line := InvoiceLineInput{Description: new("Work"), ProjectId: &s.website.Id}
+	invoice := s.bill(func(i *InvoiceInput) { i.Lines = []InvoiceLineInput{line, line} })
+
+	use, err := s.db.GetProjectUse(33, s.website.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, use, ProjectUse{Invoices: 1})
+	use, err = s.db.GetProjectUse(34, s.website.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, use, ProjectUse{})
+
+	expectRefusal(t, s.db.DeleteProjectByAccountAndId(33, s.website.Id), 409, "in_use")
+	moved := ProjectDraft{Project: s.website}
+	moved.Project.ContactId = addContact(t, s.db, Contact{Name: "Northwind"}).Id
+	expectRefusal(t, s.db.UpdateProject(moved), 409, "has_invoices")
+
+	st.Expect(t, s.db.DeleteInvoice(33, invoice.Id), nil)
+	st.Expect(t, s.db.DeleteProjectByAccountAndId(33, s.website.Id), nil)
+}
+
 /* End File */

@@ -455,8 +455,8 @@ answers 400 `{"error": "Contact not found."}`, and a wrong field or wrong JSON a
 - `display_name` is the company name, or else the first and last name. Every `client: {id, name}` uses it.
 - `archived_at` is set for an archived client. A contact that is not a client never has it.
 - `active_project_count` is the number of projects that are not archived. `unbilled_cents` is work that is on no
-  invoice yet, `outstanding_cents` is what is due on open invoices, and `late_cents` is the part of it that is past its
-  due date. These three amounts are 0 until they can be calculated.
+  invoice yet, `outstanding_cents` is what is due on open invoices in the currency of the business, and `late_cents` is the
+  part of it that is past its due date. `unbilled_cents` is 0 until it can be calculated.
 
 #### `GET /contacts`
 
@@ -830,7 +830,7 @@ Every endpoint for one project returns it.
     { "user_id": 142, "name": "Sam Ortiz", "rate_cents": 9000, "budget_seconds": null }
   ],
   "active_task_count": 2,
-  "usage": { "time_entries": 42, "invoiced_entries": 30, "invoices": 0 },
+  "usage": { "time_entries": 42, "invoiced_entries": 30, "invoices": 2 },
   "budget": null,
   "archived_at": null,
   "created_by": { "id": 109, "name": "Jane Baker" },
@@ -850,8 +850,7 @@ Every endpoint for one project returns it.
   came.
 - `members` has only people with their own rate or hours budget here. It says nothing about who may track. People who
   left the business keep their row.
-- `usage` counts the time entries, those of them that are on an invoice, and the invoices. `invoices` is 0 until
-  invoices are built.
+- `usage` counts the time entries, those of them that are on an invoice, and the invoices with a line for the project.
 - `budget` is `null` until the spent and left amounts can be calculated.
 - `created_by` is `null` when nobody is known to have made the project.
 
@@ -1917,9 +1916,416 @@ What a change does:
 
 ### Invoices
 
-- `GET POST /invoices` — not built yet
-- `GET PUT DELETE /invoices/:id` — not built yet
-- `GET /invoice-summary` — not built yet
+An invoice asks one client for money. It has a number, two days, lines, and if wanted a discount and up to two taxes.
+Everything here is for an owner or an admin; a `member` gets 403 `forbidden` on every call.
+
+- **A client of this API never calculates money.** A screen that shows totals while somebody types asks the server with
+  `preview: true`. Every amount is a whole number of cents.
+- `state` is stored: `draft`, `open` (sent, money is still due), `paid`, or `closed` (written off).
+- `display_status` is the word a person sees. The first row that fits decides:
+
+  | When | `display_status` |
+  |---|---|
+  | `draft` | `draft` |
+  | `closed` | `written_off` |
+  | `paid` | `paid` |
+  | `open`, and `due_date` is before today | `late` |
+  | `open`, and something was paid | `partial` |
+  | `open`, and the client looked at it after it was last sent | `viewed` |
+  | `open` | `sent` |
+
+- Today is the day in the time zone of the business. An invoice that is due today is not late. `days_late` counts from
+  the due date, and is 0 when `is_late` is false.
+- There is no credit note. A credit is a line with a negative price.
+
+Terms and the due date:
+
+| `terms` | `due_date` is | In words |
+|---|---|---|
+| `upon_receipt` | the issue date | Due on receipt |
+| `net_7`, `net_15`, `net_30`, `net_45`, `net_60` | that many days later | Net 7, Net 15, and so on |
+| `custom` | the day that was sent | the day alone |
+
+How the totals are worked out. Each step rounds half away from zero, and to a whole unit for a currency without cents:
+
+1. The amount of a line is `quantity` × `unit_price_cents`. `subtotal_cents` is the sum of the amounts.
+2. `discount_cents` is `discount_percent` of the subtotal.
+3. `tax_cents` is `tax_percent` of the lines with `taxed`, less their discount. It is worked out once on the sum, and not
+   for each line.
+4. `tax2_cents` is the same with `tax2_percent` and `taxed2`. With `tax2_compound`, the first tax on lines that have both is
+   part of what is taxed.
+5. `total_cents` is the subtotal, less the discount, plus the two taxes. `due_cents` is the total less what was paid.
+
+#### The invoice object
+
+`GET /invoices/412` answers:
+
+```json
+{
+  "id": 412,
+  "client_uuid": "5f0f6a52-7d1c-4b53-9d0a-2f2d1f1f6c11",
+  "number": "HS-0042",
+  "po_number": "PO-7781",
+  "subject": "Website refresh, January",
+  "state": "open",
+  "display_status": "partial",
+  "is_late": false,
+  "days_late": 0,
+  "client": { "id": 14, "name": "Acme Studio" },
+  "from": {
+    "name": "Hilltop Studio",
+    "address_line1": "410 Alder Street",
+    "address_line2": "Suite 3",
+    "city": "Newberg",
+    "state": "OR",
+    "zip": "97132",
+    "country": "United States",
+    "phone": "(503) 555-0142",
+    "email": "hello@hilltopstudio.example",
+    "website": "hilltopstudio.example",
+    "tax_id": "EIN 12-3456789",
+    "logo_url": "https://cdn.skyclerk.com/accounts/33/812_hilltop-logo.png?Expires=…",
+    "address_lines": ["410 Alder Street", "Suite 3", "Newberg, OR 97132"]
+  },
+  "to": {
+    "name": "Acme Studio",
+    "address_line1": "22 Mill Road",
+    "address_line2": "",
+    "city": "Portland",
+    "state": "OR",
+    "zip": "97201",
+    "country": "United States",
+    "address_lines": ["22 Mill Road", "Portland, OR 97201"]
+  },
+  "details_are_live": true,
+  "issue_date": "2027-02-01",
+  "due_date": "2027-03-03",
+  "terms": "net_30",
+  "currency": "USD",
+  "lines": [
+    {
+      "id": 901,
+      "position": 1,
+      "kind": "service",
+      "description": "[WEB] Website refresh — Design\nJan 4 – Jan 29, 2027",
+      "quantity": 12.5,
+      "unit_price_cents": 9500,
+      "amount_cents": 118750,
+      "taxed": true,
+      "taxed2": true,
+      "project": { "id": 5, "name": "Website refresh", "code": "WEB" },
+      "time": { "entry_count": 9, "seconds": 45000, "hours": 12.5 }
+    },
+    {
+      "id": 902,
+      "position": 2,
+      "kind": "service",
+      "description": "[WEB] Website refresh — Development\nJan 11 – Jan 28, 2027",
+      "quantity": 8,
+      "unit_price_cents": 11000,
+      "amount_cents": 88000,
+      "taxed": true,
+      "taxed2": true,
+      "project": { "id": 5, "name": "Website refresh", "code": "WEB" },
+      "time": { "entry_count": 4, "seconds": 28800, "hours": 8 }
+    },
+    {
+      "id": 903,
+      "position": 3,
+      "kind": "product",
+      "description": "Stock photos",
+      "quantity": 1,
+      "unit_price_cents": 4500,
+      "amount_cents": 4500,
+      "taxed": false,
+      "taxed2": true,
+      "project": null,
+      "time": null
+    }
+  ],
+  "discount_percent": 10,
+  "tax_name": "Sales tax",
+  "tax_percent": 8.25,
+  "tax2_name": "",
+  "tax2_percent": 0,
+  "tax2_compound": false,
+  "subtotal_cents": 211250,
+  "discount_cents": 21125,
+  "tax_cents": 15351,
+  "tax2_cents": 0,
+  "total_cents": 205476,
+  "paid_cents": 50000,
+  "due_cents": 155476,
+  "overpaid_cents": 0,
+  "refunded_cents": 0,
+  "notes": "Thank you for the work. Questions? Just reply to the email.",
+  "sent_at": "2027-02-01T17:20:05Z",
+  "first_viewed_at": "2027-02-01T18:02:44Z",
+  "last_viewed_at": "2027-02-09T16:31:10Z",
+  "view_count": 3,
+  "paid_at": null,
+  "paid_on": "",
+  "closed_at": null,
+  "pay_card": false,
+  "pay_ach": false,
+  "online_state": "none",
+  "online_payment": { "available": false, "methods": [], "reason": "not_configured" },
+  "payment_lock": null,
+  "reminders_off": false,
+  "source": "blank",
+  "created_by": { "id": 109, "name": "Jane Baker" },
+  "created_at": "2027-02-01T17:12:40Z",
+  "updated_at": "2027-02-10T19:44:02Z"
+}
+```
+
+- `client.name` is the name of the contact as it is now. `from` and `to` are what prints, and `to.name` is the name on paper.
+  While `details_are_live` is true they are live values too, which is always so for now.
+- `address_lines` is ready to draw: both lines, then `City, State Zip`, without the empty parts. The country is there only
+  when `from` and `to` have different ones.
+- `from.logo_url` works for 5 minutes, and is `null` without a logo.
+- `kind` is `service`, `product`, `expense`, `fee` or `other`. The first line of a `description` is its title.
+- `lines[].project` is `null` for a line without a project. `lines[].time` is the tracked time behind the line, and `null`
+  when there is none. Its `seconds` are the rounded time.
+- `currency` is the one the business had when the invoice was made. It never changes.
+- `due_cents` is never below 0. `overpaid_cents` is what was paid too much.
+- `paid_on` is the day of the last payment, and `""` until the invoice is paid. `paid_at` is when Skyclerk learned it.
+- `source` says what the invoice was made from. It is always `blank` for now. So are `pay_card` and `pay_ach` `false`,
+  `online_state` `none`, `payment_lock` `null`, and `online_payment` as above, until an invoice can be paid online.
+- `created_by` is `null` when nobody is known to have made the invoice.
+
+#### `GET /invoices`
+
+The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `state` | all | One or more, separated by commas: `draft`, `open`, `paid`, `closed` |
+| `display_status` | all | One or more: `draft`, `sent`, `viewed`, `partial`, `late`, `paid`, `written_off` |
+| `client_id` | all | One client, or several separated by commas |
+| `project_id` | all | One or more. Invoices that have a line for one of these projects |
+| `from`, `to` | none | The issue date, both days included. Each can be used alone |
+| `search` | none | Part of the number, the subject or the name of the client |
+| `order` | `issue_date` | `issue_date`, `due_date`, `number`, `client`, `total_cents`, `due_cents`, `paid_on`, `updated_at`, `id` |
+| `sort` | `desc` | `asc`, `desc` |
+
+An invoice has to match every filter that is sent. `number` sorts `HS-9` before `HS-10`. Of two invoices that are equal in
+the order, the newest comes first. A deleted invoice does not show up with `updated_since`.
+
+A row has no lines, no addresses and no notes:
+
+```json
+[
+  {
+    "id": 412,
+    "number": "HS-0042",
+    "client": { "id": 14, "name": "Acme Studio" },
+    "subject": "Website refresh, January",
+    "state": "open",
+    "display_status": "partial",
+    "is_late": false,
+    "days_late": 0,
+    "issue_date": "2027-02-01",
+    "due_date": "2027-03-03",
+    "terms": "net_30",
+    "currency": "USD",
+    "total_cents": 205476,
+    "paid_cents": 50000,
+    "due_cents": 155476,
+    "paid_on": "",
+    "closed_at": null,
+    "sent_at": "2027-02-01T17:20:05Z",
+    "last_viewed_at": "2027-02-09T16:31:10Z",
+    "online_state": "none",
+    "updated_at": "2027-02-10T19:44:02Z"
+  }
+]
+```
+
+#### `GET /invoices/:id`
+
+One invoice, in any state.
+
+#### `POST /invoices`
+
+Makes a draft. Only `client_id` and `issue_date` are required.
+
+```json
+{
+  "client_uuid": "5f0f6a52-7d1c-4b53-9d0a-2f2d1f1f6c11",
+  "preview": false,
+  "client_id": 14,
+  "issue_date": "2027-02-01",
+  "number": "HS-0042",
+  "po_number": "PO-7781",
+  "subject": "Website refresh, January",
+  "terms": "net_30",
+  "notes": "Thank you for the work. Questions? Just reply to the email.",
+  "discount_percent": 10,
+  "tax_name": "Sales tax",
+  "tax_percent": 8.25,
+  "tax2_name": "",
+  "tax2_percent": 0,
+  "tax2_compound": false,
+  "lines": [
+    {
+      "kind": "service",
+      "description": "Design\nHome page and two inner pages",
+      "quantity": 12.5,
+      "unit_price_cents": 9500,
+      "taxed": true,
+      "taxed2": true,
+      "project_id": 5
+    }
+  ]
+}
+```
+
+The reply is 201 with the invoice, or 200 with the first one when the `client_uuid` was used before.
+
+- **A field that is missing or `null` gets its default. A field that is there is used as it is, also when it is `0` or
+  `""`.** So "no tax on this one" is `tax_percent: 0`.
+- The defaults are: `terms` `net_30`, no discount, no tax, and blank texts. For a line: `kind` `service`, `quantity` 1,
+  `unit_price_cents` 0, `taxed` and `taxed2` true, and no project.
+- Send `due_date` only with `terms: "custom"`. With other terms it is an error, and is not ignored.
+- **Send `number` only when a person typed one.** Without it the server takes the next free number when it saves, so two
+  open tabs never get the same one.
+- A new line with a blank description and a price of 0 is skipped, so an empty last row of a form does no harm.
+- A tax above 0 without a name is called "Tax", and the second one "Tax 2".
+- A line break in `subject`, `po_number` or the name of a tax becomes a space.
+- Totals, `state`, `currency`, `source` and every other field of the server are ignored when they are sent.
+- The contact becomes a client. An archived client, or an archived project on a line, is fine.
+
+Numbers:
+
+- The next number is the prefix of the business with the highest number so far, plus 1. Gaps are not filled. The number of
+  a deleted invoice is free, and the highest one is offered again.
+- Somebody can type any number that is not taken, up to 30 characters. Two numbers are the same only when every letter is.
+- A typed number with the prefix of the business, and not below the next number, moves the series: after `HS-00500` comes
+  `HS-00501`. Any other typed number changes nothing.
+- A number that is typed for the very first invoice also sets the prefix, unless the numbering was set before. A later
+  change of that number does not change the prefix.
+
+#### `preview: true`
+
+On `POST` and on `PUT`. The reply is 200 with the invoice as it would be: with the defaults, a number and the totals.
+Nothing is saved, no number is used up, and `client_uuid` is ignored.
+
+- On `POST`, `id`, `created_at`, `updated_at` and the ids of the lines are `null`. On `PUT`, lines that exist keep their ids.
+- What is wrong with the fields comes back beside the totals, in an extra object `problems`, with the keys and the messages
+  of `errors` in a 400. It is `{}` when all is well.
+- A line with a problem still counts, as long as its amount can be worked out. A percentage that is wrong counts as 0.
+- To start a form, ask with only `client_id`, `issue_date` and `lines: []`.
+- Wrong JSON, an unknown client, a role and a state that forbid it still answer with an error.
+- A number that is taken, and a total below zero or below what was paid, are not in `problems`. Only the save refuses them.
+
+#### `PUT /invoices/:id`
+
+The body of `POST` without `client_uuid`, plus the ids of the lines. The reply is 200 with the invoice.
+
+```json
+{
+  "client_id": 14,
+  "number": "HS-0042",
+  "issue_date": "2027-02-01",
+  "terms": "custom",
+  "due_date": "2027-02-20",
+  "lines": [
+    { "id": 902, "kind": "service", "description": "Development", "quantity": 8, "unit_price_cents": 11000, "project_id": 5 },
+    { "kind": "service", "description": "Hosting, one year", "quantity": 1, "unit_price_cents": 12000, "project_id": null }
+  ]
+}
+```
+
+- Everything is replaced. A missing text becomes blank and a missing percentage 0.
+- `client_id`, `number`, `issue_date`, `terms` and `lines` must be there. `"lines": []` removes every line.
+- `lines` is the whole list, in the order in which it prints. A line with an `id` keeps it. **A line that is not in the list
+  is deleted, and its tracked time is unbilled again.** Changing a line never changes the time behind it.
+- When two people save the same invoice, the last one wins.
+
+What can change depends on the state:
+
+| State | What can change |
+|---|---|
+| `draft` | Everything. The client only while no line that stays holds tracked time, and each line needs a project of the new client, or none |
+| `open` | Everything but the client |
+| `paid` | `subject`, `notes` and `po_number`. With `edit_paid: true`, the same as `open` |
+| `closed` | Nothing |
+
+- On a paid invoice, a field that is sent as it is stored is fine. One that differs is 409 `invoice_paid`, so that a screen
+  can ask first and then send `edit_paid: true`.
+- After each save, an invoice with nothing due is `paid`, and one with something due is `open`. So a larger total on a paid
+  invoice opens it again. Drafts stay drafts.
+
+#### `DELETE /invoices/:id`
+
+The reply is 204. An invoice in any state can be deleted while it has no payments. Its lines go too, its tracked time is
+unbilled again, and its number is free. There is no undo. The client, the projects and the time stay.
+
+#### `GET /invoice-summary`
+
+The figures for the top of a list.
+
+| Parameter | Default | Values |
+|---|---|---|
+| `from`, `to` | 1 January and today | The days of `paid`. Send both or neither |
+| `client_id` | all | One client. Then every figure is about that client |
+
+```json
+{
+  "currency": "USD",
+  "today": "2027-02-12",
+  "open": { "count": 4, "due_cents": 612976 },
+  "late": { "count": 1, "due_cents": 84000 },
+  "draft": { "count": 2, "total_cents": 190000 },
+  "paid": { "from": "2027-01-01", "to": "2027-02-12", "count": 3, "amount_cents": 437500 },
+  "other_currency_count": 0
+}
+```
+
+- `open` holds the late invoices too, and `late` is that part of it. Drafts are in neither.
+- `paid` is the money that came in on these days, whatever the issue date, and `count` is the number of payments. Both are 0
+  until payments can be recorded.
+- The sums hold only invoices in the present currency of the business. `other_currency_count` is the number of drafts and
+  open invoices that were left out for that.
+
+#### Errors
+
+All problems of one request come together in `errors`. A problem of a line has its place in the list that was sent, counted
+from 0, such as `lines.2.description`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | See the next table |
+| 400 | `invalid_parameter` | An unknown state, status or order, a day that does not exist, or only one of the two days of the summary |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such invoice in this business |
+| 409 | `duplicate` | The typed number is taken. `details` is `{"field": "number", "suggested_number": "HS-0044"}` |
+| 409 | `invoice_closed` | `PUT`: the invoice is written off |
+| 409 | `invoice_paid` | `PUT` without `edit_paid`: a field differs that a paid invoice keeps. `details` is `{"fields": ["lines"]}` |
+| 409 | `in_use` | `DELETE`: the invoice has payments. `details` is `{"payments": 1}` |
+| 422 | `total_below_zero` | The total would be less than zero |
+| 422 | `total_below_paid` | The total changes and would be less than what was paid. `details` is `{"paid_cents": 50000, "minimum_total_cents": 50000}` |
+
+| Field | Rule |
+|---|---|
+| `client_id` | A contact of this business. See the table of `PUT` for when it can change |
+| `number` | 1 to 30 characters on one line |
+| `issue_date` | Any day, past or future |
+| `due_date` | A day with `custom` terms, not before `issue_date`. Left out or blank with any other terms |
+| `terms` | A value from the table above |
+| `po_number`, `subject`, `tax_name`, `tax2_name`, `notes` | At most 60, 200, 40, 40 and 5,000 characters |
+| `discount_percent`, `tax_percent`, `tax2_percent` | 0 to 100, with up to 3 decimals. `tax2_percent` needs a `tax_percent` above 0 |
+| `lines` | At most 1,000 |
+| `lines.N.id` | A line of this invoice, once |
+| `lines.N.kind` | A value from the list above |
+| `lines.N.description` | 1 to 5,000 characters |
+| `lines.N.quantity` | 0 to 999999.99, with up to 2 decimals |
+| `lines.N.unit_price_cents` | The price, the amount of the line and the subtotal are each at most 1000000000000, above or below 0. Whole hundreds for a currency without cents |
+| `lines.N.project_id` | A project of this client |
+
+Other calls on invoices:
+
 - `POST /invoice-from-time` — not built yet
 - `GET /invoices/:id/pdf` — not built yet
 - `GET /invoices/:id/events` — not built yet
