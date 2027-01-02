@@ -1406,10 +1406,10 @@ func (p InvoicePlan) followNumber(tx Datastore) error {
 }
 
 //
-// storeNewInvoice stores what the plan returns and returns true. When the client_uuid was used before, it returns that
-// invoice instead, asks for no plan and returns false. The plan is made inside the transaction, and again for each try.
+// storeNewInvoice stores the plan that makePlan returns, and returns true. When the client_uuid was used before, it returns
+// that invoice instead, asks for no plan and returns false. The plan is made in the transaction, and again for each try.
 //
-func storeNewInvoice(t *DB, accountId uint, clientUuid *string, numberIsTyped bool, plan func(tx Datastore) (InvoicePlan, error)) (Invoice, bool, error) {
+func storeNewInvoice(t *DB, accountId uint, clientUuid *string, numberIsTyped bool, makePlan func(tx Datastore) (InvoicePlan, error)) (Invoice, bool, error) {
 	uuid, uuidErr := CleanClientUuid(clientUuid)
 
 	for retry := 0; ; retry++ {
@@ -1423,7 +1423,7 @@ func storeNewInvoice(t *DB, accountId uint, clientUuid *string, numberIsTyped bo
 				return err
 			}
 
-			plan, err := plan(tx)
+			plan, err := makePlan(tx)
 
 			if err != nil {
 				return err
