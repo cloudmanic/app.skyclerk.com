@@ -953,6 +953,142 @@ func TestUpdateTimeEntry06(t *testing.T) {
 }
 
 //
+// TestUpdateTimeEntry07 - a change of the notes of a running entry loses no time, with the seconds that the client got.
+//
+func TestUpdateTimeEntry07(t *testing.T) {
+	s := newTimerTest(t)
+	entry := s.start(s.owner, "").Get("started")
+	id := uint(entry.Get("id").Uint())
+	s.now = s.now.Add(10 * time.Minute)
+
+	reply := s.ask(s.owner, 200, "PUT", entryPath(id), s.body(`,"seconds":0,"notes":"Changed","base_updated_at":"`+entry.Get("updated_at").String()+`"`))
+	st.Expect(t, reply.Get("notes").String(), "Changed")
+	st.Expect(t, reply.Get("is_running").Bool(), true)
+	st.Expect(t, reply.Get("timer_started_at").String(), "2027-03-02T18:10:00Z")
+	st.Expect(t, reply.Get("running_seconds").Int(), int64(600))
+
+	s.now = s.now.Add(10 * time.Minute)
+	st.Expect(t, s.ask(s.owner, 200, "POST", "/timer/stop", "").Get("stopped.seconds").Int(), int64(1200))
+
+	// Somebody stopped the timer elsewhere. The old copy would wipe the time of the run.
+	late := s.ask(s.owner, 409, "PUT", entryPath(id), s.body(`,"seconds":0,"notes":"Late","base_updated_at":"`+reply.Get("updated_at").String()+`"`))
+	st.Expect(t, late.Get("code").String(), "changed_elsewhere")
+	st.Expect(t, late.Get("details.entry.seconds").Int(), int64(1200))
+	st.Expect(t, s.row(id).Notes, "Changed")
+}
+
+//
+// TestUpdateTimeEntry08 - the person sets the time so far to more and to less than what was counted, and the timer goes on.
+//
+func TestUpdateTimeEntry08(t *testing.T) {
+	s := newTimerTest(t)
+	id := uint(s.start(s.owner, "").Get("started.id").Uint())
+	s.change(id, map[string]interface{}{"seconds": 1800})
+	s.now = s.now.Add(time.Hour)
+
+	more := s.ask(s.owner, 200, "PUT", entryPath(id), s.body(`,"seconds":1800`+atMoment("timer_started_at", s.now.Add(-600*time.Second))))
+	st.Expect(t, more.Get("seconds").Int()+more.Get("running_seconds").Int(), int64(2400))
+	st.Expect(t, more.Get("started_at").String(), "2027-03-02T18:10:00Z")
+	less := s.ask(s.owner, 200, "PUT", entryPath(id), s.body(`,"seconds":900`+atMoment("timer_started_at", s.now)))
+	st.Expect(t, less.Get("seconds").Int()+less.Get("running_seconds").Int(), int64(900))
+	st.Expect(t, less.Get("is_running").Bool(), true)
+
+	for fields, message := range map[string]string{
+		`,"timer_started_at":null`:                             "Use /timer/stop to stop a timer.",
+		atMoment("timer_started_at", s.now.Add(3*time.Minute)): "A timer cannot start in the future.",
+		atMoment("timer_started_at", s.now.Add(-25*time.Hour)): "A timer can start at most 24 hours ago.",
+	} {
+		reply := s.ask(s.owner, 400, "PUT", entryPath(id), s.body(`,"seconds":900`+fields))
+		st.Expect(t, reply.Get("errors").Raw, `{"timer_started_at":"`+message+`"}`)
+	}
+
+	st.Expect(t, s.ask(s.owner, 400, "PUT", entryPath(id), s.body(`,"timer_started_at":"noon"`)).Get("code").String(), "invalid_json")
+	s.now = s.now.Add(time.Minute)
+	stopped := s.ask(s.owner, 200, "POST", "/timer/stop", "").Get("stopped")
+	st.Expect(t, stopped.Get("seconds").Int(), int64(960))
+
+	for _, value := range []string{"null", `"2027-03-02T18:10:00Z"`} {
+		reply := s.ask(s.owner, 400, "PUT", entryPath(id), s.body(`,"timer_started_at":`+value))
+		st.Expect(t, reply.Get("errors").Raw, `{"timer_started_at":"This entry has no running timer."}`)
+	}
+}
+
+//
+// TestUpdateTimeEntry09 - an old copy that also moves the timer gets the entry as it is now, and not an answer about the
+// timer that somebody else has stopped. A lock comes before both.
+//
+func TestUpdateTimeEntry09(t *testing.T) {
+	s := newTimerTest(t)
+	entry := s.start(s.owner, "").Get("started")
+	id := uint(entry.Get("id").Uint())
+	s.now = s.now.Add(time.Hour)
+	old := `,"seconds":0,"base_updated_at":"` + entry.Get("updated_at").String() + `"`
+	s.ask(s.roleTest.admin, 200, "POST", "/timer/stop", fmt.Sprintf(`{"user_id":%d}`, s.owner.Id))
+
+	for _, fields := range []string{old + atMoment("timer_started_at", s.now), old + `,"timer_started_at":null`} {
+		reply := s.ask(s.owner, 409, "PUT", entryPath(id), s.body(fields))
+		st.Expect(t, reply.Get("code").String(), "changed_elsewhere")
+		st.Expect(t, reply.Get("details.entry.seconds").Int(), int64(3600))
+	}
+
+	s.change(id, map[string]interface{}{"invoice_id": 31})
+	st.Expect(t, s.ask(s.owner, 409, "PUT", entryPath(id), s.body(`,"timer_started_at":null`)).Get("code").String(), "locked")
+}
+
+//
+// TestUpdateTimeEntry10 - a change that moved the timer can be sent again when its reply was lost, also when the clock of
+// the client is ahead and the server stored another moment. A change by somebody else is still a conflict.
+//
+func TestUpdateTimeEntry10(t *testing.T) {
+	s := newTimerTest(t)
+	entry := s.start(s.owner, "").Get("started")
+	path := entryPath(uint(entry.Get("id").Uint()))
+	s.now = s.now.Add(time.Hour)
+	moved := s.now
+
+	// change sends a body made from the first copy, with the timer that much after the moment it was moved to.
+	change := func(status int, after time.Duration, notes string) gjson.Result {
+		t.Helper()
+
+		return s.ask(s.owner, status, "PUT", path, s.body(`,"seconds":900,"notes":"`+notes+`","base_updated_at":"`+entry.Get("updated_at").String()+`"`+atMoment("timer_started_at", moved.Add(after))))
+	}
+
+	first := change(200, 2*time.Second, "Home page")
+	st.Expect(t, first.Get("timer_started_at").String(), "2027-03-02T19:10:00Z")
+	s.now = s.now.Add(5 * time.Second)
+	again := change(200, 2*time.Second, "Home page")
+	st.Expect(t, again.Get("updated_at").Raw, first.Get("updated_at").Raw)
+	st.Expect(t, again.Get("timer_started_at").String(), "2027-03-02T19:10:00Z")
+
+	s.now = s.now.Add(time.Hour)
+	change(409, 2*time.Second, "Other notes")
+	change(409, 3*time.Minute, "Home page")
+	change(409, -time.Second, "Home page")
+
+	// With a good copy a later start is a change like any other.
+	reply := s.ask(s.owner, 200, "PUT", path, s.body(`,"seconds":900,"base_updated_at":"`+first.Get("updated_at").String()+`"`+atMoment("timer_started_at", moved.Add(time.Minute))))
+	st.Expect(t, reply.Get("timer_started_at").String(), "2027-03-02T19:11:00Z")
+}
+
+//
+// TestUpdateTimeEntry11 - on a day that was closed since, an owner can still correct when the run began. A member cannot.
+//
+func TestUpdateTimeEntry11(t *testing.T) {
+	s := newTimerTest(t)
+	s.now = s.now.Add(time.Hour)
+	moved := `,"seconds":0` + atMoment("timer_started_at", s.now.Add(-10*time.Minute))
+	mine := uint(s.start(s.owner, "").Get("started.id").Uint())
+	theirs := uint(s.start(s.member, "").Get("started.id").Uint())
+	s.close("2027-03-02")
+
+	reply := s.ask(s.owner, 200, "PUT", entryPath(mine), s.body(moved))
+	st.Expect(t, reply.Get("edit_level").String(), "limited")
+	st.Expect(t, reply.Get("running_seconds").Int(), int64(600))
+	st.Expect(t, s.ask(s.member, 409, "PUT", entryPath(theirs), s.body(moved)).Get("code").String(), "locked")
+	st.Expect(t, s.ask(s.member, 200, "GET", "/timer", "").Get("timer.running_seconds").Int(), int64(0))
+}
+
+//
 // TestTimeCaller01 - when the role cannot be read, every call is a fault that the client can try again. The answer of a
 // member would tell an owner that their rates are gone.
 //

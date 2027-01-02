@@ -147,10 +147,10 @@ func TestFindTimers01(t *testing.T) {
 	sam := addPerson(t, s.db, "sam")
 
 	s.time(project.Id, s.design.Id, func(e *TimeEntry) { e.Date = "2027-03-01" })
-	first := s.timer(project.Id, s.design.Id, sam.Id)
-	second := s.timer(project.Id, s.meetings.Id, 9999)
 	deleted := s.timer(project.Id, s.design.Id, sam.Id)
 	st.Assert(t, s.db.New().Delete(&deleted).Error, nil)
+	first := s.timer(project.Id, s.design.Id, sam.Id)
+	second := s.timer(project.Id, s.meetings.Id, 9999)
 	s.time(project.Id, s.design.Id, func(e *TimeEntry) {
 		now := time.Now()
 		e.AccountId, e.TimerStartedAt = 34, &now
@@ -197,6 +197,7 @@ func TestTimeEntryIndexes01(t *testing.T) {
 		"idx_time_entries_account_date": "account_id date",
 		"idx_time_entries_updated":      "account_id updated_at",
 		"idx_time_entries_invoice_line": "invoice_line_id",
+		"idx_time_entries_one_timer":    "account_id user_id",
 	} {
 		found := []string{}
 		rows := []struct{ Name string }{}
@@ -210,8 +211,84 @@ func TestTimeEntryIndexes01(t *testing.T) {
 	}
 
 	unique := []struct{ Name string }{}
-	st.Assert(t, db.New().Raw(`SELECT name FROM pragma_index_list('time_entries') WHERE "unique" = 1`).Scan(&unique).Error, nil)
-	st.Expect(t, unique, []struct{ Name string }{{"idx_time_entries_client_uuid"}})
+	st.Assert(t, db.New().Raw(`SELECT name FROM pragma_index_list('time_entries') WHERE "unique" = 1 ORDER BY name`).Scan(&unique).Error, nil)
+	st.Expect(t, unique, []struct{ Name string }{{"idx_time_entries_client_uuid"}, {"idx_time_entries_one_timer"}})
+}
+
+//
+// TestOneTimerIndex01 - the database itself refuses a second timer of a person in a business. A timer that stopped or was
+// deleted does not count, and neither does one of somebody else or in another business.
+//
+func TestOneTimerIndex01(t *testing.T) {
+	db := newTaskTestDB(t)
+	now := time.Now()
+
+	// put stores a row past every function that would stop the other timer.
+	put := func(accountId uint, userId uint, startedAt *time.Time, deletedAt *time.Time) error {
+		return db.New().Create(&TimeEntry{AccountId: accountId, UserId: userId, ProjectId: 2, TaskId: 3, Date: "2027-03-02",
+			TimerStartedAt: startedAt, DeletedAt: deletedAt}).Error
+	}
+
+	st.Expect(t, put(33, 1, &now, &now), nil)
+	st.Expect(t, put(33, 1, nil, nil), nil)
+	st.Expect(t, put(33, 1, &now, nil), nil)
+	st.Expect(t, put(33, 1, nil, nil), nil)
+	st.Expect(t, put(33, 1, &now, &now), nil)
+	st.Expect(t, put(33, 2, &now, nil), nil)
+	st.Expect(t, put(34, 1, &now, nil), nil)
+
+	err := put(33, 1, &now, nil)
+	st.Expect(t, isSecondTimer(err), true)
+	st.Expect(t, IsDuplicateClientUuid(err), false)
+	st.Expect(t, isSecondTimer(nil), false)
+	st.Expect(t, isSecondTimer(errors.New("time_entries.account_id, time_entries.user_id")), false)
+
+	// A stopped entry cannot start again beside it, and deleting the timer makes place.
+	stopped, timer := TimeEntry{}, TimeEntry{}
+	st.Assert(t, db.New().Where("account_id = 33 AND user_id = 1 AND timer_started_at IS NULL").First(&stopped).Error, nil)
+	st.Expect(t, isSecondTimer(db.New().Model(&stopped).Update("timer_started_at", now).Error), true)
+	st.Assert(t, db.New().Where("account_id = 33 AND user_id = 1 AND timer_started_at IS NOT NULL").First(&timer).Error, nil)
+	st.Assert(t, db.New().Delete(&timer).Error, nil)
+	st.Expect(t, db.New().Model(&stopped).Update("timer_started_at", now).Error, nil)
+
+	// The other unique index is not mistaken for this one.
+	uuid := entryUuid
+	first := TimeEntry{AccountId: 33, UserId: 1, ProjectId: 2, TaskId: 3, Date: "2027-03-02", ClientUuid: &uuid}
+	again := first
+	st.Assert(t, db.New().Create(&first).Error, nil)
+	err = db.New().Create(&again).Error
+	st.Expect(t, IsDuplicateClientUuid(err), true)
+	st.Expect(t, isSecondTimer(err), false)
+}
+
+//
+// TestOneTimerIndex02 - a database that has time already gets the index, at every start again. One in which somebody has
+// two timers does not start, because their hours would count twice.
+//
+func TestOneTimerIndex02(t *testing.T) {
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "books.db"))
+	db, err := NewDB()
+	st.Assert(t, err, nil)
+	defer db.Close()
+	st.Assert(t, db.New().Exec("DROP INDEX idx_time_entries_one_timer").Error, nil)
+	now := time.Now()
+
+	for _, row := range []TimeEntry{{UserId: 1}, {UserId: 1}, {UserId: 1, TimerStartedAt: &now}, {UserId: 1, TimerStartedAt: &now, DeletedAt: &now}, {UserId: 2, TimerStartedAt: &now}} {
+		row.AccountId, row.ProjectId, row.TaskId, row.Date = 33, 2, 3, "2027-03-02"
+		st.Assert(t, db.New().Create(&row).Error, nil)
+	}
+
+	for range 2 {
+		again, err := NewDB()
+		st.Assert(t, err, nil)
+		st.Expect(t, again.New().Dialect().HasIndex("time_entries", "idx_time_entries_one_timer"), true)
+		st.Assert(t, again.Close(), nil)
+	}
+
+	st.Assert(t, db.New().Exec("DROP INDEX idx_time_entries_one_timer").Error, nil)
+	st.Assert(t, db.New().Model(&TimeEntry{}).Where("id = 1").Update("timer_started_at", now).Error, nil)
+	_, err = NewDB()
+	st.Reject(t, err, nil)
 }
 
 //
@@ -440,15 +517,15 @@ func TestUpdateTimeEntry01(t *testing.T) {
 
 	input := hours(project.Id, s.design.Id)
 	input.Notes, input.Date, input.Seconds = text("Fixed"), text("2027-03-03"), cents(60)
-	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 	st.Expect(t, s.price(entry.Id), "true 11000 project")
 
 	input = hours(project.Id, s.meetings.Id)
-	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 	st.Expect(t, s.price(entry.Id), "true 20000 project")
 
 	input = hours(other.Id, s.meetings.Id)
-	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 	st.Expect(t, s.price(entry.Id), "true 30000 project")
 	st.Expect(t, s.entry(entry.Id).CostRateCents, int64(0))
 }
@@ -465,11 +542,11 @@ func TestUpdateTimeEntry02(t *testing.T) {
 
 	input := hours(project.Id, s.meetings.Id)
 	input.Notes, input.Seconds = text("Fixed"), cents(0)
-	st.Expect(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+	st.Expect(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 	st.Expect(t, s.entry(entry.Id).Notes, "Fixed")
 	st.Expect(t, s.entry(entry.Id).Seconds, int64(0))
 
-	expectRefusal(t, s.db.UpdateTimeEntry(33, s.asOwner(), other.Id, input), 422, "task_not_on_project")
+	expectRefusal(t, s.db.UpdateTimeEntry(33, s.asOwner(), other.Id, input, time.Now()), 422, "task_not_on_project")
 	st.Expect(t, s.entry(other.Id), other)
 }
 
@@ -482,11 +559,11 @@ func TestUpdateTimeEntry03(t *testing.T) {
 	project := s.create(s.draft("Website"))
 	entry := s.add(hours(project.Id, s.design.Id))
 
-	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, hours(project.Id, s.design.Id)), nil)
+	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, hours(project.Id, s.design.Id), time.Now()), nil)
 	st.Expect(t, s.entry(entry.Id), entry)
 
 	st.Assert(t, s.db.New().Model(&TimeEntry{}).Where("id = ?", entry.Id).UpdateColumn("stopped_at_limit", true).Error, nil)
-	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, hours(project.Id, s.design.Id)), nil)
+	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, hours(project.Id, s.design.Id), time.Now()), nil)
 	after := s.entry(entry.Id)
 	st.Expect(t, after.StoppedAtLimit, false)
 	st.Expect(t, after.UpdatedAt.After(entry.UpdatedAt), true)
@@ -503,14 +580,14 @@ func TestUpdateTimeEntry04(t *testing.T) {
 
 	input := hours(project.Id, s.design.Id)
 	input.Seconds = cents(4600)
-	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+	st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 	entry = s.entry(entry.Id)
 	st.Expect(t, entry.Seconds, int64(4600))
 	st.Expect(t, entry.RoundedSeconds, int64(5400))
 
 	failWrites(t, s.db, "UPDATE ON time_entries")
 	input.Seconds = cents(60)
-	st.Reject(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+	st.Reject(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 	st.Expect(t, s.entry(entry.Id), entry)
 }
 
@@ -549,7 +626,7 @@ func TestDeleteTimeEntry01(t *testing.T) {
 
 	_, err := s.db.GetTimeEntry(33, s.asOwner(), timer.Id)
 	expectRefusal(t, err, 404, "not_found")
-	expectRefusal(t, s.db.UpdateTimeEntry(33, s.asOwner(), timer.Id, hours(project.Id, s.design.Id)), 404, "not_found")
+	expectRefusal(t, s.db.UpdateTimeEntry(33, s.asOwner(), timer.Id, hours(project.Id, s.design.Id), time.Now()), 404, "not_found")
 	expectRefusal(t, s.db.DeleteTimeEntry(34, s.asOwner(), timer.Id), 404, "not_found")
 	expectRefusal(t, s.db.DeleteTimeEntry(33, TimeCaller{UserId: 9999, Role: RoleMember}, timer.Id), 404, "not_found")
 }
@@ -823,12 +900,12 @@ func TestUpdateTimeEntry05(t *testing.T) {
 		s.settings(func(settings *TimeSettings) { settings.RoundingMode, settings.LockDate = RoundingUp, "2027-01-31" })
 
 		input.Notes, input.Date = text("Fixed"), text(string(s.entry(entry.Id).Date))
-		st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+		st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 		st.Expect(t, s.entry(entry.Id).Notes, "Fixed")
 		st.Expect(t, s.entry(entry.Id).RoundedSeconds, int64(4000))
 
 		input.Seconds = cents(4001)
-		st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input), nil)
+		st.Assert(t, s.db.UpdateTimeEntry(33, s.asOwner(), entry.Id, input, time.Now()), nil)
 		st.Expect(t, s.entry(entry.Id).RoundedSeconds, int64(4500))
 	}
 }

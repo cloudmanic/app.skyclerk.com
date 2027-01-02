@@ -442,6 +442,47 @@ func TestArchiveMember03(t *testing.T) {
 }
 
 //
+// TestArchiveMember04 - the timer of the person stops and keeps its time, in the same transaction. Nobody else's timer and
+// none of another business stops.
+//
+func TestArchiveMember04(t *testing.T) {
+	s := newProjectTest(t)
+	project := s.create(s.draft("Website"))
+	sam, kim := s.person("sam"), s.person("kim")
+	addBusiness(t, s.db, 35, s.owner, sam)
+	began := wholeSecond(time.Now().Add(-90 * time.Minute))
+
+	// runs stores a timer that started an hour and a half ago.
+	runs := func(accountId uint, userId uint) uint {
+		return s.time(project.Id, s.design.Id, func(e *TimeEntry) {
+			e.AccountId, e.UserId, e.Seconds, e.TimerStartedAt = accountId, userId, 600, &began
+		}).Id
+	}
+
+	timer, others := runs(33, sam.Id), []uint{runs(33, kim.Id), runs(35, sam.Id)}
+
+	failWrites(t, s.db, "UPDATE ON account_members")
+	st.Reject(t, s.db.ArchiveMember(33, sam.Id), nil)
+	st.Expect(t, s.entry(timer).TimerStartedAt != nil, true)
+	st.Assert(t, s.db.New().Exec("DROP TRIGGER stop").Error, nil)
+
+	st.Expect(t, s.db.ArchiveMember(33, sam.Id), nil)
+	stopped := s.entry(timer)
+	st.Expect(t, stopped.TimerStartedAt == nil, true)
+	st.Expect(t, stopped.Seconds >= 6000 && stopped.Seconds < 6060, true)
+	st.Expect(t, stopped.EndedAt != nil, true)
+
+	for _, id := range others {
+		st.Expect(t, s.entry(id).TimerStartedAt != nil, true)
+	}
+
+	// A timer that cannot be stopped keeps the person in.
+	failWrites(t, s.db, "UPDATE ON time_entries")
+	st.Reject(t, s.db.ArchiveMember(33, kim.Id), nil)
+	st.Expect(t, hasAccess(t, s.db, 33, kim.Id), true)
+}
+
+//
 // ownerOf returns the person in accounts.owner_id.
 //
 func ownerOf(t *testing.T, db *DB, accountId uint) uint {

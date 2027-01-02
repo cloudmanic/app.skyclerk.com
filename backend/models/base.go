@@ -141,6 +141,11 @@ func NewDB() (*DB, error) {
 	// Run migrations
 	doMigrations(db)
 
+	// The rule of one timer for each person depends on it.
+	if err := createOneTimerIndex(db); err != nil {
+		return nil, err
+	}
+
 	// Somebody without a row is missing from the list of members, so the server must not start without them.
 	if err := backfillAccountMembers(db); err != nil {
 		return nil, err

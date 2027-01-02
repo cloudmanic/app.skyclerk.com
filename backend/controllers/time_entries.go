@@ -110,17 +110,11 @@ func (t *Controller) GetTimeEntries(c *gin.Context) {
 		return
 	}
 
-	details, err := t.db.DescribeTimeEntries(accountId, caller, entries)
+	replies, err := t.newTimeEntryReplies(accountId, caller, entries, t.now())
 
 	if err != nil {
 		response.Fail(c, err)
 		return
-	}
-
-	replies, now := []timeEntryReply{}, time.Now()
-
-	for _, entry := range details {
-		replies = append(replies, newTimeEntryReply(entry, caller, now))
 	}
 
 	response.List(c, replies, t.db.GetQueryMetaData(count, models.QueryParam{Page: query.Page, Limit: query.Limit}))
@@ -179,7 +173,7 @@ func (t *Controller) UpdateTimeEntry(c *gin.Context) {
 		return
 	}
 
-	err := t.db.UpdateTimeEntry(accountId, caller, id, input.TimeEntryInput)
+	err := t.db.UpdateTimeEntry(accountId, caller, id, input.TimeEntryInput, t.now())
 	var refusal *apperr.Error
 
 	if errors.As(err, &refusal) && refusal.Code == apperr.CodeChangedElsewhere {
@@ -187,7 +181,7 @@ func (t *Controller) UpdateTimeEntry(c *gin.Context) {
 		err = readErr
 
 		if readErr == nil {
-			err = refusal.With("entry", newTimeEntryReply(entry, caller, time.Now()))
+			err = refusal.With("entry", newTimeEntryReply(entry, caller, t.now()))
 		}
 	}
 
@@ -261,7 +255,26 @@ func (t *Controller) replyTimeEntry(c *gin.Context, status int, caller models.Ti
 		return
 	}
 
-	c.JSON(status, newTimeEntryReply(entry, caller, time.Now()))
+	c.JSON(status, newTimeEntryReply(entry, caller, t.now()))
+}
+
+//
+// newTimeEntryReplies returns entries of one business as this person may see them, in the same order.
+//
+func (t *Controller) newTimeEntryReplies(accountId uint, caller models.TimeCaller, entries []models.TimeEntry, now time.Time) ([]timeEntryReply, error) {
+	details, err := t.db.DescribeTimeEntries(accountId, caller, entries)
+
+	if err != nil {
+		return nil, err
+	}
+
+	replies := []timeEntryReply{}
+
+	for _, entry := range details {
+		replies = append(replies, newTimeEntryReply(entry, caller, now))
+	}
+
+	return replies, nil
 }
 
 //

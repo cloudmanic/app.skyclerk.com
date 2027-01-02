@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	validation "github.com/go-ozzo/ozzo-validation"
@@ -249,6 +250,15 @@ func TestBindAndValidate07(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("PUT", "/public/things/secret", strings.NewReader(`{"name":"Web"}`)))
 	st.Expect(t, w.Code, 204)
 	st.Expect(t, obj.seen, []interface{}{"update", uint(0), uint(0), uint(0)})
+}
+
+//
+// TestNow01 - the clock of the server, unless a test sets one.
+//
+func TestNow01(t *testing.T) {
+	st.Expect(t, time.Since((&Controller{}).now()) < time.Minute, true)
+	moment := time.Date(2027, 3, 2, 18, 10, 0, 0, time.UTC)
+	st.Expect(t, (&Controller{clock: func() time.Time { return moment }}).now(), moment)
 }
 
 //

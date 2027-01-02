@@ -1212,14 +1212,14 @@ owner who works alone and raises their rate must also change the projects that g
 
 - `GET POST /time-entries`
 - `GET PUT DELETE /time-entries/:id`
-- `POST /time-entries/:id/resume` — not built yet
+- `POST /time-entries/:id/resume`
 - `GET /time-totals`
-- `GET /timer` — not built yet
-- `POST /timer/start` — not built yet
-- `POST /timer/stop` — not built yet
-- `POST /timer/confirm` — not built yet
+- `GET /timer`
+- `POST /timer/start`
+- `POST /timer/stop`
+- `POST /timer/confirm`
 - `GET /timer-picker`
-- `GET /time-bootstrap` — not built yet
+- `GET /time-bootstrap`
 
 A time entry is one person, one project, one task, one day and a duration, with optional notes. A timer that runs is an
 entry too.
@@ -1276,7 +1276,10 @@ Every endpoint about time returns this shape:
 - `rate_cents`, `rate_source` and `amount_cents` are `null` for a `member`. That means "you may not see this". A `rate_cents`
   of 0 means that there is no rate. [What an hour is worth](#what-an-hour-is-worth) explains the three.
 - `amount_cents` is 0 for time that is not billable.
-- `stopped_at_limit` is true when a timer was cut off at 24 hours and nobody has saved the entry since.
+- `stopped_at_limit` is true when a timer was cut off at 24 hours and nobody has saved the entry since. Ask the person to
+  check the time.
+- `started_at` is when the first run of a timer began, and `ended_at` is when the last one stopped. With a break in between
+  they are further apart than `seconds`. Time that was typed has neither.
 - `is_billed` is true when the entry is on an invoice or was marked as billed by hand.
 - `invoice` is always `null` for now. Later it is `{"id": 31, "number": "HS-0042"}` for time on an invoice, and still `null`
   for a `member`.
@@ -1406,6 +1409,24 @@ the body. Entries are never joined, also not two with the same day, project and 
 
 The reply is 200 with the time entry.
 
+While a timer runs on the entry, the same call works and the timer goes on:
+
+- `seconds` is the counted time without the part that runs now. Send back the `seconds` you got, and no time is lost. Also
+  send `base_updated_at`: when somebody stopped the timer elsewhere, an old `seconds` would wipe the time of that run.
+- `timer_started_at` is when the present run began. Leave it out to keep it. The limits are those of `started_at` in
+  [`POST /timer/start`](#post-timerstart). `null` is an error, because only `/timer/stop` stops a timer.
+- `started_at` moves along when there is no earlier run with time, or when the new moment is before it.
+
+To set the time so far to what the person typed, with the [corrected clock](#how-to-draw-a-running-clock):
+
+| The person wants | Send |
+|---|---|
+| `seconds` or more | `seconds` as it is, and `timer_started_at` = now − (wanted − `seconds`) |
+| Less than `seconds` | `seconds` = wanted, and `timer_started_at` = now |
+
+This also takes idle time off a timer that goes on. To take it off and stop, use `stopped_at` in
+[`POST /timer/stop`](#post-timerstop).
+
 #### `DELETE /time-entries/:id`
 
 The reply is 204, also for an entry that was deleted before. A timer that runs on it is gone too. There is no undo.
@@ -1479,6 +1500,7 @@ Adds up time, so that a screen does not have to load every entry of a week or a 
 | 400 | `validation_failed` | `notes`: "The notes field is required." in a `PUT`, or "Notes can have up to 2,000 characters." |
 | 400 | `validation_failed` | `user_id`: "That person is not in this business." Also for somebody who is archived |
 | 400 | `validation_failed` | `external`: "The link must start with https:// or http://.", or "The outside item is too long." |
+| 400 | `validation_failed` | `timer_started_at` in a `PUT`: "This entry has no running timer.", "Use /timer/stop to stop a timer.", or a text of `started_at` in [the errors of the timer](#errors-of-the-timer) |
 | 400 | `invalid_parameter` | A parameter is wrong, `to` is before `from`, or the totals have no range or one of more than 366 days |
 | 403 | `forbidden` | A `member` asks for the time of somebody else, for `all`, or for an invoice |
 | 404 | `not_found` | No such entry in this business, it was deleted, or it is not the time of the `member` who asks |
@@ -1579,6 +1601,237 @@ Errors:
 |---|---|---|
 | 401 | none | Not signed in, or not in this business |
 | 500 | `server_error` | A fault on our side. Keep using your copy |
+
+#### How a timer works
+
+A timer is a time entry with a `timer_started_at`. Nothing counts in the background. The time so far is always `seconds` +
+(now − `timer_started_at`), and a stop adds the second part to `seconds`. So a timer keeps the right time while every device
+is off.
+
+- A person has at most one timer in a business, whatever day it is on. Starting another one stops the first. Timers in two
+  businesses do not know about each other.
+- Everybody starts, resumes and confirms only their own timer. Owners and admins can also see and stop the one of somebody else.
+- Only the server works out how long a timer ran: whole seconds, never less than 0.
+- The entry stays on the `date` that the client sent, also when the timer runs past midnight. The server does not know what
+  today is for the person, so every call that needs a day asks for it.
+- An entry holds at most 86,400 seconds. A timer that ran longer is cut there when it stops: `stopped_at_limit` is then
+  true, and `ended_at` is when the day was full. Until then it is still running, with `running_seconds` cut in the same way.
+- A timer can always be stopped, also when its day was closed since.
+- Archiving a person stops their timer and keeps the time.
+- A moment that a client sends may be up to 2 minutes ahead of the server, and then counts as now. Moments are kept in whole
+  seconds.
+- The replies hold `server_time`, the clock of the server to the second. See
+  [How to draw a running clock](#how-to-draw-a-running-clock).
+
+#### `GET /timer`
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `user_id` | the caller | One id. Only an owner or admin may ask for somebody else |
+
+```json
+{
+  "timer": {
+    "id": 4815,
+    "date": "2027-03-02",
+    "seconds": 1800,
+    "is_running": true,
+    "timer_started_at": "2027-03-02T18:10:00Z",
+    "running_seconds": 754,
+    "…": "…"
+  },
+  "warn_at": "2027-03-03T04:10:00Z",
+  "server_time": "2027-03-02T18:22:34Z"
+}
+```
+
+- `timer` is a whole [time entry](#the-time-entry-object), shortened here and below. It is `null` when nothing runs.
+- `warn_at` is when to ask the person whether the timer still runs on purpose. Show the warning once the corrected clock is
+  past it. It is `null` when nothing runs, when the business wants no warning, and when the person confirmed this run.
+- The call only reads. It never stops or changes a timer.
+
+Ask again when the window gets the focus, after the device wakes up, and every 60 seconds while the window is visible. Send
+the `ETag` back as `If-None-Match`, and the reply is 304 without a body while nothing has changed. The time that passes does
+not change the `ETag`, and neither does a new name of the project or the client: the lists bring that. `Cache-Control` is
+`no-store`, because an old `server_time` would set your clock wrong. Keep the `ETag` and the reply yourself.
+
+#### `POST /timer/start`
+
+```json
+{
+  "client_uuid": "7d3f0c52-1a63-4f0c-8f0e-6f2a0d9a1b77",
+  "project_id": 5,
+  "task_id": 3,
+  "date": "2027-03-02",
+  "notes": "Contact page",
+  "started_at": null,
+  "external": null
+}
+```
+
+| Field | Rule |
+|---|---|
+| `project_id`, `task_id`, `date` | Required. `date` is today, as the person sees it |
+| `started_at` | When the work began, at most 24 hours ago. Left out or `null` = now |
+| `notes`, `external`, `client_uuid` | As in [`POST /time-entries`](#post-time-entries) |
+
+The reply is 201:
+
+```json
+{
+  "started": { "id": 4815, "is_running": true, "timer_started_at": "2027-03-02T18:10:00Z", "…": "…" },
+  "stopped": { "id": 4812, "is_running": false, "seconds": 5400, "…": "…" },
+  "warn_at": "2027-03-03T04:10:00Z",
+  "server_time": "2027-03-02T18:10:00Z"
+}
+```
+
+- `stopped` is the timer that ran until now, or `null`.
+- With a `started_at` in the past, the old timer stops at that moment, so that the two do not overlap. When the old one began
+  after that moment, it stops now and the overlap stays.
+- When the start is refused, the old timer goes on.
+- A repeat with the same `client_uuid` answers 200 with that entry as it is now, and changes nothing. It may have been
+  stopped or deleted since, so look at `started.is_running`. `stopped` is then `null`, also when the first call stopped
+  something: load the day again.
+
+#### `POST /timer/stop`
+
+```json
+{ "entry_id": 4815, "stopped_at": null }
+```
+
+Every field can be left out, and so can the body.
+
+| Field | Meaning |
+|---|---|
+| `entry_id` | Stop only when this entry is the one that runs. Always send it, so that an old screen cannot stop a timer that was started elsewhere |
+| `stopped_at` | When the work ended, not before `timer_started_at`. Left out or `null` = now |
+| `user_id` | Whose timer. Only an owner or admin may send somebody else |
+
+The reply is 200:
+
+```json
+{
+  "stopped": { "id": 4815, "is_running": false, "seconds": 2554, "ended_at": "2027-03-02T18:22:34Z", "…": "…" },
+  "timer": null,
+  "server_time": "2027-03-02T18:22:34Z"
+}
+```
+
+- When nothing runs, `stopped` and `timer` are both `null`. A second press or a repeat is never an error.
+- When another entry than `entry_id` runs, nothing stops: `stopped` is `null` and `timer` is the entry that runs. Draw that one.
+- A timer that is stopped within a second leaves an entry of 0 seconds. The person can delete it.
+
+#### `POST /timer/confirm`
+
+```json
+{ "entry_id": 4815 }
+```
+
+Says that a long timer is right. `warn_at` is then `null` on every device until the next start. The reply is 200 with the
+body of `GET /timer`. When the entry does not run any more, nothing changes, and the reply is 200 too. One that was deleted
+answers 404.
+
+#### `POST /time-entries/:id/resume`
+
+```json
+{ "date": "2027-03-02", "client_uuid": "c0a4e1b2-5a0e-4a55-8b57-1f3f3f0f6f21" }
+```
+
+`date` is required and is today, as the person sees it. Send a new `client_uuid` for every press. It is used only when a new
+entry is made.
+
+| The entry | What happens | `mode` | Status |
+|---|---|---|---|
+| Runs already | Nothing | `continued` | 200 |
+| Is on `date`, is not locked and has less than 24 hours | The same entry runs again and keeps its price | `continued` | 200 |
+| Anything else | A new entry on `date` with the same project, task, notes and outside item, 0 seconds and the price of now. The old one does not change | `copied` | 201, and 200 for a repeat |
+
+The reply is that of a start, with `mode`:
+
+```json
+{
+  "mode": "copied",
+  "started": { "id": 4820, "date": "2027-03-02", "seconds": 0, "is_running": true, "…": "…" },
+  "stopped": null,
+  "warn_at": "2027-03-03T04:30:00Z",
+  "server_time": "2027-03-02T18:30:00Z"
+}
+```
+
+- A repeat of `copied` with the same `client_uuid` gives the same new entry, as a repeated start does.
+- `continued` has nothing that tells a repeat from a new press. When a reply was lost and the timer was stopped elsewhere since,
+  sending it again starts the timer again. Look at `GET /timer` first when some time has passed.
+
+Time can only go on where new time may go. An archived project or task, a task that left the project and a closed day are
+refused as in a start, and the timer that runs goes on.
+
+#### `GET /time-bootstrap`
+
+Everything that a timer app needs when it starts, in one call. `GET /time-bootstrap?date=2027-03-02`, where `date` is required
+and is today, as the person sees it:
+
+```json
+{
+  "server_time": "2027-03-02T18:22:34Z",
+  "me": { "user_id": 109, "name": "Jane Baker", "role": "owner" },
+  "business": {
+    "id": 33,
+    "name": "Hilltop Studio",
+    "currency": "USD",
+    "locale": "en-US",
+    "time_zone": "America/Los_Angeles",
+    "week_start": "monday",
+    "active_members": 1
+  },
+  "settings": {
+    "time_format": "hhmm",
+    "timer_mode": "duration",
+    "rounding_mode": "none",
+    "rounding_minutes": 15,
+    "long_timer_enabled": true,
+    "long_timer_hours": 10,
+    "lock_date": "",
+    "updated_at": null
+  },
+  "timer": null,
+  "warn_at": null,
+  "picker": { "recent": [], "last_used": null, "clients": [], "truncated": false },
+  "entries": []
+}
+```
+
+- `settings` are the time settings of the business. `updated_at` is `null` while nobody has changed them.
+- `timer` and `warn_at` are as in `GET /timer`, for the caller.
+- `picker` is the body of [`GET /timer-picker`](#get-timer-picker) without a search.
+- `entries` are the caller's own entries of `date`, the oldest first, all of them.
+- When `active_members` is 1, hide everything about other people.
+
+#### How to draw a running clock
+
+1. With every reply that has a `server_time`, keep `offset` = `server_time` − the clock of the device. The corrected clock is
+   the clock of the device + `offset`. A device can be minutes wrong, so never compare its own clock with a moment of the API.
+2. Draw `seconds` + (corrected clock − `timer_started_at`), in whole seconds and never less than `seconds`. Work it out again
+   for every tick. Do not add 1 to the last value: a browser slows down the ticks of a window that is not visible.
+3. Stop at 86,400 seconds.
+4. Never send ticks. Call the API only when the person does something, and to ask for the timer as described in
+   [`GET /timer`](#get-timer).
+
+Use the corrected clock too for every moment that you send, such as `started_at` and `stopped_at`.
+
+#### Errors of the timer
+
+Those in the table of the time entries above, and:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | `started_at`: "A timer cannot start in the future." More than 2 minutes after the clock of the server |
+| 400 | `validation_failed` | `started_at`: "A timer can start at most 24 hours ago." |
+| 400 | `validation_failed` | `stopped_at`: "A timer cannot stop in the future.", or "A timer cannot stop before it started." |
+| 400 | `validation_failed` | `entry_id`: "The entry_id field is required." In `/timer/confirm` |
+| 400 | `invalid_parameter` | `user_id` of `GET /timer` is not one id, or `date` of `GET /time-bootstrap` is missing or wrong |
+| 403 | `forbidden` | A `member` sends the `user_id` of somebody else |
+| 403 | `forbidden` | An owner or admin resumes or confirms the entry of somebody else |
 
 ### Time settings
 
