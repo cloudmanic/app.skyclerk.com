@@ -57,6 +57,19 @@ describe('PartsScreen', () => {
     expect(screen.getByLabelText('Fax')).toHaveValue('555')
   })
 
+  it('has a table whose fields follow what is ticked', async () => {
+    const { user } = renderScreen(<PartsScreen />, { route: '/parts', signedIn: false })
+    const table = screen.getByRole('table', { name: 'Tasks' })
+    await user.clear(within(table).getByRole('textbox', { name: 'Hours for Design' }))
+    await user.type(within(table).getByRole('textbox', { name: 'Hours for Design' }), '1:30')
+    await user.tab()
+    expect(within(table).getByRole('textbox', { name: 'Hours for Design' })).toHaveValue('1.50')
+    await user.click(within(table).getByRole('switch', { name: 'Design is billable' }))
+    expect(within(table).queryByRole('textbox', { name: 'Rate for Design' })).toBeNull()
+    await user.click(within(table).getByRole('checkbox', { name: 'Travel' }))
+    expect(within(table).getByRole('textbox', { name: 'Hours for Travel' })).toBeInTheDocument()
+  })
+
   it('opens a sheet with a list in it', async () => {
     const { user } = renderScreen(<PartsScreen />, { route: '/parts', signedIn: false })
     await user.click(screen.getByRole('button', { name: 'Open a sheet' }))

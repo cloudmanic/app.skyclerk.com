@@ -130,9 +130,9 @@ describe('DurationField', () => {
     expect(onProblem).toHaveBeenLastCalledWith(null)
   })
 
-  it('takes longer times when it is told to, up to the 1,000 hours of the server', async () => {
+  it('takes longer times when it is told to', async () => {
     const onChange = vi.fn()
-    const { unmount } = render(<Held onChange={onChange} max={144_000} />)
+    render(<Held onChange={onChange} max={144_000} />)
     await userEvent.type(box(), '40')
     await userEvent.tab()
     expect(box()).toHaveValue('40:00')
@@ -140,11 +140,31 @@ describe('DurationField', () => {
     await userEvent.type(box(), '41')
     await userEvent.tab()
     expect(screen.getByRole('alert')).toHaveTextContent('The most is 40:00.')
-    unmount()
-    render(<Held onChange={onChange} max={9_000_000} />)
-    await userEvent.type(box(), '1001')
+  })
+
+  it('holds a budget of more hours than one entry of time can have', async () => {
+    const onChange = vi.fn()
+    render(<Held onChange={onChange} format="decimal" max={360_000_000} />)
+    await userEvent.type(box(), '1200')
     await userEvent.tab()
-    expect(screen.getByRole('alert')).toHaveTextContent('The most is 1000:00.')
+    expect(onChange).toHaveBeenLastCalledWith(4_320_000)
+    expect(box()).toHaveValue('1200.00')
+  })
+
+  it.each([
+    ['100001', 'This budget is too large.'],
+    ['soon', 'Type a time such as 30, 1:30 or 90m.'],
+  ])('says what is wrong with "%s" in the words of the screen', async (typed, problem) => {
+    render(<Held max={360_000_000} tooMuch="This budget is too large." unreadable="Type a time such as 30, 1:30 or 90m." />)
+    await userEvent.type(box(), typed)
+    await userEvent.tab()
+    expect(screen.getByRole('alert')).toHaveTextContent(problem)
+  })
+
+  it('shows other words while it is empty, and words after the time', () => {
+    render(<Held placeholder="none" suffix="a month" />)
+    expect(box()).toHaveAttribute('placeholder', 'none')
+    expect(box()).toHaveAccessibleDescription('a month')
   })
 
   it('reports blank as null, and blank is not a problem', async () => {
@@ -305,5 +325,29 @@ describe('DurationField without its row', () => {
     render(<Held bare />)
     await userEvent.type(box(), '90m')
     expect(preview()).toHaveTextContent('= 1:30')
+  })
+})
+
+describe('DurationField in a table of a form', () => {
+  it('has a name for screen readers, and shows what is wrong under it', async () => {
+    const onChange = vi.fn()
+    render(<Held bare="table" label="Hours for Design" format="decimal" placeholder="none" onChange={onChange} />)
+    const field = screen.getByRole('textbox', { name: 'Hours for Design' })
+    expect(field).toHaveAttribute('inputmode', 'text')
+    expect(field).toHaveAttribute('placeholder', 'none')
+    await userEvent.type(field, '1:30')
+    await userEvent.tab()
+    expect(onChange).toHaveBeenLastCalledWith(5400)
+    expect(field).toHaveValue('1.50')
+    await userEvent.clear(field)
+    expect(onChange).toHaveBeenLastCalledWith(null)
+    await userEvent.type(field, 'lunch')
+    await userEvent.tab()
+    expect(screen.getByRole('alert')).toHaveTextContent(UNREADABLE)
+  })
+
+  it('can be switched off', () => {
+    render(<Held bare="table" disabled />)
+    expect(box()).toBeDisabled()
   })
 })

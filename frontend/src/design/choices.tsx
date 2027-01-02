@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
 import { useMedia, WIDE } from '../lib/useMedia'
 import { CheckMark } from './fields'
@@ -94,6 +94,8 @@ export interface RadioOption<Value> {
   /** The line that explains the answer. */
   detail?: string
   disabled?: boolean
+  /** What belongs to the answer and stands under it in `rows`, such as the field that it opens. */
+  below?: ReactNode
 }
 
 export interface RadioGroupProps<Value extends string> {
@@ -179,6 +181,7 @@ export function RadioGroup<Value extends string>({ label, value, options, onChan
                   </>
                 )}
               </label>
+              {look === 'rows' && option.below && <div className="border-t border-rule">{option.below}</div>}
             </div>
           )
         })}

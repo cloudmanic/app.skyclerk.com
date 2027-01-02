@@ -127,7 +127,7 @@ export function TextField({ label, value, onChange, kind = 'text', problem, hint
     )
   }
   return (
-    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} labelWidth={labelWidth} className={className}>
+    <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} labelWidth={labelWidth} className={cx(rest.disabled && 'opacity-60', className)}>
       {input}
       {isSecret && (
         <button
@@ -151,13 +151,14 @@ interface NoteFieldProps {
   placeholder?: string
   problem?: string | null
   maxLength?: number
+  disabled?: boolean
   labelWidth?: LabelWidth
 }
 
 /**
  * A line of a form that takes a note of several lines and grows with what is typed.
  */
-export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength, labelWidth }: NoteFieldProps) {
+export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength, disabled, labelWidth }: NoteFieldProps) {
   const id = useId()
   const area = useRef<HTMLTextAreaElement>(null)
   // A textarea does not grow by itself, so its height follows its content after every change.
@@ -168,7 +169,7 @@ export function NoteField({ label = 'Note', value, onChange, placeholder, proble
     element.style.height = `${Math.min(element.scrollHeight, 220)}px`
   }, [value])
   return (
-    <FieldRow label={label} htmlFor={id} problem={problem} labelWidth={labelWidth}>
+    <FieldRow label={label} htmlFor={id} problem={problem} noteId={`${id}note`} labelWidth={labelWidth} className={disabled ? 'opacity-60' : undefined}>
       <textarea
         id={id}
         ref={area}
@@ -176,6 +177,9 @@ export function NoteField({ label = 'Note', value, onChange, placeholder, proble
         value={value}
         maxLength={maxLength}
         placeholder={placeholder}
+        disabled={disabled}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? `${id}note` : undefined}
         onChange={(event) => onChange(event.target.value)}
         className={cx(INPUT_CLASS, 'min-h-0 resize-none py-4 leading-snug')}
       />
@@ -341,6 +345,8 @@ export function PickerRow({ label, value, placeholder = 'Choose', problem, hint,
       id={id}
       onClick={onClick}
       disabled={disabled}
+      // A button cannot be invalid to a screen reader. This is how a form finds the row that is wrong.
+      data-invalid={problem ? true : undefined}
       className="block w-full text-left hover:opacity-80 active:opacity-55 disabled:opacity-60"
       aria-label={spoken === null ? undefined : `${label}: ${spoken}`}
       aria-describedby={problem || hint ? noteId : undefined}
@@ -358,12 +364,18 @@ export function PickerRow({ label, value, placeholder = 'Choose', problem, hint,
 
 interface DateFieldProps {
   label?: string
-  /** The day as "2026-12-23". */
+  /** The day as "2026-12-23". Blank is no day. */
   value: string
   onChange: (value: string) => void
+  /** What the field shows without a day. */
+  placeholder?: string
+  /** Lets the day be taken away again. Without it a day that is cleared becomes today. */
+  canBeBlank?: boolean
   problem?: string | null
+  hint?: string
   min?: string
   max?: string
+  disabled?: boolean
   labelWidth?: LabelWidth
 }
 
@@ -371,14 +383,14 @@ interface DateFieldProps {
  * A line of a form that holds a day. It reads "Thu, Dec 10, 2026" and opens the browser's own calendar,
  * which every phone and computer already knows how to use.
  */
-export function DateField({ label = 'Date', value, onChange, problem, min, max, labelWidth }: DateFieldProps) {
+export function DateField({ label = 'Date', value, onChange, placeholder = 'Choose a date', canBeBlank, problem, hint, min, max, disabled, labelWidth }: DateFieldProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const day = parseDay(value)
   /** Opens the browser's calendar, or puts the keyboard in the field where there is none. */
   function open() {
     const element = input.current
-    if (!element) return
+    if (!element || disabled) return
     try {
       element.showPicker()
     } catch {
@@ -386,12 +398,12 @@ export function DateField({ label = 'Date', value, onChange, problem, min, max, 
     }
   }
   return (
-    <FieldRow label={label} htmlFor={id} problem={problem} labelWidth={labelWidth}>
-      <div className="relative flex min-h-[52px] min-w-0 flex-1 items-center gap-2 hover:opacity-80" onClick={open}>
+    <FieldRow label={label} htmlFor={id} problem={problem} hint={hint} noteId={`${id}note`} labelWidth={labelWidth} className={disabled ? 'opacity-60' : undefined}>
+      <div className={cx('relative flex min-h-[52px] min-w-0 flex-1 items-center gap-2 outline-pen has-[input:focus-visible]:outline-2', !disabled && 'hover:opacity-80')} onClick={open}>
         <span aria-hidden="true" className={cx('min-w-0 flex-1 truncate', day ? 't-field text-ink' : 't-body-strong text-pen')}>
-          {day ? formatDayLong(day) : 'Choose a date'}
+          {day ? formatDayLong(day) : placeholder}
         </span>
-        <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-ink2" aria-hidden="true" />
+        {!disabled && <ChevronRight size={15} strokeWidth={2.5} className="shrink-0 text-ink2" aria-hidden="true" />}
         <input
           id={id}
           ref={input}
@@ -399,10 +411,28 @@ export function DateField({ label = 'Date', value, onChange, problem, min, max, 
           value={value}
           min={min}
           max={max}
-          onChange={(event) => onChange(event.target.value || toDayString(new Date()))}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
+          disabled={disabled}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem || hint ? `${id}note` : undefined}
+          onChange={(event) => onChange(event.target.value || (canBeBlank ? '' : toDayString(new Date())))}
+          className={cx('absolute inset-0 size-full opacity-0', !disabled && 'cursor-pointer')}
         />
       </div>
+      {/* Not every browser's calendar has a way to clear the day. */}
+      {canBeBlank && day && !disabled && (
+        <button
+          type="button"
+          aria-label={`Clear ${label}`}
+          onClick={() => {
+            onChange('')
+            // This button goes away with the day, and the keyboard must not get lost with it.
+            input.current?.focus()
+          }}
+          className="flex h-11 w-9 shrink-0 items-center justify-end text-ink2 hover:text-ink"
+        >
+          <CircleX size={18} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      )}
     </FieldRow>
   )
 }

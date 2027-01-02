@@ -10,7 +10,7 @@ import { createElement, type ReactNode } from 'react'
 import { signInForTest } from '../test/render'
 import type { BusinessProfile } from './business-profile'
 import type { Member } from './members'
-import type { Category, Contact, Label, LedgerEntry, StoredFile, Task } from './types'
+import type { Category, Contact, Label, LedgerEntry, Project, ProjectRow, ProjectTask, StoredFile, Task } from './types'
 
 /**
  * Runs a read hook the way the app does, inside the data cache, so a test can wait for what it loads.
@@ -149,6 +149,74 @@ export function taskFixture(overrides: Partial<Task> = {}): Task {
     missing_project_count: 3,
     time_entry_count: 0,
     client_uuid: null,
+    ...overrides,
+  }
+}
+
+/** A task on a project as the server sends one, for tests: billable, with a rate and without a budget. */
+export function projectTaskFixture(overrides: Partial<ProjectTask> = {}): ProjectTask {
+  return { task_id: 31, name: 'Consulting', billable: true, rate_cents: 12000, budget_seconds: null, budget_cents: null, is_active: true, has_time: false, ...overrides }
+}
+
+/** A project as the server sends one, for tests: hourly at one rate, with two tasks, no budget and no time. */
+export function projectFixture(overrides: Partial<Project> = {}): Project {
+  return {
+    id: 41,
+    client: { id: 12, name: 'Acme Studio' },
+    name: 'Website refresh',
+    code: '',
+    notes: '',
+    starts_on: '',
+    ends_on: '',
+    type: 'time_materials',
+    bill_by: 'project',
+    rate_cents: 9500,
+    fee_cents: 0,
+    fee_schedule: 'single',
+    budget_by: 'none',
+    budget_seconds: 0,
+    budget_cents: 0,
+    budget_is_monthly: false,
+    budget_includes_non_billable: true,
+    budget_includes_expenses: false,
+    budget_alert_enabled: false,
+    budget_alert_percent: 80,
+    tasks: [projectTaskFixture(), projectTaskFixture({ task_id: 32, name: 'Design', rate_cents: 0 })],
+    removed_tasks: [],
+    members: [],
+    active_task_count: 2,
+    usage: { time_entries: 0, invoiced_entries: 0, invoices: 0 },
+    archived_at: null,
+    client_uuid: null,
+    created_at: '2027-01-04T19:02:10Z',
+    updated_at: '2027-01-04T19:02:10Z',
+    ...overrides,
+  }
+}
+
+/** A project as the server sends one in a list, for tests. */
+export function projectRowFixture(overrides: Partial<ProjectRow> = {}): ProjectRow {
+  return {
+    id: 41,
+    client: { id: 12, name: 'Acme Studio' },
+    name: 'Website refresh',
+    code: '',
+    starts_on: '',
+    ends_on: '',
+    type: 'time_materials',
+    bill_by: 'project',
+    rate_cents: 9500,
+    fee_cents: 0,
+    budget_by: 'none',
+    budget_seconds: 0,
+    budget_cents: 0,
+    budget_is_monthly: false,
+    active_task_count: 2,
+    month_seconds: 0,
+    unbilled_cents: 0,
+    archived_at: null,
+    created_at: '2027-01-04T19:02:10Z',
+    updated_at: '2027-01-04T19:02:10Z',
     ...overrides,
   }
 }

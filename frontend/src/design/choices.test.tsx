@@ -178,6 +178,14 @@ describe('RadioGroup', () => {
     expect(screen.getByRole('group')).toHaveAccessibleDescription('Choose one.')
   })
 
+  it('draws what belongs to an answer under it, outside of its label', () => {
+    render(<Held options={[{ ...RATES[0], below: <input aria-label="Amount" /> }, ...RATES.slice(1)]} />)
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toBeInTheDocument()
+    // Inside the label, a press on the field would also choose the answer.
+    expect(screen.getByRole('textbox', { name: 'Amount' }).closest('label')).toBeNull()
+    expect(screen.getByRole('radio', { name: 'One rate' })).toBeInTheDocument()
+  })
+
   it('draws cards as columns on a wide window, with the chosen label marked', () => {
     setWindow(true)
     const { container } = render(<Held look="cards" />)
