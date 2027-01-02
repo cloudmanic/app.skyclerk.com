@@ -45,6 +45,7 @@ describe('MoreScreen', () => {
       Profile: '/settings/profile',
       Password: '/settings/password',
       'Business profile': '/settings/business',
+      'Time settings': '/settings/time',
       'Account settings': '/settings/account',
       People: '/settings/users',
       'Clients & contacts': '/settings/clients',
