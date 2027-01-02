@@ -111,7 +111,7 @@ export function useHandOver(): (people: User[]) => Promise<void> {
     if (!account) return
     const others = people.filter((person) => person.id !== account.owner_id)
     if (others.length === 0) {
-      await overlay.message({ title: 'Nobody to hand it to', message: 'Invite the person under Users first. Once they have joined, you can make them the owner.' })
+      await overlay.message({ title: 'Nobody to hand it to', message: 'Invite the person under People first. Once they have joined, you can make them the owner.' })
       return
     }
     const id = await overlay.pickOne({ title: 'Who is the new owner?', options: others.map((person) => ({ value: person.id, label: listName(person), detail: person.email })) })
