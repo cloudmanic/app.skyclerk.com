@@ -10,7 +10,7 @@ import type { Billing, Me, SubscriptionCharge } from '../../api/types'
 import { renderScreen, TEST_ME } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, type Handler } from '../../test/server'
 import { BillingScreen } from './BillingScreen'
-import { at, JANE, makeBilling, ME_MEMBER, meRoute, SAM, STRIPE_ACTIVE } from './testData'
+import { at, makeBilling, ME_MEMBER, meRoute, SAM_OWNS, STRIPE_ACTIVE } from './testData'
 
 const BILLING = `GET ${at('/account/billing')}`
 const HISTORY = `GET ${at('/account/billing-history')}`
@@ -32,7 +32,7 @@ function inDays(days: number): string {
 
 describe('BillingScreen for a member', () => {
   it('says the owner looks after it, names the owner and asks for no billing data', async () => {
-    const server = mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/users')}`]: json([JANE, SAM]) })
+    const server = mockServer({ ...meRoute(ME_MEMBER), [`GET ${at('/members')}`]: json(SAM_OWNS) })
     renderScreen(<BillingScreen />, { route: '/settings/billing' })
     expect(await screen.findByText('For the owner only')).toBeInTheDocument()
     expect(await screen.findByTestId('owner-name')).toHaveTextContent('The owner is Sam Ortiz.')

@@ -61,9 +61,10 @@ export function Modal({ label, onClose, placement = 'center', children, classNam
     stack.push(id)
     const before = document.activeElement as HTMLElement | null
     const element = box.current
-    // The first field gets the keyboard, so a dialog with a question can be answered without the mouse.
-    const first =
-      element?.querySelector<HTMLElement>('[autofocus], input:not([type="hidden"]):not([disabled]), textarea:not([disabled])') ?? element?.querySelector<HTMLElement>(FOCUSABLE)
+    // The first field gets the keyboard, so a dialog with a question can be answered without the mouse. In a group of
+    // radio buttons that is the chosen one.
+    const fields = [...(element?.querySelectorAll<HTMLElement>('[autofocus], input:not([type="hidden"]):not([disabled]), textarea:not([disabled])') ?? [])]
+    const first = oneStopPerGroup(fields)[0] ?? element?.querySelector<HTMLElement>(FOCUSABLE)
     ;(first ?? element)?.focus({ preventScroll: true })
     // A field that is not shown cannot take the keyboard. The box takes it then, so it still leaves the page behind.
     if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: true })
