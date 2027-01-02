@@ -324,7 +324,7 @@ function TeamView({ people, invites, inviteError, onRetryInvites }: TeamViewProp
         </div>
       </section>
       {(!invites || invites.length > 0 || archived.length > 0) && (
-        <Columns>
+        <Columns className="max-lg:!grid-cols-1">
           {!invites ? (
             <RowGroup title="Invited">
               <ErrorState message={errorMessage(inviteError, 'We could not load the invites. Please try again.')} onRetry={onRetryInvites} className="my-3" />
