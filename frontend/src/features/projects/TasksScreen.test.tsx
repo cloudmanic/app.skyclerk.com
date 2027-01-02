@@ -211,12 +211,20 @@ describe('adding tasks', () => {
     await waitFor(() => expect(server.calls(TASKS)).toHaveLength(2))
   })
 
-  it('sends the same id again after a lost reply, also when the list was loaded in between', async () => {
-    const { user, server } = await renderLists({ routes: { [CREATE]: LOST } })
+  it('sends the same id again when the task was stored but the reply was lost', async () => {
+    const create = addsTasks() as (request: unknown) => Reply
+    const { user, server } = await renderLists()
+    server.on({
+      [CREATE]: (request) => {
+        server.on({ [TASKS]: json([...ALL_TASKS, create(request).body]) })
+        throw new Error('The connection is gone.')
+      },
+    })
     await user.click(screen.getByTestId('task-add-default'))
     await user.keyboard('Meetings{Enter}')
     await screen.findByRole('alert')
-    await waitFor(() => expect(server.calls(TASKS)).toHaveLength(2))
+    // The list has the task by now, and it is no other task that took the name.
+    await waitFor(() => expect(namesIn(FIRST)).toContain('Meetings'))
     await user.keyboard('{Enter}')
     await waitFor(() => expect(server.calls(CREATE)).toHaveLength(2))
     const [first, second] = server.calls(CREATE).map((call) => (call.body as Task).client_uuid)
