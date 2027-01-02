@@ -136,6 +136,18 @@ describe('Modal', () => {
       expect(screen.getByLabelText('Name')).toHaveFocus()
     })
 
+    it('goes back to where it was, also from a field that takes it by itself', async () => {
+      render(
+        <Page>
+          <input aria-label="Name" autoFocus />
+        </Page>,
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+      expect(screen.getByLabelText('Name')).toHaveFocus()
+      await userEvent.keyboard('{Escape}')
+      expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus()
+    })
+
     it('goes to the chosen radio button when a group comes first', async () => {
       render(
         <Page>

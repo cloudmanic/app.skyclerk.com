@@ -348,6 +348,7 @@ describe('SearchField', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('searchbox')).toHaveValue('')
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    expect(screen.getByRole('searchbox')).toHaveFocus()
   })
 
   it('takes the keyboard when asked', () => {

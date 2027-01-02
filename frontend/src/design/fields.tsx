@@ -202,6 +202,7 @@ interface SearchFieldProps {
  * The search box: a white field with a magnifying glass and a way to clear it.
  */
 export function SearchField({ value, onChange, onSubmit, placeholder = 'Search', label, autoFocus, className }: SearchFieldProps) {
+  const input = useRef<HTMLInputElement>(null)
   return (
     <form
       role="search"
@@ -217,6 +218,7 @@ export function SearchField({ value, onChange, onSubmit, placeholder = 'Search',
     >
       <Search size={18} strokeWidth={2.6} className="shrink-0" aria-hidden="true" />
       <input
+        ref={input}
         type="search"
         value={value}
         autoFocus={autoFocus}
@@ -236,6 +238,8 @@ export function SearchField({ value, onChange, onSubmit, placeholder = 'Search',
           onClick={() => {
             onChange('')
             onSubmit?.()
+            // The button goes away with the text, and would take the keyboard with it.
+            input.current?.focus()
           }}
           className="flex h-11 w-9 shrink-0 items-center justify-center opacity-70 hover:opacity-100"
         >
