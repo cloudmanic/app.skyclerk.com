@@ -183,12 +183,13 @@ interface WordTabsProps<Value> {
 }
 
 /**
- * A row of words where one is chosen, such as All, Income, Expenses. Tab stops at it once, and the arrow keys choose.
+ * A row of words where one is chosen, such as All, Income, Expenses. Tab stops at it once, and the arrow keys go from
+ * word to word. Only Enter and Space choose, because a choice can drop other choices, and a word on the way must not.
  */
 export function WordTabs<Value extends string | number>({ value, onChange, segments, look = 'marker', label, className }: WordTabsProps<Value>) {
   const chosen = segments.findIndex((segment) => segment.value === value)
 
-  /** Chooses the next word or the one before, and goes around at the ends. */
+  /** Goes to the next word or the one before, and around at the ends. */
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const tabs = [...event.currentTarget.children] as HTMLElement[]
@@ -198,7 +199,6 @@ export function WordTabs<Value extends string | number>({ value, onChange, segme
     if (at < 0 || next === undefined) return
     event.preventDefault()
     tabs[next].focus()
-    if (next !== chosen) onChange(segments[next].value)
   }
 
   return (

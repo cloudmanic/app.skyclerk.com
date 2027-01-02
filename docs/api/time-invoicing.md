@@ -2117,7 +2117,7 @@ The reply is 201 with the invoice, or 200 with the first one when the `client_uu
 - The defaults of the terms, the discount, the taxes, the subject and the notes come from the
   [invoice settings](#invoice-settings). For a line: `kind` `service`, `quantity` 1, `unit_price_cents` 0, `taxed` and
   `taxed2` true, and no project.
-- With `tax_percent: 0` the second tax of the settings is left out too, unless `tax2_percent` is sent.
+- With `tax_percent: 0` the second tax of the settings is left out too. A `tax2_percent` above 0 is an error then.
 - Send `due_date` only with `terms: "custom"`. With other terms it is an error, and is not ignored.
 - **Send `number` only when a person typed one.** Without it the server takes the next free number when it saves, so two
   open tabs never get the same one.
@@ -2404,7 +2404,7 @@ and a sent invoice keeps the ones it was sent with.
 | `page_size` | `letter` or `a4` | `letter` |
 | `income_category_id` | Where payments go in the ledger. 0 = the category "Sales" | `0` |
 | `income_category` | Its name. Read only. When the chosen category is gone, this and the id are those of "Sales" | "Sales" |
-| `updated_at` | The last save | `null` |
+| `updated_at` | The last change, also one by a number that somebody typed on an invoice | `null` |
 
 Reading never stores anything. A number that somebody types on an invoice can change the prefix and the digits here: see
 [Numbers](#post-invoices).
@@ -2420,7 +2420,8 @@ and an older app must not clear what it does not know. When two people save the 
   the highest number that is in use with that prefix. An app that shows both to a person should send both.
 - `next_number` is checked only when it differs from the present one. So a form that sends it back unchanged is fine, but it
   is better to leave out what nobody changed: an invoice can have come in since.
-- When `default_tax_percent` is 0, the second tax becomes 0 and `tax2_compound` becomes `false`.
+- When `default_tax_percent` is 0, the second tax becomes 0 and `tax2_compound` becomes `false`. A second tax that goes to 0
+  makes `tax2_compound` `false` too.
 - A tax above 0 without a name is called "Tax", and the second one "Tax 2".
 - A line break in the subject or in the name of a tax becomes a space.
 
@@ -2430,7 +2431,7 @@ All problems come together in `errors`, with the status 400 and the code `valida
 |---|---|
 | `number_prefix` | Up to 20 characters. Spaces in front are removed. It cannot end in a digit, which would run into the number |
 | `next_number` | 1 to 999999999, and above the highest number in use with this prefix. The message names that number |
-| `number_padding` | 1 to 8 |
+| `number_padding` | 1 to 8. A number that somebody typed on an invoice can have made it up to 12, and that can be sent back |
 | `default_terms`, `page_size` | A value from the list |
 | `default_discount_percent`, `default_tax_percent`, `default_tax2_percent` | 0 to 100, with up to 3 decimals. The second tax needs a first one |
 | `default_tax_name`, `default_tax2_name`, `default_subject`, `default_notes` | At most 40, 40, 200 and 5,000 characters |

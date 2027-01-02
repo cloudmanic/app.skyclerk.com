@@ -232,7 +232,8 @@ func TestPutInvoiceSettings04(t *testing.T) {
 }
 
 //
-// TestPutInvoiceSettings05 - a tax without a name gets one, and the second tax goes away with the first.
+// TestPutInvoiceSettings05 - a tax without a name gets one, and the second tax goes away with the first. The switch goes
+// with the second tax.
 //
 func TestPutInvoiceSettings05(t *testing.T) {
 	s := newInvoicesTest(t)
@@ -245,9 +246,15 @@ func TestPutInvoiceSettings05(t *testing.T) {
 	s.expectSettings(reply, map[string]string{"default_tax_percent": "0", "default_tax2_percent": "0", "tax2_compound": "false"})
 
 	// A 0 for the second tax is fine, and the first tax stays.
-	st.Expect(t, s.configure(`{"default_tax_percent":5,"default_tax2_percent":7}`).Get("default_tax2_percent").Int(), int64(7))
+	reply = s.configure(`{"default_tax_percent":5,"default_tax2_percent":7,"tax2_compound":true}`)
+	st.Expect(t, reply.Get("default_tax2_percent").Raw+reply.Get("tax2_compound").Raw, "7true")
 	s.configure(`{"default_tax2_percent":0}`)
 	s.expectSettings(reply, map[string]string{"default_tax2_percent": "0", "tax2_compound": "false"})
+
+	// The switch can be set before the percentage is known.
+	reply = s.configure(`{"tax2_compound":true}`)
+	s.configure(`{"default_tax2_percent":7}`)
+	s.expectSettings(reply, map[string]string{"default_tax2_percent": "7"})
 }
 
 //

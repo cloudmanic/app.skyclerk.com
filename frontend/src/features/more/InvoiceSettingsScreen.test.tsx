@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { InvoiceSettings } from '../../api/invoice-settings'
 import { invoiceSettingsFixture, memberFixture, profileFixture } from '../../api/testing'
@@ -334,6 +334,33 @@ describe('InvoiceSettingsScreen', () => {
       expect(screen.queryByTestId('toast')).toBeNull()
     })
 
+    it('does not save a percentage that cannot be read as 0 when the press leaves the cursor in the box', async () => {
+      const { user, server } = renderSettings()
+      const box = await field('Tax percentage')
+      await user.clear(box)
+      await user.type(box, '825')
+      fireEvent.click(saveButton())
+      expect(await screen.findByRole('alert')).toHaveTextContent('Type a percentage from 0 to 100.')
+      expect(box).toHaveFocus()
+      expect(server.calls(PUT)).toHaveLength(0)
+
+      await user.clear(box)
+      await user.type(box, '8.5')
+      fireEvent.click(saveButton())
+      expect(await screen.findByTestId('toast')).toHaveTextContent(SAVED)
+      expect(server.calls(PUT).map((call) => call.body)).toEqual([{ default_tax_percent: 8.5 }])
+    })
+
+    it('takes a next number that is above the usual limit already', async () => {
+      const { user, server } = renderSettings(invoiceSettingsFixture({ next_number: 20270100001, next_invoice_number: 'HS-20270100001' }))
+      const number = await field('Next number')
+      await user.clear(number)
+      await user.type(number, '20270100001')
+      await user.type(await field('Subject'), 'Work{Enter}')
+      expect(await screen.findByTestId('toast')).toHaveTextContent(SAVED)
+      expect(server.calls(PUT)[0].body).toEqual({ default_subject: 'Work' })
+    })
+
     it('shows any other failure above the button and keeps what was typed', async () => {
       const { user } = renderSettings(invoiceSettingsFixture(), { [PUT]: fail('Only an owner or an admin can do this.', 403) })
       await user.type(await field('Subject'), 'Work{Enter}')
@@ -353,6 +380,19 @@ describe('InvoiceSettingsScreen', () => {
       await screen.findByTestId('toast')
       await user.click(screen.getByTestId('back'))
       await waitFor(() => expect(location()).toBe('/more'))
+    })
+
+    it.each([
+      ['Next number', ''],
+      ['Discount', 'ten'],
+    ])('asks while %s is %j, which is no change yet', async (name, typed) => {
+      const { user, location } = renderSettings()
+      const box = await field(name)
+      await user.clear(box)
+      if (typed) await user.type(box, typed)
+      await user.click(screen.getByTestId('back'))
+      expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+      expect(location()).toBe('/settings/invoices')
     })
 
     it('does not ask when what was typed is taken back', async () => {

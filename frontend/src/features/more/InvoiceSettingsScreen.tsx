@@ -88,6 +88,8 @@ function SettingsForm({ settings, profile }: SettingsFormProps) {
   const [problems, setProblems] = useState<Problems>({})
   // What the number boxes say about text they cannot read. They show it themselves.
   const [unread, setUnread] = useState<Problems>({})
+  // The same for a save that starts at the moment it is said, before the screen is drawn again.
+  const heard = useRef<Problems>({})
   const [formProblem, setFormProblem] = useState('')
   const [refusals, setRefusals] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -119,13 +121,16 @@ function SettingsForm({ settings, profile }: SettingsFormProps) {
 
   /** Keeps what a number box says about its text. */
   function hear(field: Field) {
-    return (problem: string | null) => setUnread((now) => ({ ...now, [field]: problem }))
+    return (problem: string | null) => {
+      heard.current = { ...heard.current, [field]: problem }
+      setUnread(heard.current)
+    }
   }
 
   /** Changes the first tax. Without one the second is not on the screen, so nothing can be wrong with it. */
   function changeFirstTax(percent: number | null) {
     change({ default_tax_percent: percent }, 'default_tax_percent', 'default_tax2_percent')
-    if (!percent) setUnread((now) => ({ ...now, default_tax2_percent: null }))
+    if (!percent) hear('default_tax2_percent')(null)
   }
 
   /** Shows the second tax and puts the cursor in its name. */
@@ -163,9 +168,20 @@ function SettingsForm({ settings, profile }: SettingsFormProps) {
   /** Returns what is wrong with the draft and can be said without the server. */
   function findProblems(): Problems {
     const found: Problems = { number_prefix: prefixProblem(draft.number_prefix) }
-    if (draft.next_number === null && !unread.next_number) found.next_number = `Type a number from 1 to ${formatNumber(MAX_NEXT_NUMBER, format.locale, 0, 0)}.`
+    if (draft.next_number === null && !heard.current.next_number) found.next_number = `Type a number from 1 to ${formatNumber(MAX_NEXT_NUMBER, format.locale, 0, 0)}.`
     if (!readColor(draft.accent_color)) found.accent_color = 'Type a color such as #2e6ea5.'
     return found
+  }
+
+  /**
+   * Lets the box with the cursor say what is wrong with its text, which it does when it is left. On a phone a press on
+   * the button can leave the cursor where it is, and text that cannot be read would be saved as 0.
+   */
+  function leaveBox() {
+    const box = document.activeElement
+    if (!(box instanceof HTMLInputElement) || !form.current?.contains(box)) return
+    box.blur()
+    box.focus({ preventScroll: true })
   }
 
   /** Shows where the draft was refused. */
@@ -178,8 +194,9 @@ function SettingsForm({ settings, profile }: SettingsFormProps) {
   async function save() {
     if (busy) return
     setFormProblem('')
+    leaveBox()
     const found = findProblems()
-    if (isUnread || Object.values(found).some(Boolean)) return refuse(found)
+    if ([heard.current, found].some((list) => Object.values(list).some(Boolean))) return refuse(found)
     setProblems({})
     const sent = edits
     const changesFirstTax = 'default_tax_percent' in changes

@@ -29,12 +29,13 @@ const NO_COLOR = 'Type a color such as #2e6ea5.'
  */
 export function SwatchField({ label, value, options, onChange, problem, labelWidth }: SwatchFieldProps) {
   const id = useId()
-  // What was typed and what it was reported as. Once the value is another one, the text is out of date.
-  const [typed, setTyped] = useState<{ text: string; value: string } | null>(null)
-  const [complains, setComplains] = useState(false)
+  // What was typed, what it was reported as, and if it was left while it was no color. Once the value is another one,
+  // all of it is out of date.
+  const [typed, setTyped] = useState<{ text: string; value: string; isLeft: boolean } | null>(null)
+  const current = typed?.value === value ? typed : null
   const color = readColor(value)
-  const text = typed?.value === value ? typed.text : value
-  const shown = problem || (complains && color === null ? NO_COLOR : null)
+  const text = current?.text ?? value
+  const shown = problem || (current?.isLeft && color === null ? NO_COLOR : null)
   // A half-typed color can be a light one for a moment, so this waits until the text is left.
   const isLight = color !== null && text === value && contrastWithWhite(color) < 3
   const hint = isLight ? 'This color is light, so the title will be dark.' : undefined
@@ -42,15 +43,13 @@ export function SwatchField({ label, value, options, onChange, problem, labelWid
   /** Reports the color that the text stands for. A problem goes at once, but a new one waits until the text is left. */
   function type(next: string) {
     const found = readColor(next)
-    setTyped({ text: next, value: found ?? next })
-    if (found) setComplains(false)
+    setTyped({ text: next, value: found ?? next, isLeft: !found && Boolean(current?.isLeft) })
     onChange(found ?? next)
   }
 
   /** Writes the color out in full, or says that the text is none. */
   function leave() {
-    if (color) setTyped(null)
-    else setComplains(true)
+    setTyped(color ? null : { text, value, isLeft: true })
   }
 
   return (
@@ -93,8 +92,10 @@ export function SwatchField({ label, value, options, onChange, problem, labelWid
           aria-label={`${label} code`}
           aria-invalid={shown ? true : undefined}
           aria-describedby={shown || hint ? `${id}note` : undefined}
-          // As wide as its text, so that it ends the row, and starts at the colors where there is no room beside them.
-          className="t-body-strong field-sizing-content min-h-11 w-[68px] max-w-full min-w-[68px] bg-transparent text-ink caret-pen outline-none"
+          // As wide as its text, so that it ends the row, and starts at the colors where there is no room beside them. The
+          // size is for browsers that cannot fit a box to its text.
+          size={7}
+          className="t-body-strong field-sizing-content min-h-11 max-w-full min-w-[68px] bg-transparent text-ink caret-pen outline-none"
         />
       </div>
     </FieldRow>

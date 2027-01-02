@@ -92,6 +92,29 @@ func TestFollowTypedNumber01(t *testing.T) {
 }
 
 //
+// TestFollowTypedNumber02 - a business that saved only something else has not chosen how to number, so its first typed number
+// still does. One that chose a prefix keeps it.
+//
+func TestFollowTypedNumber02(t *testing.T) {
+	s := newInvoiceTest(t)
+	_, err := s.db.UpdateInvoiceSettings(33, InvoiceSettingsInput{DefaultTerms: new("net_15")})
+	st.Assert(t, err, nil)
+	s.numbered("HS-001")
+	settings, err := s.db.GetInvoiceSettings(33)
+	st.Expect(t, err, nil)
+	st.Expect(t, settings.NumberPrefix+" "+settings.DefaultTerms, "HS- net_15")
+	st.Expect(t, settings.NumberPadding, 3)
+
+	s = newInvoiceTest(t)
+	_, err = s.db.UpdateInvoiceSettings(33, InvoiceSettingsInput{NumberPrefix: new("INV-")})
+	st.Assert(t, err, nil)
+	s.numbered("HS-001")
+	settings, err = s.db.GetInvoiceSettings(33)
+	st.Expect(t, err, nil)
+	st.Expect(t, settings.NumberPrefix, "INV-")
+}
+
+//
 // TestNumbersInUse01 - letters must match exactly, and the numbers of another business and of the invoice itself do not
 // count.
 //

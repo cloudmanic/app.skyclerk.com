@@ -269,7 +269,7 @@ describe('WordTabs', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('is one stop for Tab, at the chosen word, and the arrow keys choose', async () => {
+  it('is one stop for Tab, at the chosen word, and the arrow keys pass words without choosing them', async () => {
     const onChange = vi.fn()
     render(
       <>
@@ -282,15 +282,16 @@ describe('WordTabs', () => {
     for (const [key, name] of Object.entries({ ArrowRight: 'Income', End: 'Expenses', ArrowLeft: 'Income', Home: 'All' })) {
       await userEvent.keyboard(`{${key}}`)
       expect(screen.getByRole('tab', { name })).toHaveFocus()
-      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
     }
     // Around the ends.
     await userEvent.keyboard('{ArrowLeft}')
     expect(screen.getByRole('tab', { name: 'Expenses' })).toHaveFocus()
-    await userEvent.keyboard('{ArrowRight}')
-    expect(onChange.mock.calls.flat()).toEqual(['income', 'expense', 'income', 'all', 'expense', 'all'])
-    await userEvent.keyboard('{ArrowDown}{Alt>}{ArrowLeft}{/Alt}')
-    expect(onChange).toHaveBeenCalledTimes(6)
+    await userEvent.keyboard('{ArrowRight}{ArrowDown}{Alt>}{ArrowLeft}{/Alt}')
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
+    expect(onChange).not.toHaveBeenCalled()
+    await userEvent.keyboard('{ArrowLeft}{Enter}{ArrowLeft} ')
+    expect(onChange.mock.calls.flat()).toEqual(['expense', 'income'])
+    expect(screen.getByRole('tab', { name: 'Income' })).toHaveAttribute('aria-selected', 'true')
     await userEvent.tab()
     expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
   })
@@ -300,7 +301,7 @@ describe('WordTabs', () => {
     render(<WordTabs label="Show" value="none" segments={segments} onChange={onChange} />)
     await userEvent.tab()
     expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
-    await userEvent.keyboard('{Home}')
+    await userEvent.keyboard('{Enter}')
     expect(onChange).toHaveBeenCalledWith('all')
   })
 

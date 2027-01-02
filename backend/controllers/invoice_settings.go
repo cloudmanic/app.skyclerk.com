@@ -41,7 +41,7 @@ type invoiceSettingsReply struct {
 	PageSize               string              `json:"page_size"`
 	IncomeCategoryId       uint                `json:"income_category_id"`
 	IncomeCategory         incomeCategoryReply `json:"income_category"`
-	UpdatedAt              *time.Time          `json:"updated_at"` // Null until somebody saves the settings
+	UpdatedAt              *time.Time          `json:"updated_at"` // Null while nothing was ever stored
 }
 
 // invoiceSettingsInput is the body of a change of the settings.

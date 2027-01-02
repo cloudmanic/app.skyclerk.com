@@ -346,9 +346,11 @@ func (i InvoiceSettingsInput) copyTo(settings *InvoiceSettings, problems map[str
 
 //
 // copyTaxes puts the two taxes on the settings. Without a first tax there is no second one: a second one that was sent is
-// refused, and one that was stored goes away.
+// refused, and one that was stored goes away. A second tax that goes away takes its switch along, or the next one would be
+// charged on top of the first without anybody choosing that.
 //
 func (i InvoiceSettingsInput) copyTaxes(settings *InvoiceSettings, problems map[string]string) {
+	hadSecond := settings.DefaultTax2Percent > 0
 	settings.DefaultTaxPercent = valueOr(i.DefaultTaxPercent, settings.DefaultTaxPercent)
 	settings.DefaultTax2Percent = valueOr(i.DefaultTax2Percent, settings.DefaultTax2Percent)
 	settings.Tax2Compound = valueOr(i.Tax2Compound, settings.Tax2Compound)
@@ -360,6 +362,10 @@ func (i InvoiceSettingsInput) copyTaxes(settings *InvoiceSettings, problems map[
 			settings.DefaultTax2Percent = 0
 		}
 
+		settings.Tax2Compound = false
+	}
+
+	if hadSecond && settings.DefaultTax2Percent == 0 {
 		settings.Tax2Compound = false
 	}
 

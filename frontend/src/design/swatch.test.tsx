@@ -130,6 +130,12 @@ describe('SwatchField', () => {
     await userEvent.click(screen.getByTitle('Teal'))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(box()).toHaveValue('#1f7a6d')
+    // A new problem waits again until the text is left.
+    await userEvent.type(box(), '{Backspace}')
+    expect(box()).toHaveValue('#1f7a6')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await userEvent.tab()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_COLOR)
   })
 
   it('shows a color from outside in place of what was typed', async () => {
