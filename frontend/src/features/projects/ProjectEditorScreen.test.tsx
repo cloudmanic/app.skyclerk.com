@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { accountKey } from '../../api/core'
 import type { Member } from '../../api/members'
 import type { ProjectInput } from '../../api/projects'
-import { projectFixture, projectTaskFixture, taskFixture } from '../../api/testing'
+import { projectFixture, projectTaskFixture, taskFixture, timeSettingsFixture } from '../../api/testing'
 import type { Contact, Project } from '../../api/types'
 import { renderScreen } from '../../test/render'
 import { fail, failFields, json, mockServer, page, type Handler, type Reply } from '../../test/server'
@@ -22,6 +22,7 @@ import { addsTasks, CREATE as CREATE_TASK, TASKS } from './testData'
 
 const MEMBERS = `GET ${at('/members')}`
 const CONTACTS = `GET ${at('/contacts')}`
+const SETTINGS = `GET ${at('/time-settings')}`
 const ADD_CONTACT = `POST ${at('/contacts')}`
 const CREATE = `POST ${at('/projects')}`
 const ONE = `GET ${at('/projects/41')}`
@@ -76,7 +77,7 @@ function searching(contacts: Contact[]): Handler {
 
 /** The endpoints that every form asks. */
 function base(members: Member[]): Record<string, Handler> {
-  return { ...meRoute(), [MEMBERS]: json(members), [TASKS]: json(TASK_LIST), [CLIENT]: json(ACME), [CONTACTS]: searching([ACME, PAT]) }
+  return { ...meRoute(), [MEMBERS]: json(members), [TASKS]: json(TASK_LIST), [SETTINGS]: json(timeSettingsFixture()), [CLIENT]: json(ACME), [CONTACTS]: searching([ACME, PAT]) }
 }
 
 /** Opens the form for a new project. */
@@ -336,6 +337,15 @@ describe('a saved project', () => {
     await waitFor(() => expect(location()).toBe('/projects'))
     expect(screen.getByText('Saved.')).toBeInTheDocument()
     expect(server.calls(UPDATE).map((call) => call.body)).toEqual([{ ...PLAIN, code: 'WEB-01', starts_on: '2027-01-04', ends_on: '2027-03-31' }])
+  })
+
+  it.each<[string, Handler, string]>([
+    ['with decimals', json(timeSettingsFixture({ time_format: 'decimal' })), '1.50'],
+    ['with minutes', json(timeSettingsFixture({ time_format: 'hhmm' })), '1:30'],
+    ['with minutes when the settings do not load', fail('Busy.', 500), '1:30'],
+  ])('shows hours the way the business writes them, %s', async (_, settings, text) => {
+    await openSaved({ budget_by: 'project_hours', budget_seconds: 5400 }, { [SETTINGS]: settings })
+    expect(screen.getByLabelText('Hours')).toHaveValue(text)
   })
 
   it('opens More details for a problem in it', async () => {

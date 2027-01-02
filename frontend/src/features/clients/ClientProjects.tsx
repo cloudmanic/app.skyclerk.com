@@ -7,12 +7,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useProjects } from '../../api/projects'
+import { useTimeFormat } from '../../api/time'
 import type { ProjectRow as Project } from '../../api/types'
 import { Disclosure, RowGroup } from '../../design/groups'
 import { ListRow, ROW_PRESS } from '../../design/rows'
 import { SectionState } from '../../design/states'
 import { cx } from '../../lib/cx'
-import { formatDuration } from '../../lib/duration'
+import { formatDuration, type DurationFormat } from '../../lib/duration'
 import { useCents } from '../../lib/money'
 import { plural } from '../../lib/text'
 import { TYPE_WORDS } from '../projects/projectText'
@@ -23,6 +24,7 @@ import { TYPE_WORDS } from '../projects/projectText'
 export function ClientProjects({ clientId }: { clientId: number }) {
   const active = useProjects({ client_id: clientId, status: 'active' })
   const archived = useProjects({ client_id: clientId, status: 'archived' })
+  const hours = useTimeFormat()
   const [showsArchived, setShowsArchived] = useState(false)
 
   /** Loads the lists that did not load. */
@@ -30,7 +32,7 @@ export function ClientProjects({ clientId }: { clientId: number }) {
     for (const list of [active, archived]) if (list.isError) void list.refetch()
   }
 
-  if (!active.data || !archived.data) {
+  if (!active.data || !archived.data || hours.isPending) {
     return (
       <RowGroup title="Projects">
         <SectionState onRetry={active.isError || archived.isError ? retry : undefined} />
@@ -41,12 +43,12 @@ export function ClientProjects({ clientId }: { clientId: number }) {
   return (
     <RowGroup title="Projects" detail={current.length > 0 ? String(current.length) : undefined}>
       {current.map((project) => (
-        <ProjectRow key={project.id} project={project} />
+        <ProjectRow key={project.id} project={project} timeFormat={hours.format} />
       ))}
       {old.length > 0 && (
         <Disclosure title={plural(old.length, 'archived project')} open={showsArchived} onToggle={() => setShowsArchived((was) => !was)}>
           {old.map((project) => (
-            <ProjectRow key={project.id} project={project} isArchived />
+            <ProjectRow key={project.id} project={project} timeFormat={hours.format} isArchived />
           ))}
         </Disclosure>
       )}
@@ -59,9 +61,9 @@ export function ClientProjects({ clientId }: { clientId: number }) {
  * One project, which opens its page. What can be billed is left out where nothing ever will be: on an archived
  * project, and on one that is not billed.
  */
-function ProjectRow({ project, isArchived }: { project: Project; isArchived?: boolean }) {
+function ProjectRow({ project, timeFormat, isArchived }: { project: Project; timeFormat: DurationFormat; isArchived?: boolean }) {
   const cents = useCents()
-  const facts = [project.code, TYPE_WORDS[project.type], !isArchived && `${formatDuration(project.month_seconds, 'decimal')} hours this month`]
+  const facts = [project.code, TYPE_WORDS[project.type], !isArchived && `${formatDuration(project.month_seconds, timeFormat)} hours this month`]
   return (
     <Link to={`/projects/${project.id}`} className={ROW_PRESS}>
       <ListRow

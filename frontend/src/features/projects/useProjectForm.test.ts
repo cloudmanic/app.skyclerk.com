@@ -14,7 +14,7 @@ const UNREADABLE = 'Type an amount, such as 1,200.'
 
 /** Opens a form for a new project that could be saved. */
 function open(isLocked = false) {
-  return renderHook(() => useProjectForm(() => fresh(TEAM), isLocked)).result
+  return renderHook(() => useProjectForm(() => fresh(TEAM), isLocked, 'decimal')).result
 }
 
 describe('useProjectForm', () => {

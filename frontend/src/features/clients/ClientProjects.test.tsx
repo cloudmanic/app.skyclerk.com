@@ -6,22 +6,23 @@
 
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { projectRowFixture } from '../../api/testing'
+import { projectRowFixture, timeSettingsFixture } from '../../api/testing'
 import type { ProjectRow } from '../../api/types'
 import { renderScreen } from '../../test/render'
-import { fail, mockServer, page } from '../../test/server'
+import { fail, json, mockServer, page, type Handler } from '../../test/server'
 import { at } from '../more/testData'
 import { ClientProjects } from './ClientProjects'
 
 const PROJECTS = `GET ${at('/projects')}`
+const SETTINGS = `GET ${at('/time-settings')}`
 const GUIDE = projectRowFixture({ id: 31, name: 'Brand guide', type: 'fixed_fee', month_seconds: 40500, unbilled_cents: 120000 })
 const SITE = projectRowFixture({ id: 32, name: 'Website refresh', code: 'WEB' })
 const CARE = projectRowFixture({ id: 33, name: 'Care plan', type: 'non_billable', month_seconds: 3600 })
 const OLD = projectRowFixture({ id: 34, name: 'Old logo', unbilled_cents: 5000 })
 
 /** Draws the projects of client 12. */
-function renderProjects(active: ProjectRow[], archived: ProjectRow[]) {
-  const server = mockServer({ [PROJECTS]: (request) => page(request.query.status === 'archived' ? archived : active) })
+function renderProjects(active: ProjectRow[], archived: ProjectRow[], settings: Handler = json(timeSettingsFixture({ time_format: 'decimal' }))) {
+  const server = mockServer({ [SETTINGS]: settings, [PROJECTS]: (request) => page(request.query.status === 'archived' ? archived : active) })
   return { server, ...renderScreen(<ClientProjects clientId={12} />, { money: { currency: 'EUR', locale: 'de-DE' } }) }
 }
 
@@ -39,10 +40,18 @@ describe('ClientProjects', () => {
     expect(care).not.toHaveTextContent('unbilled')
     expect(screen.getByText('3')).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
-    expect(server.requests.map((request) => request.query)).toEqual([
+    expect(server.calls(PROJECTS).map((request) => request.query)).toEqual([
       { client_id: '12', status: 'active', limit: '500' },
       { client_id: '12', status: 'archived', limit: '500' },
     ])
+  })
+
+  it.each<[string, Handler]>([
+    ['as the business writes them', json(timeSettingsFixture({ time_format: 'hhmm' }))],
+    ['also when the settings do not load', fail('Busy.', 500)],
+  ])('shows hours and minutes %s', async (_, settings) => {
+    renderProjects([GUIDE], [], settings)
+    expect(await screen.findByRole('link', { name: /Brand guide/ })).toHaveTextContent('Fixed fee · 11:15 hours this month')
   })
 
   it('opens the archived projects on request, without amounts', async () => {
@@ -63,7 +72,7 @@ describe('ClientProjects', () => {
   })
 
   it('shows one line when they did not load, and tries again', async () => {
-    const server = mockServer({ [PROJECTS]: (request) => (request.query.status === 'archived' ? fail('Busy.', 500) : page([GUIDE])) })
+    const server = mockServer({ [SETTINGS]: json(timeSettingsFixture()), [PROJECTS]: (request) => (request.query.status === 'archived' ? fail('Busy.', 500) : page([GUIDE])) })
     const { user } = renderScreen(<ClientProjects clientId={12} />)
     expect(await screen.findByText('These did not load.')).toBeInTheDocument()
     server.on({ [PROJECTS]: (request) => page(request.query.status === 'archived' ? [OLD] : [GUIDE]) })

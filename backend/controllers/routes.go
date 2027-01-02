@@ -107,6 +107,11 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.POST("/:account/invoices", t.CreateInvoice)
 		admin.PUT("/:account/invoices/:id", t.UpdateInvoice)
 		admin.DELETE("/:account/invoices/:id", t.DeleteInvoice)
+		admin.POST("/:account/invoices/:id/mark-sent", t.MarkInvoiceSent)
+		admin.POST("/:account/invoices/:id/mark-draft", t.MarkInvoiceDraft)
+		admin.POST("/:account/invoices/:id/write-off", t.WriteOffInvoice)
+		admin.POST("/:account/invoices/:id/reopen", t.ReopenInvoice)
+		admin.POST("/:account/invoices/:id/duplicate", t.DuplicateInvoice)
 		admin.GET("/:account/invoice-summary", t.GetInvoiceSummary)
 
 		// Tasks
@@ -150,6 +155,10 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.POST("/:account/timer/confirm", t.ConfirmTimer)
 		apiV1.POST("/:account/time-entries/:id/resume", t.ResumeTimeEntry)
 		apiV1.GET("/:account/time-bootstrap", t.GetTimeBootstrap)
+
+		// Time settings
+		apiV1.GET("/:account/time-settings", t.GetTimeSettings)
+		admin.PUT("/:account/time-settings", t.UpdateTimeSettings)
 
 		// Files
 		admin.POST("/:account/files", t.CreateFile)

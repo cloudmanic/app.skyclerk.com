@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react'
 import { projectFixture } from '../../api/testing'
 import type { Project } from '../../api/types'
+import type { DurationFormat } from '../../lib/duration'
 import { renderScreen } from '../../test/render'
 import { JANE_MEMBER, PRIYA_MEMBER, SAM_MEMBER } from '../more/testData'
 import { draftOf, newProject, type ProjectDraft } from './projectDraft'
@@ -33,13 +34,14 @@ export function saved(project: Partial<Project> = {}, members = SOLO): ProjectDr
 interface HeldProps {
   start: ProjectDraft
   isLocked: boolean
+  timeFormat: DurationFormat
   keep: (form: ProjectForm) => void
   children: (form: ProjectForm) => ReactNode
 }
 
 /** Holds a form the way the screen does. */
-function Held({ start, isLocked, keep, children }: HeldProps) {
-  const form = useProjectForm(() => start, isLocked)
+function Held({ start, isLocked, timeFormat, keep, children }: HeldProps) {
+  const form = useProjectForm(() => start, isLocked, timeFormat)
   keep(form)
   return children(form)
 }
@@ -47,10 +49,10 @@ function Held({ start, isLocked, keep, children }: HeldProps) {
 /**
  * Draws a part of the form with a project in it. `form()` is the form as it is now.
  */
-export function renderPart(start: ProjectDraft, draw: (form: ProjectForm) => ReactNode, { isLocked = false } = {}) {
+export function renderPart(start: ProjectDraft, draw: (form: ProjectForm) => ReactNode, { isLocked = false, timeFormat = 'decimal' }: { isLocked?: boolean; timeFormat?: DurationFormat } = {}) {
   let now: ProjectForm | undefined
   const view = renderScreen(
-    <Held start={start} isLocked={isLocked} keep={(form) => (now = form)}>
+    <Held start={start} isLocked={isLocked} timeFormat={timeFormat} keep={(form) => (now = form)}>
       {draw}
     </Held>,
     { route: '/projects/new' },

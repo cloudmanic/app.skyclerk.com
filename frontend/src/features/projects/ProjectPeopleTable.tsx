@@ -77,7 +77,7 @@ export function ProjectPeopleTable({ form }: { form: ProjectForm }) {
         <DurationField
           bare="table"
           label={`Hours for ${person.name}`}
-          format="decimal"
+          format={form.timeFormat}
           placeholder="none"
           max={MAX_BUDGET_SECONDS}
           tooMuch={BUDGET_TOO_LARGE}
@@ -85,7 +85,7 @@ export function ProjectPeopleTable({ form }: { form: ProjectForm }) {
           {...number(`person.${person.userId}.seconds`)}
         />
       ),
-      total: <span className="t-money">{formatDuration(budgetTotal(draft, 'person'), 'decimal')}</span>,
+      total: <span className="t-money">{formatDuration(budgetTotal(draft, 'person'), form.timeFormat)}</span>,
     })
   }
 

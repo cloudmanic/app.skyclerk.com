@@ -98,10 +98,10 @@ export interface RadioOption<Value> {
   below?: ReactNode
 }
 
-export /** A window in which one of two columns is wide enough for three cards, with the mark beside each name. */
+/** A window in which one of two columns is wide enough for three cards, with the mark beside each name. */
 export const CARDS_FIT = '(min-width: 1320px)'
 
-interface RadioGroupProps<Value extends string> {
+export interface RadioGroupProps<Value extends string> {
   /** What is asked, for screen readers. The heading people see is the section's. */
   label: string
   value: Value | null

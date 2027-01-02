@@ -50,6 +50,12 @@ describe('ProjectTasksTable', () => {
     expect(inputOf(form().draft).tasks.map((task) => task.budget_seconds)).toEqual([5400, 72000])
   })
 
+  it('writes hours with minutes for a business that does', () => {
+    renderPart(saved({ budget_by: 'task_hours', tasks: [projectTaskFixture({ budget_seconds: 5400 })] }), (form) => <ProjectTasksTable form={form} onAdd={() => {}} />, { timeFormat: 'hhmm' })
+    expect(screen.getByLabelText('Hours for Consulting')).toHaveValue('1:30')
+    expect(screen.getByRole('rowheader', { name: 'Total budget' }).closest('tr')).toHaveTextContent('1:30')
+  })
+
   it('goes row by row with Tab: the tick, the switch, the rate, the hours', async () => {
     const { user } = draw(both(fresh()))
     const stops: (string | null)[] = []

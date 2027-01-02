@@ -10,6 +10,7 @@ import { createElement, type ReactNode } from 'react'
 import { signInForTest } from '../test/render'
 import type { BusinessProfile } from './business-profile'
 import type { Member } from './members'
+import type { TimeSettings } from './time'
 import type { Category, Contact, Label, LedgerEntry, Project, ProjectRow, ProjectTask, StoredFile, Task } from './types'
 
 /**
@@ -217,6 +218,21 @@ export function projectRowFixture(overrides: Partial<ProjectRow> = {}): ProjectR
     archived_at: null,
     created_at: '2027-01-04T19:02:10Z',
     updated_at: '2027-01-04T19:02:10Z',
+    ...overrides,
+  }
+}
+
+/** The time settings as the server sends them for a business that never changed them. */
+export function timeSettingsFixture(overrides: Partial<TimeSettings> = {}): TimeSettings {
+  return {
+    time_format: 'hhmm',
+    timer_mode: 'duration',
+    rounding_mode: 'none',
+    rounding_minutes: 15,
+    long_timer_enabled: true,
+    long_timer_hours: 10,
+    lock_date: '',
+    updated_at: null,
     ...overrides,
   }
 }

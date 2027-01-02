@@ -145,6 +145,7 @@ type Datastore interface {
 
 	// TimeSettings
 	GetTimeSettings(accountId uint) (TimeSettings, error)
+	UpdateTimeSettings(accountId uint, input TimeSettingsInput) (TimeSettings, int64, error)
 
 	// Invoice
 	GetInvoiceSettings(accountId uint) (InvoiceSettings, error)
@@ -163,6 +164,15 @@ type Datastore interface {
 	UpdateInvoice(accountId uint, userId uint, id uint, input InvoiceInput) error
 	CheckInvoiceDelete(accountId uint, id uint) error
 	DeleteInvoice(accountId uint, id uint) error
+	InvoiceParties(invoice Invoice) (PrintedParties, error)
+
+	// Invoice actions
+	CheckInvoiceAction(accountId uint, id uint, action string) (bool, error)
+	MarkInvoiceSentByHand(accountId uint, userId uint, id uint, now time.Time) error
+	MarkInvoiceDraft(accountId uint, userId uint, id uint, now time.Time) error
+	WriteOffInvoice(accountId uint, userId uint, id uint, note string, now time.Time) error
+	ReopenInvoice(accountId uint, userId uint, id uint, now time.Time) error
+	DuplicateInvoice(accountId uint, userId uint, id uint, input InvoiceCopyInput) (Invoice, bool, error)
 
 	// What time is worth
 	PriceTimeEntry(entry *TimeEntry) error

@@ -6,7 +6,7 @@
 
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { projectRowFixture } from '../../api/testing'
+import { projectRowFixture, timeSettingsFixture } from '../../api/testing'
 import type { Contact } from '../../api/types'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer, NO_CONTENT, page, type Handler } from '../../test/server'
@@ -19,7 +19,7 @@ const ARCHIVED = { ...ACME, archived_at: '2026-12-03T12:00:00Z' }
 
 /** Opens the page of client 12. */
 function renderClient(client: Contact = ACME, routes: Record<string, Handler> = {}, route = '/clients/12') {
-  const server = mockServer({ ...meRoute(), [CLIENT]: json(client), [PEOPLE]: json([LEO, MAY]), [PROJECTS]: page([]), ...routes })
+  const server = mockServer({ ...meRoute(), [CLIENT]: json(client), [PEOPLE]: json([LEO, MAY]), [PROJECTS]: page([]), [`GET ${at('/time-settings')}`]: json(timeSettingsFixture()), ...routes })
   return { server, ...renderScreen(<ClientScreen />, { route, path: '/clients/:id' }) }
 }
 

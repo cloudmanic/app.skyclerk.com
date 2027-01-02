@@ -64,6 +64,13 @@ describe('ProjectPeopleTable', () => {
     ])
   })
 
+  it('writes hours with minutes for a business that does', () => {
+    const stored = saved({ budget_by: 'person_hours', members: [{ user_id: 8, name: 'Sam Ortiz', rate_cents: null, budget_seconds: 5400 }] }, TEAM)
+    renderPart(stored, (form) => <ProjectPeopleTable form={form} />, { timeFormat: 'hhmm' })
+    expect(screen.getByLabelText('Hours for Sam Ortiz')).toHaveValue('1:30')
+    expect(screen.getByRole('rowheader', { name: 'Total budget' }).closest('tr')).toHaveTextContent('1:30')
+  })
+
   it('has both when both are asked for', () => {
     draw({ ...chooseBillBy(perPerson, 'person') })
     expect(titles()).toEqual(['Person', 'Rate an hour', 'Hours'])

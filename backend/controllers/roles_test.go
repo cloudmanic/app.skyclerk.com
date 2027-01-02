@@ -52,6 +52,7 @@ var openRoutes = []string{
 	"POST /timer/confirm",
 	"POST /time-entries/:id/resume",
 	"GET /time-bootstrap",
+	"GET /time-settings",
 }
 
 // adminRoutes are the routes that answer 403 to a member.
@@ -63,6 +64,7 @@ var adminRoutes = []string{
 	"POST /business-profile/time-zone",
 	"POST /business-profile/logo",
 	"DELETE /business-profile/logo",
+	"PUT /time-settings",
 	"GET /users",
 	"GET /users/invite",
 	"POST /users/invite",
@@ -103,6 +105,11 @@ var adminRoutes = []string{
 	"POST /invoices",
 	"PUT /invoices/:id",
 	"DELETE /invoices/:id",
+	"POST /invoices/:id/mark-sent",
+	"POST /invoices/:id/mark-draft",
+	"POST /invoices/:id/write-off",
+	"POST /invoices/:id/reopen",
+	"POST /invoices/:id/duplicate",
 	"GET /invoice-summary",
 	"GET /tasks",
 	"GET /tasks/:id",

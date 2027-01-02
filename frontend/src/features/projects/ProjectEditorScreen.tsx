@@ -11,6 +11,7 @@ import { useRefresh } from '../../api/core'
 import { useMembers, type Member } from '../../api/members'
 import { createProject, repriceProject, restoreProject, updateProject, useProject, type ProjectInput, type RepriceResult } from '../../api/projects'
 import { createTask, useKeepTask, useTasks } from '../../api/tasks'
+import { useTimeFormat } from '../../api/time'
 import type { Contact, Project, Task } from '../../api/types'
 import { useLeaveGuard } from '../../app/useLeaveGuard'
 import { Pill, PillLink } from '../../design/buttons'
@@ -21,6 +22,7 @@ import { Screen, Sheet } from '../../design/screen'
 import { EmptyState, ErrorState, FormError, LoadingState } from '../../design/states'
 import { ApiError, errorMessage } from '../../lib/api'
 import { formatDateBrief, formatDaySpan, parseDay, startOfMonth, toDayString } from '../../lib/dates'
+import type { DurationFormat } from '../../lib/duration'
 import { plural } from '../../lib/text'
 import { ClientPicker } from '../clients/ClientPicker'
 import { ManagersOnly } from '../more/parts'
@@ -78,11 +80,12 @@ function NewProject() {
   const tasks = useTasks('active')
   const members = useMembers('active')
   const client = useContact(clientId)
-  const isReady = useReady(tasks.isSuccess && !tasks.isFetching && members.isSuccess && !members.isFetching && !client.isFetching)
+  const hours = useTimeFormat()
+  const isReady = useReady(!hours.isPending && tasks.isSuccess && !tasks.isFetching && members.isSuccess && !members.isFetching && !client.isFetching)
 
   if (!isReady || !tasks.data || !members.data) return <Waiting title="New project" queries={[tasks, members]} />
   const choice = client.data && !client.data.archived_at ? { id: client.data.id, name: contactName(client.data) } : null
-  return <ProjectEditor members={members.data} tasks={tasks.data} client={choice} />
+  return <ProjectEditor members={members.data} tasks={tasks.data} timeFormat={hours.format} client={choice} />
 }
 
 /**
@@ -93,12 +96,13 @@ function SavedProject({ id }: { id: number | null }) {
   const tasks = useTasks('active')
   const members = useMembers('active')
   const project = useProject(id)
+  const hours = useTimeFormat()
   const [opened, setOpened] = useState<Project | null>(null)
-  const isReady = tasks.isSuccess && !tasks.isFetching && members.isSuccess && !members.isFetching && project.isSuccess && !project.isFetching
+  const isReady = !hours.isPending && tasks.isSuccess && !tasks.isFetching && members.isSuccess && !members.isFetching && project.isSuccess && !project.isFetching
   if (isReady && !opened) setOpened(project.data)
 
   // A project that was brought back can be changed, so its form starts again.
-  if (opened && tasks.data && members.data) return <ProjectEditor key={opened.archived_at ? 'archived' : 'active'} project={opened} members={members.data} tasks={tasks.data} onRestore={setOpened} />
+  if (opened && tasks.data && members.data) return <ProjectEditor key={opened.archived_at ? 'archived' : 'active'} project={opened} members={members.data} tasks={tasks.data} timeFormat={hours.format} onRestore={setOpened} />
   if (id === null || (project.error instanceof ApiError && project.error.status === 404)) {
     return (
       <Screen title="Edit project" back={LIST} width="wide">
@@ -134,6 +138,7 @@ interface ProjectEditorProps {
   /** The people and the tasks that the business uses now. */
   members: Member[]
   tasks: Task[]
+  timeFormat: DurationFormat
   /** Who a new project is for, when that is known. */
   client?: ClientChoice | null
   /** Takes an archived project that was brought back. */
@@ -143,7 +148,7 @@ interface ProjectEditorProps {
 /**
  * The form. All rules about what belongs together are in the draft; this draws them, loads what is picked, and saves.
  */
-function ProjectEditor({ project, members, tasks, client, onRestore }: ProjectEditorProps) {
+function ProjectEditor({ project, members, tasks, timeFormat, client, onRestore }: ProjectEditorProps) {
   const overlay = useOverlay()
   const navigate = useNavigate()
   const location = useLocation()
@@ -151,7 +156,7 @@ function ProjectEditor({ project, members, tasks, client, onRestore }: ProjectEd
   const keepTask = useKeepTask()
   const id = useId()
   const element = useRef<HTMLFormElement>(null)
-  const form = useProjectForm(() => (project ? draftOf(project, members, tasks) : newProject(members, tasks, client)), Boolean(project?.archived_at))
+  const form = useProjectForm(() => (project ? draftOf(project, members, tasks) : newProject(members, tasks, client)), Boolean(project?.archived_at), timeFormat)
   const { start, draft, change, problemAt, isLocked } = form
 
   const [isPickingClient, setIsPickingClient] = useState(false)

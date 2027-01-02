@@ -53,7 +53,7 @@ export function BudgetFields({ form }: { form: ProjectForm }) {
       {kind === 'hours' && covers === 'project' && (
         <DurationField
           label="Hours"
-          format="decimal"
+          format={form.timeFormat}
           max={MAX_BUDGET_SECONDS}
           tooMuch={BUDGET_TOO_LARGE}
           unreadable={UNREADABLE_HOURS}

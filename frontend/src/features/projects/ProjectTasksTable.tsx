@@ -94,11 +94,11 @@ export function ProjectTasksTable({ form, onAdd }: ProjectTasksTableProps) {
       cell: (task) => {
         if (!task.isOn) return null
         if (budget === 'seconds') {
-          return <DurationField bare="table" label={`Hours for ${task.name}`} format="decimal" placeholder="none" max={MAX_BUDGET_SECONDS} tooMuch={BUDGET_TOO_LARGE} unreadable={UNREADABLE_HOURS} {...number(`task.${task.id}.seconds`)} />
+          return <DurationField bare="table" label={`Hours for ${task.name}`} format={form.timeFormat} placeholder="none" max={MAX_BUDGET_SECONDS} tooMuch={BUDGET_TOO_LARGE} unreadable={UNREADABLE_HOURS} {...number(`task.${task.id}.seconds`)} />
         }
         return task.billable ? <MoneyField bare label={`Amount for ${task.name}`} placeholder="none" {...number(`task.${task.id}.cents`)} /> : <NoNumber />
       },
-      total: <span className="t-money">{budget === 'seconds' ? formatDuration(total, 'decimal') : cents(total)}</span>,
+      total: <span className="t-money">{budget === 'seconds' ? formatDuration(total, form.timeFormat) : cents(total)}</span>,
     })
   }
 

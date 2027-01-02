@@ -5,6 +5,7 @@
 //
 
 import { useRef, useState } from 'react'
+import type { DurationFormat } from '../../lib/duration'
 import { checkProject, hasChanges, keepProblems, numberAt, numberProblem, settle, withNumber, type FieldKey, type FormState, type NumberKey, type Problems, type ProjectDraft } from './projectDraft'
 
 /** What every field for a number needs. */
@@ -23,6 +24,8 @@ export interface ProjectForm {
   draft: ProjectDraft
   /** What the number fields say about text that they cannot read. */
   unreadable: Problems
+  /** How the business writes hours. */
+  timeFormat: DurationFormat
   /** True for an archived project, which can be looked at and not changed. */
   isLocked: boolean
   /** True when leaving would lose something. */
@@ -42,7 +45,7 @@ export interface ProjectForm {
 /**
  * Keeps what is typed about a project, with what is wrong with it.
  */
-export function useProjectForm(begin: () => ProjectDraft, isLocked: boolean): ProjectForm {
+export function useProjectForm(begin: () => ProjectDraft, isLocked: boolean, timeFormat: DurationFormat): ProjectForm {
   const [start] = useState(begin)
   const [shown, setShown] = useState<FormState>({ draft: start, unreadable: {}, problems: {} })
   // Enter tells of a problem and sends the form in one press, before React draws again. The save then reads it here.
@@ -73,6 +76,7 @@ export function useProjectForm(begin: () => ProjectDraft, isLocked: boolean): Pr
     start,
     draft,
     unreadable,
+    timeFormat,
     isLocked,
     isChanged: !isLocked && hasChanges(start, draft, unreadable),
     change,
