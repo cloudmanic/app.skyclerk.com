@@ -265,6 +265,25 @@ func TestCreateInvoice02(t *testing.T) {
 }
 
 //
+// TestCreateInvoice05 - when the index refuses a number all the same, somebody who typed it can choose another one, and
+// the server does not try for ever. The trigger plays a second save that is faster.
+//
+func TestCreateInvoice05(t *testing.T) {
+	s := newInvoiceTest(t)
+	s.write(s.bill(nil).Id, map[string]interface{}{"account_id": 34})
+	st.Assert(t, s.db.New().Exec(`CREATE TRIGGER faster BEFORE INSERT ON invoices BEGIN
+		UPDATE invoices SET account_id = 33, number = NEW.number WHERE account_id = 34; END`).Error, nil)
+
+	_, created, err := s.db.CreateInvoice(33, s.owner.Id, s.input(func(i *InvoiceInput) { i.Number = new("HS-0042") }))
+	expectRefusal(t, err, 409, "duplicate")
+	st.Expect(t, created, false)
+
+	_, created, err = s.db.CreateInvoice(33, s.owner.Id, s.input(nil))
+	st.Expect(t, isDuplicateNumber(err), true)
+	st.Expect(t, created, false)
+}
+
+//
 // TestCreateInvoice03 - a zero and a false are stored as they are, also when they are not what a new invoice starts with.
 // Every invoice has a secret token of its own, and its contact becomes a client.
 //
