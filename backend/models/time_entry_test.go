@@ -7,6 +7,7 @@
 package models
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +72,22 @@ func TestFindTimers01(t *testing.T) {
 	timers, err = findTimers(s.db, 33, "e.task_id = ?", s.writing.Id)
 	st.Expect(t, err, nil)
 	st.Expect(t, timerRefs(timers), []TimerRef{})
+}
+
+//
+// TestTimeEntryUserIndex01 - the newest entries of one person come straight out of the index, without a sort.
+//
+func TestTimeEntryUserIndex01(t *testing.T) {
+	db := newTaskTestDB(t)
+	columns := []struct{ Name string }{}
+	st.Assert(t, db.New().Raw("SELECT name FROM pragma_index_info('idx_time_entries_account_user') ORDER BY seqno").Scan(&columns).Error, nil)
+	st.Expect(t, columns, []struct{ Name string }{{"account_id"}, {"user_id"}, {"id"}})
+
+	plan := []struct{ Detail string }{}
+	sql := "EXPLAIN QUERY PLAN SELECT project_id FROM time_entries WHERE account_id = 33 AND user_id = 1 AND deleted_at IS NULL ORDER BY id DESC LIMIT 200"
+	st.Assert(t, db.New().Raw(sql).Scan(&plan).Error, nil)
+	st.Assert(t, len(plan), 1)
+	st.Expect(t, strings.Contains(plan[0].Detail, "idx_time_entries_account_user (account_id=? AND user_id=?)"), true)
 }
 
 /* End File */
