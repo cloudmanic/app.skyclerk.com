@@ -122,6 +122,12 @@ type Datastore interface {
 	DeleteProjectByAccountAndId(accountId uint, id uint) error
 	CheckTrackable(accountId uint, projectId uint, taskId uint) error
 
+	// What time is worth
+	PriceTimeEntry(entry *TimeEntry) error
+	SnapshotCostRate(entry *TimeEntry) error
+	RepriceProject(accountId uint, id uint, userId uint, input ProjectRepriceInput) (RepriceResult, error)
+	RepriceMember(accountId uint, id uint, userId uint, input MemberRepriceInput) (RepriceResult, error)
+
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
 	DeleteLabelByAccountAndId(accountId uint, labelId uint) error

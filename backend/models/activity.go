@@ -31,6 +31,7 @@ type Activity struct {
 	LabelId     uint      `sql:"not null;index:label_id" json:"label_id"`
 	CategoryId  uint      `sql:"not null;index:category_id" json:"category_id"`
 	SnapClerkId uint      `sql:"not null;index:snapclerk_id" json:"snapclerk_id"`
+	ProjectId   uint      `sql:"not null;default:0" gorm:"index" json:"project_id"`
 	Message     string    `gorm:"-" json:"message"`
 }
 
@@ -94,6 +95,28 @@ func (a *Activity) SetMessage() {
 			}
 		}
 	}
+
+	// See if new rates went to unbilled time. - Jane updated the rate of unbilled time on Website refresh (+310.00).
+	if a.Action == "project" && a.SubAction == "reprice" {
+		a.Message = fmt.Sprintf("%s updated the rate of unbilled time on %s%s.", userName, a.Name, differenceText(a.Amount))
+	}
+}
+
+// ------------------ Helper Functions --------------------- //
+
+//
+// differenceText returns a difference in money in brackets, with its sign and a space in front. No difference is no
+// text.
+//
+func differenceText(amount float64) string {
+	switch {
+	case amount > 0:
+		return fmt.Sprintf(" (+%.2f)", amount)
+	case amount < 0:
+		return fmt.Sprintf(" (\u2212%.2f)", -amount)
+	}
+
+	return ""
 }
 
 /* End File */
