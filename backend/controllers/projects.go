@@ -11,8 +11,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -491,16 +489,8 @@ func (t *Controller) projectQuery(c *gin.Context) (models.ProjectQuery, error) {
 		return query, apperr.BadInput(apperr.CodeInvalidParameter, "The type parameter must be one of: time_materials, fixed_fee, non_billable.")
 	}
 
-	if value := c.Query("client_id"); len(value) > 0 {
-		for _, part := range strings.Split(value, ",") {
-			id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 32)
-
-			if err != nil {
-				return query, apperr.BadInput(apperr.CodeInvalidParameter, "The client_id parameter must be one id, or several separated by commas.")
-			}
-
-			query.ClientIds = append(query.ClientIds, uint(id))
-		}
+	if query.ClientIds, err = idsParameter(c, "client_id"); err != nil {
+		return query, err
 	}
 
 	if query.Today, err = day.Parse(c.Query("today")); err != nil {
