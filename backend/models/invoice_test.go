@@ -77,7 +77,9 @@ func (s *invoiceTest) numbered(number string) Invoice {
 func (s *invoiceTest) worth(amount int64) Invoice {
 	s.t.Helper()
 
-	return s.bill(func(i *InvoiceInput) { i.Lines = []InvoiceLineInput{{Description: new("Design"), UnitPriceCents: &amount}} })
+	return s.bill(func(i *InvoiceInput) {
+		i.Lines = []InvoiceLineInput{{Description: new("Design"), UnitPriceCents: &amount}}
+	})
 }
 
 //

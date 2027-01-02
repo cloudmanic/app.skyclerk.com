@@ -49,10 +49,10 @@ type InvoiceLine struct {
 	Kind           string    `sql:"not null" gorm:"type:varchar(10)" json:"kind"`
 	Description    string    `sql:"not null;type:TEXT" json:"description"`
 	Quantity       float64   `sql:"not null" gorm:"type:decimal(12,2)" json:"quantity"`
-	UnitPriceCents int64     `sql:"not null" json:"unit_price_cents"` // Below 0 for a credit
-	AmountCents    int64     `sql:"not null" json:"amount_cents"`     // Only the totals engine works it out
-	Taxed          bool      `sql:"not null" json:"taxed"`            // Tax 1 applies. Without effect while that tax is 0
-	Taxed2         bool      `sql:"not null" json:"taxed2"`           // The same for tax 2
+	UnitPriceCents int64     `sql:"not null" json:"unit_price_cents"`        // Below 0 for a credit
+	AmountCents    int64     `sql:"not null" json:"amount_cents"`            // Only the totals engine works it out
+	Taxed          bool      `sql:"not null" json:"taxed"`                   // Tax 1 applies. Without effect while that tax is 0
+	Taxed2         bool      `sql:"not null" json:"taxed2"`                  // The same for tax 2
 	ProjectId      uint      `sql:"not null" gorm:"index" json:"project_id"` // 0 = no project
 }
 
