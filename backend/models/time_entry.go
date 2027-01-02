@@ -534,7 +534,13 @@ func (t *DB) QueryTimeEntries(accountId uint, q TimeEntryQuery) ([]TimeEntry, in
 	}
 
 	entries := []TimeEntry{}
-	err := query.Order(q.Order + " " + q.Sort).Order("id ASC").Limit(q.Limit).Offset((q.Page - 1) * q.Limit).Find(&entries).Error
+	query = query.Order(q.Order + " " + q.Sort).Order("id ASC")
+
+	if q.Limit >= 0 {
+		query = query.Limit(q.Limit).Offset((q.Page - 1) * q.Limit)
+	}
+
+	err := query.Find(&entries).Error
 
 	return entries, count, err
 }

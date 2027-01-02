@@ -737,6 +737,12 @@ func TestQueryTimeEntries01(t *testing.T) {
 		st.Expect(t, count, row.count)
 		st.Expect(t, len(entries), row.count)
 	}
+
+	// Without a limit all of them come.
+	s.time(project.Id, s.design.Id, nil)
+	entries, count, err := s.db.QueryTimeEntries(33, TimeEntryQuery{Order: "id", Sort: "ASC", Page: 1, Limit: -1})
+	st.Assert(t, err, nil)
+	st.Expect(t, []int{count, len(entries)}, []int{2, 2})
 }
 
 //
