@@ -10,12 +10,13 @@ import { useAccount, useRefresh } from '../../api/core'
 import { inviteUser } from '../../api/users'
 import { Pill } from '../../design/buttons'
 import { NoteField, TextField } from '../../design/fields'
+import { FormSection } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
 import { Screen } from '../../design/screen'
 import { FormError } from '../../design/states'
 import { errorMessage } from '../../lib/api'
 import { hasProblems, personFieldOf, personProblems, type PersonField, type Problems } from './forms'
-import { FormSection, LooseText } from './parts'
+import { LooseText } from './parts'
 
 /**
  * The form that invites someone to the account.

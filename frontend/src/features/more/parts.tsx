@@ -9,10 +9,8 @@ import { ArrowUpRight, Lock } from 'lucide-react'
 import { useAccount } from '../../api/core'
 import type { User } from '../../api/types'
 import { useUsers } from '../../api/users'
-import { RuledStack, SectionLabel } from '../../design/groups'
 import { Avatar } from '../../design/marks'
-import { AddDot } from '../../design/pen'
-import { ListRow, ROW_PRESS } from '../../design/rows'
+import { ROW_PRESS } from '../../design/rows'
 import { EmptyState } from '../../design/states'
 import { cx } from '../../lib/cx'
 import { fullName } from '../../lib/text'
@@ -35,44 +33,6 @@ interface LooseTextProps {
  */
 export function LooseText({ children, className }: LooseTextProps) {
   return <p className={cx('t-small max-w-prose text-ink2', className)}>{children}</p>
-}
-
-interface FormSectionProps {
-  /** Leave it out where the headline of the screen already says what the fields are. */
-  title?: string
-  hint?: ReactNode
-  children: ReactNode
-}
-
-/**
- * Lines of a paper form under a serif heading, with an optional hint below them. The heading is as high as
- * the heading of a `RowGroup`, so the two line up side by side.
- */
-export function FormSection({ title, hint, children }: FormSectionProps) {
-  return (
-    <section className="w-full">
-      {title && <SectionLabel className="pb-[9px]">{title}</SectionLabel>}
-      <RuledStack className={title ? 'border-t-[1.5px] border-rule2' : undefined}>{children}</RuledStack>
-      {hint && <LooseText className="mt-3">{hint}</LooseText>}
-    </section>
-  )
-}
-
-interface AddRowProps {
-  title: string
-  onClick: () => void
-  testId?: string
-}
-
-/**
- * The last row of a group: the yellow dot that means Add everywhere, and what it adds.
- */
-export function AddRow({ title, onClick, testId }: AddRowProps) {
-  return (
-    <button type="button" className={ROW_PRESS} onClick={onClick} data-testid={testId}>
-      <ListRow title={title} leading={<AddDot size={30} />} />
-    </button>
-  )
 }
 
 interface LinkRowProps {
@@ -125,8 +85,8 @@ export function RowAction({ label, icon, danger, onClick }: RowActionProps) {
 
 interface HeroPersonProps {
   name: string
-  /** A quiet line under the name. An empty one is left out. */
-  detail?: string
+  /** A quiet line under the name, which may hold links. An empty one is left out. */
+  detail?: ReactNode
   /** The picture the server made, when there is one. */
   url?: string | null
   /** Larger where the name stands in for the headline of the screen. */

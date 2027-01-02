@@ -118,6 +118,38 @@ export interface Contact {
   facebook: string
   linkedin: string
   country: string
+  /**
+   * The fields from here on are on a contact that is asked for by itself or in a list of one `kind`. A contact inside
+   * an entry has none of them.
+   */
+  address2?: string
+  /** True for somebody the business works for and sends invoices to. */
+  is_client?: boolean
+  /** When the client was archived. Only a client can be. */
+  archived_at?: string | null
+  /** The name it goes by: the company, or else the person. */
+  display_name?: string
+  /** How many of its projects are not archived. */
+  active_project_count?: number
+  /** Work that is on no invoice yet. */
+  unbilled_cents?: number
+  /** What is still to be paid on its invoices. */
+  outstanding_cents?: number
+  /** The part of `outstanding_cents` that is past its due date. */
+  late_cents?: number
+}
+
+/** Somebody at a client, beside the contact's own email. */
+export interface ClientPerson {
+  id: number
+  contact_id: number
+  first_name: string
+  last_name: string
+  email: string
+  title: string
+  phone: string
+  /** Whether they receive the invoices. */
+  invoice_to: boolean
 }
 
 /** A stored file, such as a receipt. */

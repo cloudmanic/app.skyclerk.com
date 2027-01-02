@@ -11,13 +11,14 @@ import { updateProfile } from '../../api/me'
 import type { Me } from '../../api/types'
 import { Pill } from '../../design/buttons'
 import { TextField } from '../../design/fields'
+import { FormSection } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
 import { Screen } from '../../design/screen'
 import { FormError, LoadingState } from '../../design/states'
 import { errorMessage } from '../../lib/api'
 import { fullName } from '../../lib/text'
 import { hasProblems, personFieldOf, personProblems, type PersonField, type Problems } from './forms'
-import { FormSection, HeroPerson } from './parts'
+import { HeroPerson } from './parts'
 
 /**
  * The signed-in person's name and email.

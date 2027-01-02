@@ -17,35 +17,50 @@ export interface ToggleProps {
   checked: boolean
   onChange: (checked: boolean) => void
   disabled?: boolean
+  /** Why the switch could not be changed, shown in red under it. */
+  problem?: string | null
+  /** The id of the switch, for a label that stands somewhere else. */
+  id?: string
+  /**
+   * Draws the switch alone, for a row or a table. The label then names it for screen readers, and the row says in
+   * its own words what the switch does.
+   */
+  bare?: boolean
 }
 
 /**
  * A setting that is on or off, with its switch at the end of the row. The whole row can be pressed. It only
  * reports the change; the screen decides when to save. To put something in a set, use `CheckboxRow`.
  */
-export function Toggle({ label, detail, checked, onChange, disabled }: ToggleProps) {
+export function Toggle({ label, detail, checked, onChange, disabled, problem, id: ownId, bare }: ToggleProps) {
   const id = useId()
-  return (
-    <label className={cx('relative flex min-h-[58px] items-center gap-3 py-[9px]', disabled ? 'cursor-default opacity-45' : 'cursor-pointer')}>
-      <span className="min-w-0 flex-1">
-        <span id={`${id}label`} className="t-body-strong block text-ink">
-          {label}
-        </span>
-        {detail && (
-          <span id={`${id}detail`} className="t-meta mt-0.5 block text-ink2">
-            {detail}
+  const row = (
+    <label
+      className={cx('relative items-center', bare ? 'inline-flex min-h-11 shrink-0' : 'flex min-h-[58px] gap-3 py-[9px]', disabled ? 'cursor-default opacity-45' : 'cursor-pointer')}
+    >
+      {!bare && (
+        <span className="min-w-0 flex-1">
+          <span id={`${id}label`} className="t-body-strong block text-ink">
+            {label}
           </span>
-        )}
-      </span>
+          {detail && (
+            <span id={`${id}detail`} className="t-meta mt-0.5 block text-ink2">
+              {detail}
+            </span>
+          )}
+        </span>
+      )}
       <input
+        id={ownId}
         type="checkbox"
         role="switch"
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
         // Named by the label alone, so that a screen reader reads the detail after the state and not as part of the name.
-        aria-labelledby={`${id}label`}
-        aria-describedby={detail ? `${id}detail` : undefined}
+        aria-labelledby={bare ? undefined : `${id}label`}
+        aria-label={bare ? label : undefined}
+        aria-describedby={cx(detail && !bare && `${id}detail`, problem && `${id}problem`) || undefined}
         className="peer sr-only"
       />
       <span
@@ -59,6 +74,15 @@ export function Toggle({ label, detail, checked, onChange, disabled }: TogglePro
         <span className={cx('absolute top-[3.5px] left-[3.5px] size-4 rounded-full transition-transform duration-100', checked ? 'translate-x-5 bg-(--btn-icon)' : 'bg-ink2')} />
       </span>
     </label>
+  )
+  if (!problem) return row
+  return (
+    <div>
+      {row}
+      <p id={`${id}problem`} role="alert" className="t-meta pb-[9px] text-out">
+        {problem}
+      </p>
+    </div>
   )
 }
 
