@@ -66,6 +66,11 @@ describe('getProject', () => {
     mockServer({ [`GET ${PROJECTS}/41`]: json(SITE) })
     expect(await getProject(41)).toEqual(SITE)
   })
+
+  it('shows the names of people as they typed them', async () => {
+    mockServer({ [`GET ${PROJECTS}/41`]: json(projectFixture({ members: [{ user_id: 8, name: 'Sam O&#39;Brien', rate_cents: null, budget_seconds: 3600 }] })) })
+    expect((await getProject(41)).members[0].name).toBe("Sam O'Brien")
+  })
 })
 
 describe('createProject', () => {

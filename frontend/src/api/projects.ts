@@ -6,6 +6,7 @@
 
 import { track } from '../lib/analytics'
 import { api, type Page } from '../lib/api'
+import { decodeEntities } from '../lib/text'
 import { getPage } from './normalize'
 import { useAccountQuery, type ReadOptions } from './query'
 import type { Project, ProjectMember, ProjectRow, ProjectTask, ProjectType } from './types'
@@ -96,10 +97,17 @@ export function listProjects({ status = 'active', limit = PROJECTS_PAGE_SIZE, se
 }
 
 /**
+ * Shows the names of the people on a project as they typed them, as `listMembers` does.
+ */
+function cleanProject(raw: Project): Project {
+  return { ...raw, members: raw.members.map((member) => ({ ...member, name: decodeEntities(member.name) })) }
+}
+
+/**
  * Gets one project with its tasks and people.
  */
-export function getProject(id: number): Promise<Project> {
-  return api.get<Project>(`/projects/${id}`)
+export async function getProject(id: number): Promise<Project> {
+  return cleanProject(await api.get<Project>(`/projects/${id}`))
 }
 
 /**
@@ -107,7 +115,7 @@ export function getProject(id: number): Promise<Project> {
  * after a lost reply makes no second one.
  */
 export async function createProject(project: ProjectInput, clientUuid: string): Promise<Project> {
-  const saved = await api.post<Project>('/projects', { ...project, client_uuid: clientUuid })
+  const saved = cleanProject(await api.post<Project>('/projects', { ...project, client_uuid: clientUuid }))
   track('project-create')
   return saved
 }
@@ -116,7 +124,7 @@ export async function createProject(project: ProjectInput, clientUuid: string): 
  * Saves a project. The whole project has to be passed, not only what changed.
  */
 export async function updateProject(id: number, project: ProjectInput): Promise<Project> {
-  const saved = await api.put<Project>(`/projects/${id}`, project)
+  const saved = cleanProject(await api.put<Project>(`/projects/${id}`, project))
   track('project-update')
   return saved
 }
@@ -126,7 +134,7 @@ export async function updateProject(id: number, project: ProjectInput): Promise<
  * active project with the name.
  */
 export async function restoreProject(id: number): Promise<Project> {
-  const saved = await api.post<Project>(`/projects/${id}/restore`)
+  const saved = cleanProject(await api.post<Project>(`/projects/${id}/restore`))
   track('project-restore')
   return saved
 }
