@@ -29,6 +29,11 @@ const (
 	CodeClientUuidInUse  = "client_uuid_in_use"
 	CodeOwnerRequired    = "owner_required"
 	CodeTimerRunning     = "timer_running"
+	CodeTaskArchived     = "task_archived"
+	CodeTaskNotOnProject = "task_not_on_project"
+	CodeProjectArchived  = "project_archived"
+	CodeHasInvoices      = "has_invoices"
+	CodeClientArchived   = "client_archived"
 	CodeTooManyRequests  = "too_many_requests"
 	CodeServerError      = "server_error"
 )

@@ -149,10 +149,11 @@ func (t *Controller) GetTasks(c *gin.Context) {
 		return
 	}
 
-	replies := []taskReply{}
+	replies, err := t.newTaskReplies(uint(c.MustGet("accountId").(int)), tasks)
 
-	for _, task := range tasks {
-		replies = append(replies, newTaskReply(task))
+	if err != nil {
+		response.Fail(c, err)
+		return
 	}
 
 	response.List(c, replies, meta)
@@ -163,7 +164,7 @@ func (t *Controller) GetTasks(c *gin.Context) {
 //
 func (t *Controller) GetTask(c *gin.Context) {
 	if task, ok := t.findTask(c); ok {
-		c.JSON(http.StatusOK, newTaskReply(task))
+		t.replyTask(c, http.StatusOK, task)
 	}
 }
 
@@ -191,13 +192,7 @@ func (t *Controller) CreateTask(c *gin.Context) {
 		return
 	}
 
-	status := http.StatusOK
-
-	if created {
-		status = http.StatusCreated
-	}
-
-	c.JSON(status, newTaskReply(task))
+	t.replyTask(c, createdStatus(created), task)
 }
 
 //
@@ -224,7 +219,7 @@ func (t *Controller) UpdateTask(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, newTaskReply(task))
+	t.replyTask(c, http.StatusOK, task)
 }
 
 //
@@ -259,6 +254,26 @@ func (t *Controller) RestoreTask(c *gin.Context) {
 	t.changeTask(c, t.db.RestoreTask)
 }
 
+//
+// AddTaskToProjects puts a task on every active project that does not have it, and says how many changed.
+//
+func (t *Controller) AddTaskToProjects(c *gin.Context) {
+	id, ok := idInAddress(c)
+
+	if !ok {
+		return
+	}
+
+	added, restored, unchanged, err := t.db.AddTaskToActiveProjects(uint(c.MustGet("accountId").(int)), id)
+
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"added": added, "restored": restored, "unchanged": unchanged})
+}
+
 // ------------------ Helper Functions --------------------- //
 
 //
@@ -282,7 +297,7 @@ func (t *Controller) changeTask(c *gin.Context, change func(accountId uint, id u
 		return
 	}
 
-	c.JSON(http.StatusOK, newTaskReply(task))
+	t.replyTask(c, http.StatusOK, task)
 }
 
 //
@@ -307,27 +322,53 @@ func (t *Controller) findTask(c *gin.Context) (models.Task, bool) {
 }
 
 //
-// newTaskReply returns a task as the API shows it. Moments are in UTC and whole seconds. The three counts are 0,
-// because no project and no time entry can point to a task.
+// replyTask answers with one task and its figures.
 //
-func newTaskReply(task models.Task) taskReply {
-	reply := taskReply{
-		Id:                task.Id,
-		Name:              task.Name,
-		BillableByDefault: task.BillableByDefault,
-		DefaultRateCents:  task.DefaultRateCents,
-		IsDefault:         task.IsDefault,
-		ClientUuid:        task.ClientUuid,
-		CreatedAt:         task.CreatedAt.UTC().Truncate(time.Second),
-		UpdatedAt:         task.UpdatedAt.UTC().Truncate(time.Second),
+func (t *Controller) replyTask(c *gin.Context, status int, task models.Task) {
+	replies, err := t.newTaskReplies(task.AccountId, []models.Task{task})
+
+	if err != nil {
+		response.Fail(c, err)
+		return
 	}
 
-	if task.ArchivedAt != nil {
-		archivedAt := task.ArchivedAt.UTC().Truncate(time.Second)
-		reply.ArchivedAt = &archivedAt
+	c.JSON(status, replies[0])
+}
+
+//
+// newTaskReplies returns a page of tasks as the API shows them, with their figures.
+//
+func (t *Controller) newTaskReplies(accountId uint, tasks []models.Task) ([]taskReply, error) {
+	ids, replies := []uint{}, []taskReply{}
+
+	for _, task := range tasks {
+		ids = append(ids, task.Id)
 	}
 
-	return reply
+	counts, err := t.db.GetTaskCounts(accountId, ids)
+
+	if err != nil {
+		return nil, err
+	}
+
+	for _, task := range tasks {
+		replies = append(replies, taskReply{
+			Id:                  task.Id,
+			Name:                task.Name,
+			BillableByDefault:   task.BillableByDefault,
+			DefaultRateCents:    task.DefaultRateCents,
+			IsDefault:           task.IsDefault,
+			ArchivedAt:          apiMomentOrNil(task.ArchivedAt),
+			ActiveProjectCount:  counts[task.Id].ActiveProjects,
+			MissingProjectCount: counts[task.Id].MissingProjects,
+			TimeEntryCount:      counts[task.Id].TimeEntries,
+			ClientUuid:          task.ClientUuid,
+			CreatedAt:           apiMoment(task.CreatedAt),
+			UpdatedAt:           apiMoment(task.UpdatedAt),
+		})
+	}
+
+	return replies, nil
 }
 
 /* End File */

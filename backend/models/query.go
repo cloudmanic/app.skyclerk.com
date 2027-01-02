@@ -74,6 +74,13 @@ func UpdatedSince(column string, since time.Time) Filter {
 }
 
 //
+// escapeLike makes % and _ ordinary characters in a LIKE. The condition needs ESCAPE '\' after it.
+//
+func escapeLike(text string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text)
+}
+
+//
 // condition returns the SQL of the filter and its arguments.
 //
 func (f Filter) condition() (string, []interface{}, error) {

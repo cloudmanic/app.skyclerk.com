@@ -284,11 +284,9 @@ func (db *DB) SearchContactUsage(accountId uint, query string, limit int) []Cont
 	args := []interface{}{accountId}
 
 	// The escape keeps a % or _ printed on a receipt from matching every contact.
-	escaper := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-
 	for _, word := range words {
 		sql = sql + `AND (ContactsName || ' ' || ContactsFirstName || ' ' || ContactsLastName) LIKE ? ESCAPE '\' `
-		args = append(args, "%"+escaper.Replace(word)+"%")
+		args = append(args, "%"+escapeLike(word)+"%")
 	}
 
 	sql = sql + "GROUP BY ContactsId ORDER BY entries DESC, ContactsName ASC LIMIT ?"
