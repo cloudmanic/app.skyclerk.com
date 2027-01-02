@@ -280,6 +280,7 @@ function TeamView({ people, invites, inviteError, onRetryInvites }: TeamViewProp
     return [edit, { id: 'archive', label: 'Archive', icon: <Archive size={17} strokeWidth={2.4} />, onSelect: () => void archive(person) }]
   }
 
+  // The short columns give way in a smaller window, so that names and addresses keep their room.
   const columns: Column<Member>[] = [
     {
       id: 'name',
@@ -289,12 +290,12 @@ function TeamView({ people, invites, inviteError, onRetryInvites }: TeamViewProp
         return <PersonCell person={person} facts={isWide ? [person.email, seen] : [ROLE_NAMES[person.role], person.email]} />
       },
     },
-    { id: 'role', title: 'Role', width: isWide ? '180px' : undefined, hidesWhenNarrow: true, cell: (person) => ROLE_NAMES[person.role] },
+    { id: 'role', title: 'Role', width: isWide ? 'clamp(88px, 17vw - 64px, 180px)' : undefined, hidesWhenNarrow: true, cell: (person) => ROLE_NAMES[person.role] },
     {
       id: 'rate',
       title: 'Hourly rate',
       align: 'right',
-      width: isWide ? '184px' : undefined,
+      width: isWide ? 'clamp(132px, 9.7vw + 45px, 184px)' : undefined,
       cell: (person) => (person.default_rate_cents ? cents(person.default_rate_cents) : <span className="t-label text-ink2">No rate</span>),
     },
     { id: 'menu', title: 'More', hidesTitle: true, align: 'right', width: isWide ? '76px' : undefined, cell: (person) => <Menu label={`More for ${person.name}`} items={actions(person)} /> },
@@ -366,7 +367,11 @@ function PersonCell({ person, facts }: { person: Member; facts: string[] }) {
     <span className="flex items-center gap-[11px]" data-testid={`person-${person.id}`}>
       <Avatar name={person.name} />
       <span className="min-w-0 flex-1">
-        <span className="t-name block truncate text-ink">{person.is_me ? `${person.name} (you)` : person.name}</span>
+        <span className="t-name flex text-ink">
+          <span className="truncate">{person.name}</span>
+          {/* A long name is cut before this word, which says more than the end of a name. */}
+          {person.is_me && <span className="shrink-0 whitespace-pre"> (you)</span>}
+        </span>
         <span className="t-meta mt-1 block truncate text-ink2">{joinFacts(facts)}</span>
       </span>
     </span>
@@ -388,7 +393,8 @@ interface SmallRowProps {
 function SmallRow({ name, pictureOf, detail, children, testId }: SmallRowProps) {
   return (
     <div data-testid={testId}>
-      <ListRow title={name} subtitle={<span className="[overflow-wrap:anywhere]">{detail}</span>} leading={<Avatar name={pictureOf} />} trailing={children} />
+      {/* The dates come last, so the line wraps as often as it must. */}
+      <ListRow className="[&_.t-meta]:line-clamp-none" title={name} subtitle={<span className="[overflow-wrap:anywhere]">{detail}</span>} leading={<Avatar name={pictureOf} />} trailing={children} />
     </div>
   )
 }
