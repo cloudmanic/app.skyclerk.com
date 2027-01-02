@@ -187,6 +187,7 @@ func (t *DB) ClearAccount(accountId uint) {
 	t.New().Exec("DELETE FROM project_tasks WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM project_members WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM time_entries WHERE account_id = ?", accountId)
+	t.New().Exec("DELETE FROM time_settings WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM SnapClerk WHERE SnapClerkAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM connected_accounts WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM email_messages WHERE account_id = ?", accountId)

@@ -122,6 +122,19 @@ type Datastore interface {
 	DeleteProjectByAccountAndId(accountId uint, id uint) error
 	CheckTrackable(accountId uint, projectId uint, taskId uint) error
 
+	// TimeEntry
+	GetTimeEntry(accountId uint, caller TimeCaller, id uint) (TimeEntry, error)
+	GetTimeEntryDetails(accountId uint, caller TimeCaller, id uint) (TimeEntryDetails, error)
+	DescribeTimeEntries(accountId uint, caller TimeCaller, entries []TimeEntry) ([]TimeEntryDetails, error)
+	QueryTimeEntries(accountId uint, q TimeEntryQuery) ([]TimeEntry, int, error)
+	GetTimeTotals(accountId uint, filter TimeEntryFilter, groupBy string) (TimeTotals, error)
+	CreateTimeEntry(accountId uint, caller TimeCaller, input TimeEntryInput) (TimeEntry, bool, error)
+	UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput) error
+	DeleteTimeEntry(accountId uint, caller TimeCaller, id uint) error
+
+	// TimeSettings
+	GetTimeSettings(accountId uint) (TimeSettings, error)
+
 	// What time is worth
 	PriceTimeEntry(entry *TimeEntry) error
 	SnapshotCostRate(entry *TimeEntry) error

@@ -94,6 +94,7 @@ type repricing struct {
 	projects  map[uint]projectRates
 	tasks     map[uint]Task  // Every task of the business
 	defaults  map[uint]int64 // The default rate of each person, archived people included
+	settings  TimeSettings
 }
 
 // priceLock says why the price of an entry may not change.
@@ -359,6 +360,10 @@ func newRepricing(tx Datastore, accountId uint, userId uint, projects []Project)
 		return work, err
 	}
 
+	if work.settings, err = tx.GetTimeSettings(accountId); err != nil {
+		return work, err
+	}
+
 	members := []AccountMember{}
 
 	if err := tx.New().Where("account_id = ?", accountId).Find(&members).Error; err != nil {
@@ -479,7 +484,7 @@ func (r repricing) entries(tx Datastore) ([]TimeEntry, error) {
 	entries := []TimeEntry{}
 
 	for ids := range slices.Chunk(slices.Sorted(maps.Keys(r.projects)), maxIdsInStatement) {
-		query := tx.New().Select("id, project_id, task_id, user_id, rounded_seconds, billable, rate_cents, invoice_id, billed_manually").
+		query := tx.New().Select("id, project_id, task_id, user_id, date, rounded_seconds, billable, rate_cents, invoice_id, billed_manually, approval_status").
 			Where("account_id = ? AND project_id IN (?) AND date >= ?", r.accountId, ids, r.from)
 
 		if r.personId != 0 {
@@ -499,17 +504,18 @@ func (r repricing) entries(tx Datastore) ([]TimeEntry, error) {
 }
 
 //
-// lockOf says whether the price of an entry may change. Every reason why it may not belongs here. A task without a row
-// on the project counts as removed from it.
+// lockOf says whether the price of an entry may change. Every reason in LockOf keeps it, and so does a task that is not
+// on the project now, because the project has no rate for it. A task that never was counts as removed.
 //
 func (r repricing) lockOf(entry TimeEntry) priceLock {
-	if entry.InvoiceId != 0 {
+	project := r.projects[entry.ProjectId]
+	lock := LockOf(entry, project.project, r.tasks[entry.TaskId], r.settings, r.userId, RoleOwner)
+
+	if lock.Code == LockInvoiced {
 		return priceInvoiced
 	}
 
-	task, onProject := r.projects[entry.ProjectId].tasks[entry.TaskId]
-
-	if entry.BilledManually || !onProject || task.ArchivedAt != nil || r.tasks[entry.TaskId].ArchivedAt != nil {
+	if row, onProject := project.tasks[entry.TaskId]; lock.IsLocked() || !onProject || row.ArchivedAt != nil {
 		return priceLocked
 	}
 
