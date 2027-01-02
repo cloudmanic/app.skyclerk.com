@@ -84,6 +84,7 @@ function cellClass<Row>(column: Column<Row>, isFirst: boolean): string {
 /**
  * With little room, a row of a table that stacks is a box whose cells wrap to a second line. Between the two lines is
  * an empty item as wide as the row, because the first cell can shrink to nothing and would never make the row break.
+ * The pixel that the first cell starts with keeps that item off the first line.
  */
 const STACKED_ROW = "@max-[480px]:flex @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:before:order-1 @max-[480px]:before:basis-full @max-[480px]:before:content-['']"
 
@@ -93,7 +94,7 @@ const STACKED_ROW = "@max-[480px]:flex @max-[480px]:flex-wrap @max-[480px]:items
  */
 function stackedClass(isFirst: boolean, isShown: boolean): string {
   if (!isShown) return '@max-[480px]:hidden'
-  return cx('@max-[480px]:block @max-[480px]:h-auto @max-[480px]:border-y-0', isFirst ? '@max-[480px]:min-w-0 @max-[480px]:flex-1' : '@max-[480px]:shrink-0')
+  return cx('@max-[480px]:block @max-[480px]:h-auto @max-[480px]:border-y-0', isFirst ? '@max-[480px]:min-w-0 @max-[480px]:grow @max-[480px]:basis-px' : '@max-[480px]:shrink-0')
 }
 
 /**
@@ -233,7 +234,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, 
                       stacks && !isSecondLine && stackedClass(isFirst, !column.stacks),
                       // The width of the column is set on the cell, and a second line is shared by halves. A long title
                       // wraps, so that there is always room for an amount such as 1,200.00.
-                      isSecondLine && '@max-[480px]:order-2 @max-[480px]:flex @max-[480px]:h-auto @max-[480px]:!w-1/2 @max-[480px]:grow @max-[480px]:items-center @max-[480px]:gap-2 @max-[480px]:border-b-0 @max-[480px]:pt-0 @max-[480px]:pl-0 @max-[480px]:not-last:pr-4 @max-[480px]:[&>:last-child]:min-w-24 @max-[480px]:[&>:last-child]:flex-1',
+                      isSecondLine && '@max-[480px]:order-2 @max-[480px]:flex @max-[480px]:h-auto @max-[480px]:!w-1/2 @max-[480px]:grow @max-[480px]:items-center @max-[480px]:gap-2 @max-[480px]:border-b-0 @max-[480px]:pt-0 @max-[480px]:pl-0 @max-[480px]:not-last:pr-3 @max-[480px]:[&>:last-child]:min-w-[94px] @max-[480px]:[&>:last-child]:flex-1',
                     )}
                   >
                     {/* The head already names the column to a screen reader. */}
