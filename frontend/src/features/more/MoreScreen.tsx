@@ -5,7 +5,7 @@
 //
 
 import { useQueryClient } from '@tanstack/react-query'
-import { Building2, ChartColumn, Clock, Contact, CreditCard, FileText, Hand, History, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, User, Users } from 'lucide-react'
+import { Building2, ChartColumn, Clock, Contact, CreditCard, FileText, Hand, History, ListChecks, Lock, LogOut, MessageCircle, ScrollText, Star, Store, Tag, User, Users } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { version } from '../../../package.json'
 import { useBilling } from '../../api/billing'
@@ -113,6 +113,7 @@ export function MoreScreen() {
           </RowGroup>
           <RowGroup title="Your books">
             {canManage && <NavRow title="Clients & contacts" subtitle="Who you bill and who you pay" icon={<Contact {...ICON} />} to="/settings/clients" />}
+            {canManage && <NavRow title="Tasks" subtitle="The kinds of work you do" icon={<ListChecks {...ICON} />} to="/settings/tasks" />}
             <NavRow title="Categories & labels" subtitle="How your entries are sorted" icon={<Tag {...ICON} />} to="/settings/categories-labels" />
           </RowGroup>
         </div>

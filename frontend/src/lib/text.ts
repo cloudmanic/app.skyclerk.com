@@ -34,6 +34,13 @@ export function plural(count: number, one: string, many: string = `${one}s`): st
 }
 
 /**
+ * Joins words the way a sentence does: "a, b and c".
+ */
+export function joinWords(words: string[]): string {
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? '')
+}
+
+/**
  * Returns text without its accents and capitals, so that a search for "sao" finds "São Paulo".
  */
 export function foldText(text: string): string {
