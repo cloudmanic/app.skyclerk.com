@@ -8,14 +8,13 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { WIDE } from '../lib/useMedia'
-import { RadioGroup, Toggle, type RadioGroupProps, type RadioOption } from './choices'
+import { CARDS_FIT, RadioGroup, Toggle, type RadioGroupProps, type RadioOption } from './choices'
 
 /** Makes the window as wide as a computer's, or as narrow as a phone's. */
 function setWindow(isWide: boolean) {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn((query: string) => ({ matches: isWide && query === WIDE, media: query, addEventListener() {}, removeEventListener() {} })),
+    vi.fn((query: string) => ({ matches: isWide && query === CARDS_FIT, media: query, addEventListener() {}, removeEventListener() {} })),
   )
 }
 
