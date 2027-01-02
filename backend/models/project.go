@@ -179,15 +179,20 @@ func (t *DB) GetProjectByAccountAndId(accountId uint, id uint) (Project, error) 
 }
 
 //
-// GetProjectUse counts what refers to a project. Every rule about what is still allowed asks only here. No invoice
-// line can point to a project, so Invoices is 0.
+// GetProjectUse counts what refers to a project. Every rule about what is still allowed asks only here.
 //
 func (t *DB) GetProjectUse(accountId uint, id uint) (ProjectUse, error) {
 	sql := `SELECT COUNT(*) AS time_entries, COALESCE(SUM(CASE WHEN invoice_id != 0 THEN 1 ELSE 0 END), 0) AS invoiced_entries
 		FROM time_entries WHERE account_id = ? AND project_id = ? AND deleted_at IS NULL`
 
 	use := ProjectUse{}
-	err := t.New().Raw(sql, accountId, id).Scan(&use).Error
+
+	if err := t.New().Raw(sql, accountId, id).Scan(&use).Error; err != nil {
+		return ProjectUse{}, err
+	}
+
+	// The plus keeps SQLite from walking the lines of the whole business.
+	err := t.New().Raw("SELECT COUNT(DISTINCT invoice_id) FROM invoice_lines WHERE +account_id = ? AND project_id = ?", accountId, id).Row().Scan(&use.Invoices)
 
 	return use, err
 }

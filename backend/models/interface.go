@@ -135,6 +135,24 @@ type Datastore interface {
 	// TimeSettings
 	GetTimeSettings(accountId uint) (TimeSettings, error)
 
+	// Invoice
+	GetInvoiceSettings(accountId uint) (InvoiceSettings, error)
+	InvoiceDefaultsFor(accountId uint, contactId uint) (InvoiceDefaults, error)
+	GetInvoiceByAccountAndId(accountId uint, id uint) (Invoice, error)
+	GetInvoiceLines(accountId uint, invoiceId uint) ([]InvoiceLine, error)
+	GetInvoiceDetails(accountId uint, id uint) (InvoiceDetails, error)
+	DescribeInvoice(invoice Invoice, lines []InvoiceLine) (InvoiceDetails, error)
+	QueryInvoices(accountId uint, q InvoiceQuery) ([]InvoiceRow, int, error)
+	GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery) (InvoiceSummary, error)
+	GetDueByClient(accountId uint) (map[uint]ClientDue, error)
+	InvoicedForProjects(accountId uint, projectIds []uint) (map[uint]ProjectInvoiced, error)
+	PlanNewInvoice(accountId uint, userId uint, input InvoiceInput) (InvoicePlan, error)
+	CreateInvoice(accountId uint, userId uint, input InvoiceInput) (Invoice, bool, error)
+	PlanInvoiceUpdate(accountId uint, id uint, input InvoiceInput) (InvoicePlan, error)
+	UpdateInvoice(accountId uint, userId uint, id uint, input InvoiceInput) error
+	CheckInvoiceDelete(accountId uint, id uint) error
+	DeleteInvoice(accountId uint, id uint) error
+
 	// What time is worth
 	PriceTimeEntry(entry *TimeEntry) error
 	SnapshotCostRate(entry *TimeEntry) error

@@ -61,6 +61,13 @@ func (a Account) BusinessLocation() *time.Location {
 }
 
 //
+// Today returns the day that it is now where the business is.
+//
+func (a Account) Today() day.Day {
+	return day.Of(time.Now(), a.BusinessLocation())
+}
+
+//
 // storedLocation is BusinessLocation, and says whether the zone is the business's own and not the fallback.
 //
 func (a Account) storedLocation() (*time.Location, bool) {
@@ -188,6 +195,9 @@ func (t *DB) ClearAccount(accountId uint) {
 	t.New().Exec("DELETE FROM project_members WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM time_entries WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM time_settings WHERE account_id = ?", accountId)
+	t.New().Exec("DELETE FROM invoice_lines WHERE account_id = ?", accountId)
+	t.New().Exec("DELETE FROM invoices WHERE account_id = ?", accountId)
+	t.New().Exec("DELETE FROM invoice_settings WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM SnapClerk WHERE SnapClerkAccountId = ?", accountId)
 	t.New().Exec("DELETE FROM connected_accounts WHERE account_id = ?", accountId)
 	t.New().Exec("DELETE FROM email_messages WHERE account_id = ?", accountId)
