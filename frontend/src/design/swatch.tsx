@@ -55,7 +55,7 @@ export function SwatchField({ label, value, options, onChange, problem, labelWid
 
   return (
     <FieldRow label={label} problem={shown} hint={hint} noteId={`${id}note`} labelWidth={labelWidth}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 py-[15px]">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 py-[15px]">
         <fieldset className="flex min-w-0 flex-wrap sm:gap-x-[9px]">
           <legend className="sr-only">{label}</legend>
           {options.map((option) => (
@@ -93,7 +93,8 @@ export function SwatchField({ label, value, options, onChange, problem, labelWid
           aria-label={`${label} code`}
           aria-invalid={shown ? true : undefined}
           aria-describedby={shown || hint ? `${id}note` : undefined}
-          className="t-body-strong ml-auto min-h-11 w-[88px] bg-transparent text-right text-ink caret-pen outline-none"
+          // As wide as its text, so that it ends the row, and starts at the colors where there is no room beside them.
+          className="t-body-strong field-sizing-content min-h-11 w-[68px] max-w-full min-w-[68px] bg-transparent text-ink caret-pen outline-none"
         />
       </div>
     </FieldRow>
