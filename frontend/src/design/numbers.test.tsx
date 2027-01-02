@@ -395,6 +395,8 @@ describe('NumberField', () => {
     ['1', { min: 2 }, null, '1', 'Type a number of 2 or more.'],
     ['1,001', { max: 1000 }, null, '1,001', 'Type a number of 1,000 or less.'],
     ['1200', {}, 1200, '1,200', null],
+    ['1,200', { plain: true }, 1200, '1200', null],
+    ['1200', { plain: true, max: 1000 }, null, '1200', 'Type a number of 1,000 or less.'],
     ['2.5', {}, 3, '3', null],
     ['2.50', { decimals: 1 }, 2.5, '2.5', null],
   ])('reads %j with %j as %j', async (typed, props, reported, shown, problem) => {

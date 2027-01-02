@@ -4,7 +4,8 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import type { Page } from '../lib/api'
 import { useSession } from '../lib/session'
 import { accountKey } from './core'
@@ -61,6 +62,26 @@ export function useAccountQuery<Data>(parts: unknown[], load: () => Promise<Data
     ...sharedOptions(accountId, options),
     ...(options.keepPrevious ? { placeholderData: keepSameAccount(accountId) } : {}),
   })
+}
+
+/**
+ * Returns a function that waits for a change and then shows its reply everywhere. It is for what a business has one
+ * of, where every change answers with the whole thing, so that nothing has to be loaded again.
+ */
+export function useKeepReply<Data>(part: string): (change: Promise<Data>) => Promise<Data> {
+  const client = useQueryClient()
+  return useCallback(
+    async (change) => {
+      // Another business can be open by the time the reply is in, so the place to keep it is settled now.
+      const key = accountKey(part)
+      const saved = await change
+      // A load that began before the change would bring the old data back.
+      await client.cancelQueries({ queryKey: key })
+      client.setQueryData(key, saved)
+      return saved
+    },
+    [client, part],
+  )
 }
 
 /**

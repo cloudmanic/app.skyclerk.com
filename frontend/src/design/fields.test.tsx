@@ -258,6 +258,20 @@ describe('NoteField', () => {
     render(<NoteField label="Message" value="Hello" onChange={() => {}} maxLength={500} problem="Too long." />)
     expect(screen.getByLabelText('Message')).toHaveAttribute('maxlength', '500')
     expect(screen.getByRole('alert')).toHaveTextContent('Too long.')
+    expect(screen.getByLabelText('Message')).toBeInvalid()
+    expect(screen.getByLabelText('Message')).toHaveAccessibleDescription('Too long.')
+  })
+
+  it('can have its label above the text, with the same name and problem', async () => {
+    const onChange = vi.fn()
+    render(<Held onChange={onChange}>{(value, set) => <NoteField label="Note to the client" value={value} onChange={set} problem={value ? 'Too long.' : null} labelAbove />}</Held>)
+    const area = screen.getByLabelText('Note to the client')
+    expect(area).toHaveAttribute('rows', '3')
+    expect(area).toBeValid()
+    await userEvent.type(area, 'Hi')
+    expect(onChange).toHaveBeenLastCalledWith('Hi')
+    expect(area).toBeInvalid()
+    expect(area).toHaveAccessibleDescription('Too long.')
   })
 
   it('grows with what is typed, up to a limit', () => {

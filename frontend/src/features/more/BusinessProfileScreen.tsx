@@ -27,9 +27,9 @@ import { InfoRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { ErrorState, FormError, LoadingState } from '../../design/states'
 import { errorMessage, fieldError } from '../../lib/api'
-import { cx } from '../../lib/cx'
 import { browserTimeZone, describeTimeZone, timeZoneOptions } from '../../lib/timezones'
 import { COUNTRIES } from './countries'
+import { LogoBox } from './LogoBox'
 
 const TITLE = 'Business profile'
 
@@ -357,45 +357,6 @@ function LogoSection({ logo }: { logo: BusinessLogo | null }) {
         />
       </div>
     </FormSection>
-  )
-}
-
-/**
- * The place of the logo, white in light and dark because that is how it prints.
- */
-function LogoBox({ logo }: { logo: BusinessLogo | null }) {
-  if (!logo) return <EmptyLogoBox>No logo yet</EmptyLogoBox>
-  return <LogoPicture key={logo.file_id} logo={logo} />
-}
-
-/**
- * The place of the logo with words in it.
- */
-function EmptyLogoBox({ children }: { children: string }) {
-  return <div className={cx(LOGO_BOX, 't-label border-dashed border-(--dashed) text-center text-ink2')}>{children}</div>
-}
-
-const LOGO_BOX = 'flex h-[76px] w-[168px] shrink-0 items-center justify-center border p-2.5'
-
-/**
- * The picture of the logo. It keeps its first link while that works, because every load of the profile brings a
- * new one and the picture would blink. A link that ran out is replaced once.
- */
-function LogoPicture({ logo }: { logo: BusinessLogo }) {
-  const { refetch } = useBusinessProfile({ enabled: false })
-  const [link, setLink] = useState({ url: logo.url, tries: 1 })
-
-  /** Gets a fresh link after the first failure, and gives up after the second. */
-  async function renew() {
-    const fresh = link.tries === 1 ? (await refetch()).data?.logo?.url : ''
-    setLink({ url: fresh ?? '', tries: link.tries + 1 })
-  }
-
-  if (!link.url) return <EmptyLogoBox>We could not show your logo.</EmptyLogoBox>
-  return (
-    <div className={cx(LOGO_BOX, 'border-rule bg-white')}>
-      <img key={link.tries} src={link.url} alt="Your logo" onError={() => void renew()} className="max-h-full max-w-full object-contain" />
-    </div>
   )
 }
 

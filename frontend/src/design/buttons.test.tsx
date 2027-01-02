@@ -269,14 +269,39 @@ describe('WordTabs', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('can be used from the keyboard', async () => {
+  it('is one stop for Tab, at the chosen word, and the arrow keys choose', async () => {
     const onChange = vi.fn()
-    render(<Tabs onChange={onChange} />)
+    render(
+      <>
+        <Tabs onChange={onChange} />
+        <button type="button">After</button>
+      </>,
+    )
     await userEvent.tab()
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
+    for (const [key, name] of Object.entries({ ArrowRight: 'Income', End: 'Expenses', ArrowLeft: 'Income', Home: 'All' })) {
+      await userEvent.keyboard(`{${key}}`)
+      expect(screen.getByRole('tab', { name })).toHaveFocus()
+      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+    }
+    // Around the ends.
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(screen.getByRole('tab', { name: 'Expenses' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(onChange.mock.calls.flat()).toEqual(['income', 'expense', 'income', 'all', 'expense', 'all'])
+    await userEvent.keyboard('{ArrowDown}{Alt>}{ArrowLeft}{/Alt}')
+    expect(onChange).toHaveBeenCalledTimes(6)
     await userEvent.tab()
-    expect(screen.getByRole('tab', { name: 'Income' })).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-    expect(onChange).toHaveBeenCalledWith('income')
+    expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+  })
+
+  it('can be reached from the keyboard while no word is chosen', async () => {
+    const onChange = vi.fn()
+    render(<WordTabs label="Show" value="none" segments={segments} onChange={onChange} />)
+    await userEvent.tab()
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
+    await userEvent.keyboard('{Home}')
+    expect(onChange).toHaveBeenCalledWith('all')
   })
 
   it.each(['marker', 'loop', 'big-loop'] as const)('marks only the chosen word in the %s look', async (look) => {

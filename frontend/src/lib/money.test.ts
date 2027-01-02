@@ -96,6 +96,11 @@ describe('formatNumber', () => {
     expect(formatNumber(1234.5, 'de-DE', 2, 2)).toBe('1.234,50')
   })
 
+  it('leaves out the marks between thousands when asked', () => {
+    expect(formatNumber(1234567, 'en-US', 0, 0, false)).toBe('1234567')
+    expect(formatNumber(1234.5, 'de-CH', 2, 2, false)).toBe('1234.50')
+  })
+
   it('uses the digits that a number field can read', () => {
     expect(formatNumber(12, 'ar-EG', 0, 0)).toBe('12')
   })

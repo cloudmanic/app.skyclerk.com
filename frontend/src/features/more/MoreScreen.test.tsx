@@ -45,6 +45,7 @@ describe('MoreScreen', () => {
       Profile: '/settings/profile',
       Password: '/settings/password',
       'Business profile': '/settings/business',
+      'Invoice settings': '/settings/invoices',
       'Account settings': '/settings/account',
       People: '/settings/users',
       'Clients & contacts': '/settings/clients',
@@ -117,19 +118,22 @@ describe('MoreScreen', () => {
     expect(server.calls(`GET ${at('/account/billing')}`)).toHaveLength(0)
   })
 
-  it('shows People to an admin once the role is known, and never to a member', async () => {
+  it('shows People and Invoice settings to an admin once the role is known, and never to a member', async () => {
     let answer: (reply: ReturnType<typeof json>) => void = () => {}
     const asked = renderMore(ME_MEMBER, { [`GET ${at('/members')}`]: () => new Promise((resolve) => (answer = resolve)) })
     await waitFor(() => expect(asked.server.calls(`GET ${at('/members')}`)).toHaveLength(1))
     expect(screen.queryByText('People')).not.toBeInTheDocument()
+    expect(screen.queryByText('Invoice settings')).not.toBeInTheDocument()
     answer(json([{ ...JANE_MEMBER, role: 'admin' }]))
     expect(await screen.findByText('People')).toBeInTheDocument()
+    expect(screen.getByText('Numbers, terms, taxes and the look')).toBeInTheDocument()
     asked.unmount()
 
     const { server, client } = renderMore(ME_MEMBER)
     await waitFor(() => expect(client.getQueryState(['account', 1, 'members', 'list', 'active'])?.status).toBe('success'))
     expect(screen.getByText('Account settings')).toBeInTheDocument()
     expect(screen.queryByText('People')).not.toBeInTheDocument()
+    expect(screen.queryByText('Invoice settings')).not.toBeInTheDocument()
     expect(server.calls(`GET ${at('/users')}`)).toHaveLength(0)
   })
 

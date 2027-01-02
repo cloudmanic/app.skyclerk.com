@@ -61,6 +61,7 @@
   --note-edge: light-dark(#e4dfa9, #4a585c);
   --avatar-ring: light-dark(#ffffff, #f4f3ef);
   --avatar-edge: light-dark(rgb(39 47 50 / 0.25), rgb(0 0 0 / 0.25));
+  --swatch-edge: light-dark(rgb(39 47 50 / 0.16), rgb(244 243 239 / 0.55));
   --surface: var(--paper);
 }
 

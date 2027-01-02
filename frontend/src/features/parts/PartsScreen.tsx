@@ -15,9 +15,12 @@ import { MoneyField, NumberField, PercentField } from '../../design/numbers'
 import { Screen, Sheet } from '../../design/screen'
 import { SelectField } from '../../design/select'
 import { EmptyState } from '../../design/states'
+import { SwatchField } from '../../design/swatch'
 import { DataTable, type Column, type TableSort } from '../../design/table'
 import { cx } from '../../lib/cx'
 import { MoneyFormatContext, useCents, type MoneyFormat } from '../../lib/money'
+import { TaxField } from '../invoices/TaxField'
+import { ACCENT_COLORS } from '../more/invoiceSettings'
 import { TimeParts } from './TimeParts'
 
 /** A made-up project to fill the table with. */
@@ -91,6 +94,7 @@ export function PartsScreen() {
           <div className="flex min-w-0 flex-col gap-10">
             <Numbers />
             <WideLabels />
+            <Colors />
             <Choices />
             <InRows />
           </div>
@@ -272,6 +276,26 @@ function WideLabels() {
       <PickerRow label="Client" value="Acme Studio" onClick={() => {}} labelWidth="wide" />
       <MoneyField label="First deposit" value={deposit} onChange={setDeposit} placeholder="None" labelWidth="wide" />
       <NoteField label="Note to client" value={note} onChange={setNote} placeholder="Thank you for your business" labelWidth="wide" />
+      <NoteField label="Note with the whole width" value={note} onChange={setNote} placeholder="Thank you for your business" labelAbove />
+      <NumberField label="Next number" value={1043} onChange={() => {}} plain labelWidth="wide" />
+    </Part>
+  )
+}
+
+/**
+ * The color field: one of the list, another one, a light one and no color at all. Then a tax with its percentage.
+ */
+function Colors() {
+  const [color, setColor] = useState('#2e6ea5')
+  const [light, setLight] = useState('#fed24f')
+  const [name, setName] = useState('')
+  const [percent, setPercent] = useState<number | null>(8.25)
+  return (
+    <Part title="SwatchField, TaxField" isList>
+      <SwatchField label="Accent color" value={color} onChange={setColor} options={ACCENT_COLORS} labelWidth="wide" />
+      <SwatchField label="A light color" value={light} onChange={setLight} options={ACCENT_COLORS} labelWidth="wide" />
+      <SwatchField label="No color" value="blue" onChange={() => {}} options={ACCENT_COLORS} problem="Type a color such as #2e6ea5." labelWidth="wide" />
+      <TaxField label="Tax" name={name} onName={setName} percent={percent} onPercent={setPercent} labelWidth="wide" />
     </Part>
   )
 }

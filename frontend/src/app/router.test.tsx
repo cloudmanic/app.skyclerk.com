@@ -45,6 +45,7 @@ const IN_THE_APP = [
   '/settings/profile',
   '/settings/password',
   '/settings/business',
+  '/settings/invoices',
   '/settings/account',
   '/settings/users',
   '/settings/users/add',

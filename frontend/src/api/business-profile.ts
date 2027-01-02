@@ -4,13 +4,10 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { track } from '../lib/analytics'
 import { api, ApiError } from '../lib/api'
 import { getSession } from '../lib/session'
-import { accountKey } from './core'
-import { useAccountQuery, type ReadOptions } from './query'
+import { useAccountQuery, useKeepReply, type ReadOptions } from './query'
 
 /** The biggest logo the server takes: 5 MB. */
 export const MAX_LOGO_BYTES = 5 * 1024 * 1024
@@ -73,23 +70,10 @@ export function useBusinessProfile(options?: ReadOptions) {
 }
 
 /**
- * Returns a function that waits for a change to the profile and then shows its reply everywhere. Every change
- * answers with the whole profile, so nothing has to be loaded again.
+ * Returns a function that waits for a change to the profile and then shows its reply everywhere.
  */
-export function useKeepBusinessProfile(): (change: Promise<BusinessProfile>) => Promise<BusinessProfile> {
-  const client = useQueryClient()
-  return useCallback(
-    async (change) => {
-      // Another business can be open by the time the reply is in, so the place to keep it is settled now.
-      const key = accountKey('business-profile')
-      const saved = await change
-      // A load that began before the change would bring the old profile back.
-      await client.cancelQueries({ queryKey: key })
-      client.setQueryData(key, saved)
-      return saved
-    },
-    [client],
-  )
+export function useKeepBusinessProfile() {
+  return useKeepReply<BusinessProfile>('business-profile')
 }
 
 /**

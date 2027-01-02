@@ -112,6 +112,7 @@ export const routes: RouteObject[] = [
               { path: 'settings/profile', lazy: screen(() => import('../features/more/ProfileScreen'), (m) => m.ProfileScreen) },
               { path: 'settings/password', lazy: screen(() => import('../features/more/PasswordScreen'), (m) => m.PasswordScreen) },
               { path: 'settings/business', lazy: screen(() => import('../features/more/BusinessProfileScreen'), (m) => m.BusinessProfileScreen) },
+              { path: 'settings/invoices', lazy: screen(() => import('../features/more/InvoiceSettingsScreen'), (m) => m.InvoiceSettingsScreen) },
               { path: 'settings/account', lazy: screen(() => import('../features/more/AccountSettingsScreen'), (m) => m.AccountSettingsScreen) },
               { path: 'settings/users', lazy: screen(() => import('../features/more/UsersScreen'), (m) => m.UsersScreen) },
               { path: 'settings/users/add', lazy: screen(() => import('../features/more/InviteUserScreen'), (m) => m.InviteUserScreen) },
