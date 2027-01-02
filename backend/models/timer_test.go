@@ -108,6 +108,57 @@ func TestGetRunningTimer01(t *testing.T) {
 }
 
 //
+// TestGetTimerAndDay01 - the timer of any day and the entries of one day, of this person only. It is one statement, which
+// does not walk all time of the person.
+//
+func TestGetTimerAndDay01(t *testing.T) {
+	s := newProjectTest(t)
+	project := s.create(s.draft("Website"))
+	sam := s.person("sam")
+	on := func(date day.Day) func(e *TimeEntry) { return func(e *TimeEntry) { e.Date = date } }
+	first, second := s.time(project.Id, s.design.Id, on("2027-03-02")), s.time(project.Id, s.design.Id, on("2027-03-02"))
+	s.time(project.Id, s.design.Id, on("2027-03-01"))
+	deleted := s.time(project.Id, s.design.Id, on("2027-03-02"))
+	st.Assert(t, s.db.New().Delete(&deleted).Error, nil)
+	s.time(project.Id, s.design.Id, func(e *TimeEntry) { e.Date, e.UserId = "2027-03-02", sam.Id })
+	s.time(project.Id, s.design.Id, func(e *TimeEntry) { e.Date, e.AccountId = "2027-03-02", 34 })
+	s.timer(project.Id, s.design.Id, sam.Id)
+
+	running, entries, err := s.db.GetTimerAndDay(33, s.owner.Id, "2027-03-02")
+	st.Assert(t, err, nil)
+	st.Expect(t, running == nil, true)
+	st.Expect(t, entries, []TimeEntry{first, second})
+
+	timer := s.timer(project.Id, s.design.Id, s.owner.Id)
+	s.set(timer.Id, map[string]interface{}{"date": "2027-02-27"})
+	statements := s.watchSql()
+	running, entries, err = s.db.GetTimerAndDay(33, s.owner.Id, "2027-03-02")
+	s.db.LogMode(false)
+	st.Assert(t, err, nil)
+	st.Expect(t, *running, s.entry(timer.Id))
+	st.Expect(t, entries, []TimeEntry{first, second})
+	st.Assert(t, len(statements.sql), 1)
+
+	plan, indexes := []struct{ Detail string }{}, ""
+	st.Assert(t, s.db.New().Raw("EXPLAIN QUERY PLAN "+statements.sql[0], statements.values[0]...).Scan(&plan).Error, nil)
+
+	for _, step := range plan {
+		indexes += step.Detail + "; "
+	}
+
+	st.Expect(t, strings.Contains(indexes, "idx_time_entries_user_date (account_id=? AND user_id=? AND date=?)"), true)
+	st.Expect(t, strings.Contains(indexes, "idx_time_entries_one_timer"), true)
+
+	_, entries, err = s.db.GetTimerAndDay(33, 9999, "2027-03-02")
+	st.Assert(t, err, nil)
+	st.Expect(t, entries, []TimeEntry{})
+
+	st.Assert(t, s.db.New().DropTable(&TimeEntry{}).Error, nil)
+	_, _, err = s.db.GetTimerAndDay(33, s.owner.Id, "2027-03-02")
+	st.Reject(t, err, nil)
+}
+
+//
 // TestStartTimer01 - a new entry of 0 seconds with its price and its cost, that runs since now. Its moments are stored in
 // UTC and in whole seconds, whatever clock they come from.
 //

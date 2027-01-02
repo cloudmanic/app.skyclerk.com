@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jinzhu/gorm"
+
+	"app.skyclerk.com/backend/library/day"
 )
 
 // Datastore interface
@@ -134,6 +136,7 @@ type Datastore interface {
 
 	// Timer
 	GetRunningTimer(accountId uint, userId uint) (*TimeEntry, error)
+	GetTimerAndDay(accountId uint, userId uint, date day.Day) (*TimeEntry, []TimeEntry, error)
 	StartTimer(accountId uint, caller TimeCaller, input TimerStart, now time.Time) (TimerChange, error)
 	ResumeTimeEntry(accountId uint, caller TimeCaller, id uint, input TimerResume, now time.Time) (TimerChange, error)
 	StopTimer(accountId uint, caller TimeCaller, input TimerStop, now time.Time) (stopped *TimeEntry, running *TimeEntry, err error)

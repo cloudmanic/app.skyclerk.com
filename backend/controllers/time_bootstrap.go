@@ -126,7 +126,7 @@ func (t *Controller) newTimeBootstrapReply(accountId uint, caller models.TimeCal
 	}
 
 	reply.Settings = newTimeSettingsReply(settings)
-	running, entries, err := t.findTimerAndDay(accountId, caller.UserId, date)
+	running, entries, err := t.db.GetTimerAndDay(accountId, caller.UserId, date)
 
 	if err != nil {
 		return reply, err
@@ -147,34 +147,6 @@ func (t *Controller) newTimeBootstrapReply(accountId uint, caller models.TimeCal
 	reply.Entries, err = t.newTimeEntryReplies(accountId, caller, entries, now)
 
 	return reply, err
-}
-
-//
-// findTimerAndDay returns the entry of a person that runs, or nil, and their entries of a day, the oldest first. One query
-// reads both. With two, a timer that stops in between would be in the reply as running and as stopped, and its hours would
-// show twice.
-//
-func (t *Controller) findTimerAndDay(accountId uint, userId uint, date day.Day) (*models.TimeEntry, []models.TimeEntry, error) {
-	found, entries := []models.TimeEntry{}, []models.TimeEntry{}
-	query := t.db.New().Where("account_id = ? AND user_id = ? AND (date = ? OR timer_started_at IS NOT NULL)", accountId, userId, date)
-
-	if err := query.Order("id").Find(&found).Error; err != nil {
-		return nil, nil, err
-	}
-
-	var running *models.TimeEntry
-
-	for number, entry := range found {
-		if entry.TimerStartedAt != nil {
-			running = &found[number]
-		}
-
-		if entry.Date == date {
-			entries = append(entries, entry)
-		}
-	}
-
-	return running, entries, nil
 }
 
 //

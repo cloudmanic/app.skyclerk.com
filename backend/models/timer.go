@@ -14,6 +14,7 @@ import (
 	"github.com/mattn/go-sqlite3"
 
 	"app.skyclerk.com/backend/library/apperr"
+	"app.skyclerk.com/backend/library/day"
 )
 
 const (
@@ -87,6 +88,37 @@ func (t *DB) GetRunningTimer(accountId uint, userId uint) (*TimeEntry, error) {
 	}
 
 	return &entry, nil
+}
+
+//
+// GetTimerAndDay returns the entry of a person that runs, or nil, and their entries of a day, the oldest first. One query
+// reads both. With two, a timer that stops in between would be in the answer as running and as stopped, and its hours would
+// show twice.
+//
+func (t *DB) GetTimerAndDay(accountId uint, userId uint, date day.Day) (*TimeEntry, []TimeEntry, error) {
+	found, entries := []TimeEntry{}, []TimeEntry{}
+
+	// SQLite reads all time of the person for an OR, and uses the right index for each half of a UNION.
+	ids := `id IN (SELECT id FROM time_entries WHERE account_id = ? AND user_id = ? AND date = ? UNION ALL
+		SELECT id FROM time_entries WHERE account_id = ? AND user_id = ? AND timer_started_at IS NOT NULL AND deleted_at IS NULL)`
+
+	if err := t.New().Where(ids, accountId, userId, date, accountId, userId).Order("id").Find(&found).Error; err != nil {
+		return nil, nil, err
+	}
+
+	var running *TimeEntry
+
+	for number, entry := range found {
+		if entry.TimerStartedAt != nil {
+			running = &found[number]
+		}
+
+		if entry.Date == date {
+			entries = append(entries, entry)
+		}
+	}
+
+	return running, entries, nil
 }
 
 //
