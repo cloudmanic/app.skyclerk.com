@@ -77,6 +77,11 @@ func NewTestDB(dbName string) (*DB, string, error) {
 	// Run doMigrations
 	doMigrations(db)
 
+	if err := createOneTimerIndex(db); err != nil {
+		services.Error(err)
+		log.Fatal(err)
+	}
+
 	// Clear all tables.
 	truncateAllTables(db)
 

@@ -129,8 +129,16 @@ type Datastore interface {
 	QueryTimeEntries(accountId uint, q TimeEntryQuery) ([]TimeEntry, int, error)
 	GetTimeTotals(accountId uint, filter TimeEntryFilter, groupBy string) (TimeTotals, error)
 	CreateTimeEntry(accountId uint, caller TimeCaller, input TimeEntryInput) (TimeEntry, bool, error)
-	UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput) error
+	UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput, now time.Time) error
 	DeleteTimeEntry(accountId uint, caller TimeCaller, id uint) error
+
+	// Timer
+	GetRunningTimer(accountId uint, userId uint) (*TimeEntry, error)
+	StartTimer(accountId uint, caller TimeCaller, input TimerStart, now time.Time) (TimerChange, error)
+	ResumeTimeEntry(accountId uint, caller TimeCaller, id uint, input TimerResume, now time.Time) (TimerChange, error)
+	StopTimer(accountId uint, caller TimeCaller, input TimerStop, now time.Time) (stopped *TimeEntry, running *TimeEntry, err error)
+	EndTimer(accountId uint, userId uint, at time.Time) (*TimeEntry, error)
+	ConfirmTimer(accountId uint, caller TimeCaller, id uint, now time.Time) error
 
 	// TimeSettings
 	GetTimeSettings(accountId uint) (TimeSettings, error)

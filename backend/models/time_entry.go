@@ -67,6 +67,11 @@ const (
 // the columns of an index in the order of the struct, where the id comes first.
 const timeEntryUserIndex = "CREATE INDEX IF NOT EXISTS idx_time_entries_account_user ON time_entries (account_id, user_id, id)"
 
+// oneTimerIndex lets a person have only one timer that runs in a business, whatever goes wrong in the code. It is written
+// as SQL because GORM has no tag for an index with a WHERE.
+const oneTimerIndex = `CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_timer ON time_entries (account_id, user_id)
+	WHERE timer_started_at IS NOT NULL AND deleted_at IS NULL`
+
 // timeSums are the columns of TimeSums. The amount is AmountCents in SQL: both numbers are whole and never negative, so
 // half of 3,600 more rounds half up.
 const timeSums = `COUNT(*) AS entries, SUM(seconds) AS seconds, SUM(rounded_seconds) AS rounded_seconds,
@@ -149,6 +154,12 @@ type ExternalChange struct {
 	Item *ExternalItem
 }
 
+// MomentChange is a moment in a body. Left out and null differ: the first keeps the moment.
+type MomentChange struct {
+	Sent   bool
+	Moment *time.Time
+}
+
 // TimeEntryInput is time as somebody sends it. A field that is nil was left out.
 type TimeEntryInput struct {
 	UserId        *uint          `json:"user_id"` // Only for new time. Nil = the caller
@@ -160,6 +171,8 @@ type TimeEntryInput struct {
 	External      ExternalChange `json:"external"`
 	ClientUuid    *string        `json:"client_uuid"`     // Only for new time
 	BaseUpdatedAt *time.Time     `json:"base_updated_at"` // Only for a change: the UpdatedAt of the copy that was changed
+
+	TimerStartedAt MomentChange `json:"timer_started_at"` // Only for a change of an entry that runs: when this run began
 }
 
 // TimeLock says whether an entry is locked, and what one person may still change on it.
@@ -219,7 +232,7 @@ type TimeEntryQuery struct {
 	Order           string
 	Sort            string
 	Page            int
-	Limit           int
+	Limit           int // Below 0 = all of them
 }
 
 // TimeSums are the figures of a group of entries. A timer that runs counts only with the time stored so far.
@@ -302,6 +315,15 @@ func (c *ExternalChange) UnmarshalJSON(body []byte) error {
 	c.Sent = true
 
 	return json.Unmarshal(body, &c.Item)
+}
+
+//
+// UnmarshalJSON notes that the field was sent, which a null alone could not tell.
+//
+func (c *MomentChange) UnmarshalJSON(body []byte) error {
+	c.Sent = true
+
+	return json.Unmarshal(body, &c.Moment)
 }
 
 //
@@ -630,18 +652,11 @@ func (t *DB) CreateTimeEntry(accountId uint, caller TimeCaller, input TimeEntryI
 
 	// A transaction holds the write lock from its start, so two copies of one request cannot both find nothing.
 	err := t.Transaction(func(tx Datastore) error {
-		found, err := tx.FindByClientUuid(&entry, accountId, uuid)
+		var found bool
+		var err error
 
-		if err != nil {
+		if entry, found, err = findRepeatedTime(tx, accountId, caller, uuid); err != nil || found {
 			return err
-		}
-
-		if found {
-			if !caller.MayReach(entry.UserId) {
-				return apperr.Conflict(apperr.CodeClientUuidInUse, "This client_uuid is already in use.")
-			}
-
-			return nil
 		}
 
 		entry = TimeEntry{AccountId: accountId, UserId: caller.UserId, ApprovalStatus: ApprovalUnsubmitted, ClientUuid: uuid}
@@ -670,35 +685,10 @@ func (t *DB) CreateTimeEntry(accountId uint, caller TimeCaller, input TimeEntryI
 			problems["user_id"] = "That person is not in this business."
 		}
 
-		refusal := checkWork(tx, entry, problems)
-
-		if len(problems) > 0 {
-			return apperr.Invalid(problems)
-		}
-
-		settings, err := tx.GetTimeSettings(accountId)
-
-		if err != nil {
+		if err := admitNewTime(tx, &entry, problems); err != nil {
 			return err
 		}
 
-		if settings.IsClosed(entry.Date) {
-			return dayClosed(settings)
-		}
-
-		if refusal != nil {
-			return refusal
-		}
-
-		if err := tx.PriceTimeEntry(&entry); err != nil {
-			return err
-		}
-
-		if err := tx.SnapshotCostRate(&entry); err != nil {
-			return err
-		}
-
-		entry.round(settings)
 		created = true
 
 		return tx.New().Create(&entry).Error
@@ -714,9 +704,9 @@ func (t *DB) CreateTimeEntry(accountId uint, caller TimeCaller, input TimeEntryI
 //
 // UpdateTimeEntry changes an entry, within what its lock still allows this person. It gets a new price only when its
 // project or its task changes, so that a fixed typing mistake never changes what old work is worth. Nothing is written
-// when nothing differs.
+// when nothing differs. A timer that runs goes on: the seconds are then the time without this run.
 //
-func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput) error {
+func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input TimeEntryInput, now time.Time) error {
 	return t.Transaction(func(tx Datastore) error {
 		before, err := tx.GetTimeEntry(accountId, caller, id)
 
@@ -748,11 +738,18 @@ func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input T
 			return lock.refusal(caller)
 		}
 
+		// A wrong start of the timer is told only after a conflict: somebody can have stopped it since the copy was made.
+		timerProblem := entry.moveTimer(input.TimerStartedAt, now)
+
 		// A client whose reply was lost sends the same change again, and its own first try is not a conflict.
-		differs := len(entry.changesFrom(before)) > 0
+		differs := len(timerProblem) > 0 || len(entry.changesFrom(before)) > 0
 
 		if differs && input.BaseUpdatedAt != nil && !input.BaseUpdatedAt.Equal(before.UpdatedAt) {
 			return apperr.Conflict(apperr.CodeChangedElsewhere, "This entry was changed somewhere else.")
+		}
+
+		if len(timerProblem) > 0 {
+			return apperr.Invalid(map[string]string{"timer_started_at": timerProblem})
 		}
 
 		movesWork := entry.ProjectId != before.ProjectId || entry.TaskId != before.TaskId
@@ -909,6 +906,71 @@ func saveTimeEntry(tx Datastore, entry TimeEntry, changes map[string]interface{}
 }
 
 //
+// createOneTimerIndex makes the index that allows one running timer. Without it two requests at once could count the same
+// hours twice, so the server must not start when this fails.
+//
+func createOneTimerIndex(db *gorm.DB) error {
+	return db.Exec(oneTimerIndex).Error
+}
+
+//
+// findRepeatedTime returns the entry that an earlier request with this client_uuid made, also when it was deleted since.
+//
+func findRepeatedTime(tx Datastore, accountId uint, caller TimeCaller, uuid *string) (TimeEntry, bool, error) {
+	entry := TimeEntry{}
+	found, err := tx.FindByClientUuid(&entry, accountId, uuid)
+
+	if err != nil || !found {
+		return TimeEntry{}, false, err
+	}
+
+	if !caller.MayReach(entry.UserId) {
+		return TimeEntry{}, false, apperr.Conflict(apperr.CodeClientUuidInUse, "This client_uuid is already in use.")
+	}
+
+	return entry, true, nil
+}
+
+//
+// admitNewTime checks that new time may go to its day, its project and its task, and gives it its price, its cost and its
+// rounded time. The problems are the wrong fields that the caller found. They are reported together with the ones found
+// here, and before any other refusal.
+//
+func admitNewTime(tx Datastore, entry *TimeEntry, problems map[string]string) error {
+	refusal := checkWork(tx, *entry, problems)
+
+	if len(problems) > 0 {
+		return apperr.Invalid(problems)
+	}
+
+	settings, err := tx.GetTimeSettings(entry.AccountId)
+
+	if err != nil {
+		return err
+	}
+
+	if settings.IsClosed(entry.Date) {
+		return dayClosed(settings)
+	}
+
+	if refusal != nil {
+		return refusal
+	}
+
+	if err := tx.PriceTimeEntry(entry); err != nil {
+		return err
+	}
+
+	if err := tx.SnapshotCostRate(entry); err != nil {
+		return err
+	}
+
+	entry.round(settings)
+
+	return nil
+}
+
+//
 // checkWork asks CheckTrackable whether the entry may go to its project and its task. A wrong field is added to problems,
 // unless it has one already. Any other refusal comes back, so that the caller can report the wrong fields first.
 //
@@ -952,10 +1014,8 @@ func (i TimeEntryInput) copyTo(entry *TimeEntry) map[string]string {
 		entry.TaskId = *i.TaskId
 	}
 
-	if i.Date == nil || len(strings.TrimSpace(*i.Date)) == 0 {
-		problems["date"] = "The date field is required."
-	} else if date, err := day.Parse(*i.Date); err != nil {
-		problems["date"] = err.Error()
+	if date, problem := readDate(i.Date); len(problem) > 0 {
+		problems["date"] = problem
 	} else {
 		entry.Date = date
 	}
@@ -993,6 +1053,23 @@ func (i TimeEntryInput) copyTo(entry *TimeEntry) map[string]string {
 	}
 
 	return problems
+}
+
+//
+// readDate reads the day of an entry from a body, or says what is wrong with it.
+//
+func readDate(sent *string) (day.Day, string) {
+	if sent == nil || len(strings.TrimSpace(*sent)) == 0 {
+		return "", "The date field is required."
+	}
+
+	date, err := day.Parse(*sent)
+
+	if err != nil {
+		return "", err.Error()
+	}
+
+	return date, ""
 }
 
 //
@@ -1059,6 +1136,10 @@ func (e TimeEntry) changesFrom(before TimeEntry) map[string]interface{} {
 			"external_id":        e.ExternalId,
 			"external_group_id":  e.ExternalGroupId,
 			"external_permalink": e.ExternalPermalink,
+
+			// These two are pointers, so they count as changed when they point to another moment. See moveTimer.
+			"timer_started_at": e.TimerStartedAt,
+			"started_at":       e.StartedAt,
 		}
 	}
 
