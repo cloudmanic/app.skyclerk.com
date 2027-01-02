@@ -517,14 +517,15 @@ export function settle(before: ProjectDraft, after: ProjectDraft, start: Project
 }
 
 /**
- * Adds up the budget of the tasks or the people that are on screen. A blank one counts as nothing.
+ * Adds up the budget of the tasks or the people that are on screen. A blank one counts as nothing, and so does an
+ * archived task, because the server leaves it out of the budget as well.
  */
 export function budgetTotal(draft: ProjectDraft, who: 'task' | 'person'): number {
   const part = asksBudgetFor(draft, who)
   let total = 0
   for (const key of shownFields(draft)) {
     const cell = rowKey(key)
-    if (cell?.who === who && cell.part === part) total += numberAt(draft, key as NumberKey) ?? 0
+    if (cell?.who === who && cell.part === part && !(who === 'task' && draft.tasks.some((task) => task.id === cell.id && task.isArchived))) total += numberAt(draft, key as NumberKey) ?? 0
   }
   return total
 }

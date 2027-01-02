@@ -902,7 +902,7 @@ not mix.
 
 - `budget_seconds` and `budget_cents` are the size of the budget here, and not the stored fields: the sum of the parts
   for `task_hours`, `task_fees` and `person_hours`, the fee for a `fixed_fee` project whose budget in money has no amount
-  of its own, and 0 when `budget_by` does not use them. Only active tasks count.
+  of its own, and 0 when `budget_by` does not use them. Only active tasks count, and for `task_fees` only billable ones.
 - `month_seconds` is the rounded time of everybody in the month, billable or not.
 - `unbilled_cents` is always 0 and `budget` always `null`, until they can be calculated.
 

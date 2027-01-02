@@ -96,13 +96,13 @@ describe('ProjectTasksTable', () => {
 
   it('keeps an archived task ticked, and lets it go', async () => {
     const { user, form } = draw(saved({ tasks: [projectTaskFixture(), projectTaskFixture({ task_id: 35, name: 'Printing', is_active: false })], removed_tasks: [{ task_id: 99, name: 'Zines' }] }))
-    const printing = screen.getByRole('checkbox', { name: 'PrintingArchived' })
+    const printing = screen.getByRole('checkbox', { name: 'Printing Archived' })
     expect(printing).toBeChecked()
     await user.click(printing)
     expect(inputOf(form().draft).tasks.map((task) => task.task_id)).toEqual([31])
     expect(printing).toBeEnabled()
     // This one was taken off the project before, and the server takes no archived task that is not there.
-    expect(screen.getByRole('checkbox', { name: 'ZinesArchived' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Zines Archived' })).toBeDisabled()
   })
 
   it('tells what the saved rate of a task was', async () => {

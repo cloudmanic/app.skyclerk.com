@@ -86,16 +86,20 @@ function NewProject() {
 }
 
 /**
- * Loads a saved project with what its form needs beside it.
+ * Loads a saved project with what its form needs beside it. The form keeps the project as it was opened: when another
+ * person changes it, what is typed here must stay, and the server says at the save what does not go together.
  */
 function SavedProject({ id }: { id: number | null }) {
   const tasks = useTasks('active')
   const members = useMembers('active')
   const project = useProject(id)
-  const isReady = useReady(tasks.isSuccess && !tasks.isFetching && members.isSuccess && !members.isFetching && project.isSuccess && !project.isFetching)
-  const isGone = id === null || (project.error instanceof ApiError && project.error.status === 404)
+  const [opened, setOpened] = useState<Project | null>(null)
+  const isReady = tasks.isSuccess && !tasks.isFetching && members.isSuccess && !members.isFetching && project.isSuccess && !project.isFetching
+  if (isReady && !opened) setOpened(project.data)
 
-  if (isGone) {
+  // A project that was brought back can be changed, so its form starts again.
+  if (opened && tasks.data && members.data) return <ProjectEditor key={opened.archived_at ? 'archived' : 'active'} project={opened} members={members.data} tasks={tasks.data} onRestore={setOpened} />
+  if (id === null || (project.error instanceof ApiError && project.error.status === 404)) {
     return (
       <Screen title="Edit project" back={LIST} width="wide">
         <EmptyState title="We could not find that project." message="It may have been deleted.">
@@ -104,9 +108,7 @@ function SavedProject({ id }: { id: number | null }) {
       </Screen>
     )
   }
-  if (!isReady || !tasks.data || !members.data || !project.data) return <Waiting title="Edit project" queries={[project, tasks, members]} />
-  // A project that was brought back can be changed, so its form starts again.
-  return <ProjectEditor key={project.data.archived_at ? 'archived' : 'active'} project={project.data} members={members.data} tasks={tasks.data} />
+  return <Waiting title="Edit project" queries={[project, tasks, members]} />
 }
 
 interface WaitingProps {
@@ -134,12 +136,14 @@ interface ProjectEditorProps {
   tasks: Task[]
   /** Who a new project is for, when that is known. */
   client?: ClientChoice | null
+  /** Takes an archived project that was brought back. */
+  onRestore?: (restored: Project) => void
 }
 
 /**
  * The form. All rules about what belongs together are in the draft; this draws them, loads what is picked, and saves.
  */
-function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) {
+function ProjectEditor({ project, members, tasks, client, onRestore }: ProjectEditorProps) {
   const overlay = useOverlay()
   const navigate = useNavigate()
   const location = useLocation()
@@ -159,7 +163,7 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
 
   // Every try to add the project has the same id, so that a try after a lost reply does not make a second one.
   const [clientUuid] = useState(() => crypto.randomUUID())
-  const lost = useRef<string | null>(null)
+  const hasLostReply = useRef(false)
   const taskUuids = useRef(new Map<string, string>())
 
   const withoutAsking = useLeaveGuard(form.isChanged)
@@ -179,7 +183,9 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
   useEffect(() => {
     if (refusals === 0) return
     const first = element.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid], [role="alert"]')
-    const target = first?.closest('fieldset')?.querySelector<HTMLElement>('input:checked, input:enabled') ?? first
+    // A message about a choice stands beside its answers, and one of those has to take the keyboard.
+    const answer = first?.getAttribute('role') === 'alert' ? first.closest('fieldset')?.querySelector<HTMLElement>('input:checked, input:enabled') : null
+    const target = answer ?? first
     target?.focus()
     target?.scrollIntoView({ block: 'center' })
   }, [refusals])
@@ -200,7 +206,8 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
 
   /** Adds a client by name. What goes wrong is shown by the picker. */
   async function addClient(name: string) {
-    const added = await createContact({ name, is_client: true })
+    // The screen is covered meanwhile, so that no other client is picked that this one would then replace.
+    const added = await overlay.busy('Adding…', createContact({ name, is_client: true }))
     void refresh('contacts')
     overlay.toast(`${contactName(added)} has been added.`)
     takeClient(added)
@@ -232,14 +239,13 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
     change((now) => (task ? addTask(now, task) : changeTask(now, picked, { isOn: true })))
   }
 
-  /** Adds the project. When the reply to an earlier try was lost, the server answers with that one, and may not know what was typed since. */
+  /** Adds the project. When the reply to an earlier try was lost, the server can answer with that one, so what is on screen now is saved over it. */
   async function add(input: ProjectInput): Promise<Project> {
-    const body = JSON.stringify(input)
     try {
       const saved = await createProject(input, clientUuid)
-      return lost.current === null || lost.current === body ? saved : await updateProject(saved.id, input)
+      return hasLostReply.current ? await updateProject(saved.id, input) : saved
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) lost.current ??= body
+      if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) hasLostReply.current = true
       throw error
     }
   }
@@ -295,14 +301,16 @@ function ProjectEditor({ project, members, tasks, client }: ProjectEditorProps) 
   /** Brings an archived project back. The form starts again with it. */
   async function restore(archived: Project) {
     setMessage('')
+    let restored: Project
     try {
-      await overlay.busy('Restoring…', restoreProject(archived.id))
+      restored = await overlay.busy('Restoring…', restoreProject(archived.id))
     } catch (error) {
       return setMessage(errorMessage(error))
     }
-    overlay.toast(`${archived.name} is back.`)
+    overlay.toast(`${restored.name} is back.`)
+    void refresh('projects')
     void refresh('contacts')
-    await refresh('projects')
+    onRestore?.(restored)
   }
 
   // Without a page before this one, such as in a new tab, Back has nowhere to go.

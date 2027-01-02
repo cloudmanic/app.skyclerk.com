@@ -75,6 +75,9 @@ describe('RepriceFields', () => {
     ])
     expect(screen.getByRole('status')).toHaveTextContent(/^14 entries, \+\$420\.00$/)
     expect(screen.getByText('+$420.00')).toHaveClass('text-in')
+    // The old figure is not about the newest rate.
+    act(() => form().change((now) => withNumber(now, 'rate', 11000)))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Counting…$/)
   })
 
   it('throws an answer for older values away', async () => {

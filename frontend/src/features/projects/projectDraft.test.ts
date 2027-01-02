@@ -240,6 +240,13 @@ describe('the budget', () => {
     expect(inputOf(draft).tasks.map((task) => task.budget_seconds)).toEqual([null, 5400])
   })
 
+  it('leaves an archived task out of the sum, as the server does, and still sends its hours', () => {
+    const stored = projectFixture({ budget_by: 'task_hours', tasks: [projectTaskFixture({ budget_seconds: 3600 }), projectTaskFixture({ task_id: 35, name: 'Printing', is_active: false, budget_seconds: 7200 })] })
+    const draft = draftOf(stored, SOLO, TASKS)
+    expect(budgetTotal(draft, 'task')).toBe(3600)
+    expect(inputOf(draft).tasks.map((task) => task.budget_seconds)).toEqual([3600, 7200])
+  })
+
   it('tells blank from nothing for a person', () => {
     const draft: ProjectDraft = { ...chooseBudget(ready(TEAM), 'hours'), covers: 'person' }
     const typed = withNumber(withNumber(draft, 'person.7.seconds', 0), 'person.8.seconds', 7200)

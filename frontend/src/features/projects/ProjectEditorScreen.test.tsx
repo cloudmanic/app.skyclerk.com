@@ -7,12 +7,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
+import { accountKey } from '../../api/core'
 import type { Member } from '../../api/members'
 import type { ProjectInput } from '../../api/projects'
 import { projectFixture, projectTaskFixture, taskFixture } from '../../api/testing'
 import type { Contact, Project } from '../../api/types'
 import { renderScreen } from '../../test/render'
-import { fail, failFields, json, mockServer, page, type Handler } from '../../test/server'
+import { fail, failFields, json, mockServer, page, type Handler, type Reply } from '../../test/server'
 import { ACME, CLIENT, LOST } from '../clients/testData'
 import { at, makeContact, ME_MEMBER, meRoute, SAM_OWNS } from '../more/testData'
 import { SOLO, TASK_LIST, TEAM } from './formTesting'
@@ -64,6 +65,9 @@ const PLAIN: ProjectInput = {
 
 /** Answers a saved project as the server does: with what was sent. */
 const keeps: Handler = ({ body }) => json(projectFixture({ name: (body as ProjectInput).name }))
+
+/** Answers a while after it was asked, as a real server does. */
+const slowly = (reply: Reply): Handler => () => new Promise((resolve) => setTimeout(() => resolve(reply), 60))
 
 /** Finds contacts by name, and knows who is a client. */
 function searching(contacts: Contact[]): Handler {
@@ -177,6 +181,21 @@ describe('a new project', () => {
     expect((server.calls(CREATE)[0].body as ProjectInput).tasks.map((task) => task.task_id)).toEqual([31, 32, 50])
   })
 
+  it('sends the same id when a task is tried again', async () => {
+    const { server, user } = await openNew({ [CREATE_TASK]: LOST })
+    await user.click(screen.getByRole('button', { name: 'Add a task' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByRole('searchbox'), 'Photos')
+    await user.click(await dialog.findByText(/Add .*Photos/))
+    await dialog.findByRole('alert')
+    server.on({ [CREATE_TASK]: addsTasks() })
+    await user.click(await dialog.findByText(/Add .*Photos/))
+    expect(await screen.findByRole('checkbox', { name: 'Photos' })).toBeChecked()
+    const ids = server.calls(CREATE_TASK).map((call) => (call.body as { client_uuid: string }).client_uuid)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toBe(ids[1])
+  })
+
   it('has the extra choices for a business with more people, and sends an own rate as nothing', async () => {
     const { server, user } = await openNew({}, { members: TEAM })
     await user.type(screen.getByLabelText('Project'), 'Logo')
@@ -206,6 +225,16 @@ describe('a new project', () => {
     expect(screen.getByText('Pick at least one task.').closest('[role="alert"]')).toHaveFocus()
   })
 
+  it.each([['abc'], ['2000000']])('goes to a rate that is wrong, and not to the choice around it: %s', async (text) => {
+    const { server, user } = await openNew()
+    await user.type(screen.getByLabelText('Project'), 'Logo')
+    await retype(user, 'Rate', text)
+    await save(user)
+    expect(screen.getByLabelText('Rate')).toBeInvalid()
+    await waitFor(() => expect(screen.getByLabelText('Rate')).toHaveFocus())
+    expect(server.calls(CREATE)).toHaveLength(0)
+  })
+
   it('sends the same id again after a failure, and then the newest values', async () => {
     const { server, user, location } = await openNew({ [CREATE]: LOST, [UPDATE]: keeps })
     await user.type(screen.getByLabelText('Project'), 'Logo')
@@ -221,11 +250,49 @@ describe('a new project', () => {
     expect(server.calls(UPDATE).map((call) => (call.body as ProjectInput).name)).toEqual(['Logo two'])
   })
 
-  it('sends one request for a double press', async () => {
-    const { server, user } = await openNew()
+  it('saves what is on screen after two lost replies, whichever try arrived', async () => {
+    const { server, user, location } = await openNew({ [CREATE]: LOST, [UPDATE]: keeps })
     await user.type(screen.getByLabelText('Project'), 'Logo')
+    await save(user)
+    await screen.findByRole('alert')
+    await user.type(screen.getByLabelText('Project'), ' two')
+    await save(user)
+    await waitFor(() => expect(server.calls(CREATE)).toHaveLength(2))
+    await retype(user, 'Project', 'Logo')
+    server.on({ [CREATE]: json(projectFixture({ name: 'Logo two' })) })
+    await save(user)
+    await waitFor(() => expect(location()).toBe('/projects'))
+    expect(server.calls(UPDATE).map((call) => (call.body as ProjectInput).name)).toEqual(['Logo'])
+    expect(screen.getByText('Logo has been added.')).toBeInTheDocument()
+  })
+
+  it('sends one request for a double press', async () => {
+    const { server, user, location } = await openNew({ [CREATE]: slowly(json(projectFixture())) })
+    await user.type(screen.getByLabelText('Project'), 'Logo')
+    await user.keyboard('{Enter}{Enter}')
     await user.dblClick(screen.getByTestId('project-save'))
-    await waitFor(() => expect(server.calls(CREATE)).toHaveLength(1))
+    await waitFor(() => expect(location()).toBe('/projects'))
+    expect(server.calls(CREATE)).toHaveLength(1)
+  })
+
+  it('has the lists load again after a save, and is not in the way of Back', async () => {
+    const { client, user, location, router } = await openNew()
+    for (const part of ['projects', 'contacts', 'time']) client.setQueryData(accountKey(part, 'list'), [])
+    await user.type(screen.getByLabelText('Project'), 'Logo')
+    await save(user)
+    await waitFor(() => expect(location()).toBe('/projects'))
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(['projects', 'contacts', 'time'].map((part) => client.getQueryState(accountKey(part, 'list'))?.isInvalidated)).toEqual([true, true, false])
+  })
+
+  it('goes back to where it was opened from', async () => {
+    const server = mockServer(base(SOLO))
+    const { user, router, location } = renderScreen(<ProjectEditorScreen />, { route: '/clients/12', path: '/projects/new' })
+    await act(() => router.navigate('/projects/new?client=12'))
+    await screen.findByLabelText('Project')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(location()).toBe('/clients/12'))
+    expect(server.calls(CREATE)).toHaveLength(0)
   })
 
   it('asks before changes are lost, and not without any', async () => {
@@ -309,6 +376,36 @@ describe('a saved project', () => {
     expect(await screen.findByText('The books are closed.')).toBeInTheDocument()
   })
 
+  it('starts with a fresh copy, because saving an old one would undo what others did', async () => {
+    const server = mockServer({ ...base(SOLO), [ONE]: slowly(json(projectFixture({ name: 'Newer name' }))) })
+    const { client, router } = renderScreen(<ProjectEditorScreen />, { route: '/clients/12', path: '/projects/:id/edit' })
+    client.setQueryData(accountKey('projects', 'one', 41), projectFixture({ name: 'Older name' }))
+    await act(() => router.navigate('/projects/41/edit'))
+    expect(await screen.findByLabelText('Project')).toHaveValue('Newer name')
+    expect(server.calls(ONE)).toHaveLength(1)
+  })
+
+  it('keeps what is typed when somebody else archives the project, and shows what the server says', async () => {
+    const { server, user, client } = await openSaved()
+    await retype(user, 'Project', 'My new name')
+    server.on({ [ONE]: json(projectFixture({ archived_at: '2026-12-03T12:00:00Z' })), [UPDATE]: fail('This project is archived. Restore it first.', 409) })
+    await act(() => client.invalidateQueries())
+    expect(server.calls(ONE)).toHaveLength(2)
+    expect(screen.getByLabelText('Project')).toHaveValue('My new name')
+    await save(user)
+    expect(await screen.findByText('This project is archived. Restore it first.')).toBeInTheDocument()
+  })
+
+  it('lets the client be changed back when an invoice was made in the meantime', async () => {
+    const { server, user, client } = await openSaved()
+    server.on({ [ONE]: json(projectFixture({ usage: { time_entries: 1, invoiced_entries: 1, invoices: 1 } })) })
+    await act(() => client.invalidateQueries())
+    expect(screen.getByRole('button', { name: /^Client/ })).toBeEnabled()
+    server.on({ [UPDATE]: fail('This project has invoices, so its client stays.', 409) })
+    await save(user)
+    expect(await screen.findByText('This project has invoices, so its client stays.')).toBeInTheDocument()
+  })
+
   it('says so when there is no such project', async () => {
     const server = mockServer({ ...base(SOLO), [ONE]: fail('Not found.', 404) })
     const first = renderScreen(<ProjectEditorScreen />, { route: '/projects/41/edit', path: '/projects/:id/edit' })
@@ -328,7 +425,7 @@ describe('a saved project', () => {
     expect(screen.getByRole('button', { name: /^Client/ })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: /More details/ }))
     expect(screen.getByLabelText('Code')).toBeDisabled()
-    server.on({ [RESTORE]: json(projectFixture()), [ONE]: json(projectFixture()) })
+    server.on({ [RESTORE]: json(projectFixture()) })
     await user.click(screen.getByTestId('project-restore'))
     expect(await screen.findByText('Website refresh is back.')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('Project')).toBeEnabled())

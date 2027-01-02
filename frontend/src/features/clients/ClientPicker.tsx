@@ -84,7 +84,7 @@ export function ClientPicker({ selectedId, others = false, headline = 'Who is it
           const person = contact.name ? fullName(contact.first_name, contact.last_name) : ''
           const isOn = contact.id === selectedId
           return (
-            <button key={contact.id} type="button" role="radio" aria-checked={isOn} className={ROW_PRESS} onClick={() => onPick(contact)} data-testid={`client-${contact.id}`}>
+            <button key={contact.id} type="button" role="radio" aria-checked={isOn} disabled={busy} className={ROW_PRESS} onClick={() => onPick(contact)} data-testid={`client-${contact.id}`}>
               <ListRow leading={<Avatar name={name} url={contact.avatar_url} />} title={name} subtitle={person || contact.email || undefined} trailing={<CheckMark on={isOn} round />} />
             </button>
           )

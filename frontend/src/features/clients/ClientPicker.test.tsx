@@ -98,6 +98,16 @@ describe('ClientPicker', () => {
     await waitFor(() => expect(add).toBeEnabled())
   })
 
+  it('takes no other client while one is added', async () => {
+    mockServer({ [CONTACTS]: searching() })
+    const { user, onPick } = draw({ onAddNew: () => new Promise<void>(() => {}) })
+    await user.type(box(), 'Blue')
+    await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(1))
+    await user.click(screen.getByTestId('client-add-new'))
+    await user.click(screen.getByRole('radio', { name: /Bluebird Coffee/ }))
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
   it('says why it could not be added, until something else is typed', async () => {
     mockServer({ [CONTACTS]: searching() })
     const onAddNew = vi.fn(() => Promise.reject(new ApiError(400, 'A contact with this name already exists.')))

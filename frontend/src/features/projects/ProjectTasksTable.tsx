@@ -48,7 +48,9 @@ export function ProjectTasksTable({ form, onAdd }: ProjectTasksTableProps) {
           label={
             <>
               <span className={cx('t-name break-words', task.isOn ? 'text-ink' : 'text-ink2')}>{task.name}</span>
-              {task.isArchived && <span className="t-meta ml-2 text-ink2">Archived</span>}
+              {/* The space keeps the two words apart when they are read out. */}
+              {task.isArchived && ' '}
+              {task.isArchived && <span className="t-meta ml-1 text-ink2">Archived</span>}
             </>
           }
           checked={task.isOn}
