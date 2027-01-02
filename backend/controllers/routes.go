@@ -124,6 +124,9 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.POST("/:account/projects/:id/duplicate", t.DuplicateProject)
 		admin.POST("/:account/projects/:id/reprice", t.RepriceProject)
 
+		// Timer picker
+		apiV1.GET("/:account/timer-picker", t.GetTimerPicker)
+
 		// Files
 		admin.POST("/:account/files", t.CreateFile)
 

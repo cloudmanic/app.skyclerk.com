@@ -39,6 +39,7 @@ var openRoutes = []string{
 	"PUT /me",
 	"POST /me/change-password",
 	"GET /members",
+	"GET /timer-picker",
 }
 
 // adminRoutes are the routes that answer 403 to a member.

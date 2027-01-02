@@ -128,6 +128,9 @@ type Datastore interface {
 	RepriceProject(accountId uint, id uint, userId uint, input ProjectRepriceInput) (RepriceResult, error)
 	RepriceMember(accountId uint, id uint, userId uint, input MemberRepriceInput) (RepriceResult, error)
 
+	// Timer picker
+	GetTimerPicker(accountId uint, userId uint, search string) (TimerPicker, error)
+
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
 	DeleteLabelByAccountAndId(accountId uint, labelId uint) error
