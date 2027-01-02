@@ -269,6 +269,52 @@ func TestGetTaskUse01(t *testing.T) {
 }
 
 //
+// TestGetTaskUse02 - time, active projects and running timers count. What was deleted, removed from a project,
+// archived or belongs to another task or business does not.
+//
+func TestGetTaskUse02(t *testing.T) {
+	s := newProjectTest(t)
+	project, removed, old := s.create(s.draft("Website")), s.create(s.draft("Removed")), s.create(s.draft("Old"))
+	s.create(s.draft("Fourth"))
+	s.project34("Theirs")
+
+	s.time(project.Id, s.design.Id, nil)
+	s.time(removed.Id, s.design.Id, nil)
+	s.time(old.Id, s.design.Id, nil)
+	s.time(project.Id, s.meetings.Id, nil)
+	deleted := s.time(project.Id, s.design.Id, nil)
+	st.Assert(t, s.db.New().Delete(&deleted).Error, nil)
+	s.time(project.Id, s.design.Id, func(e *TimeEntry) { e.AccountId = 34 })
+	timer := s.timer(project.Id, s.design.Id, s.owner.Id)
+
+	st.Assert(t, s.db.UpdateProjectTasks(33, removed.Id, []ProjectTaskInput{{TaskId: s.meetings.Id}}), nil)
+	st.Assert(t, s.db.ArchiveProject(33, old.Id), nil)
+
+	use, err := s.db.GetTaskUse(33, s.design.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, use, TaskUse{
+		TimeEntries:    4,
+		ActiveProjects: 2,
+		RunningTimers:  []TimerRef{{TimeEntryId: timer.Id, User: UserRef{Id: s.owner.Id, Name: "owner Test"}, Date: "2027-03-02"}},
+	})
+
+	counts, err := s.db.GetTaskCounts(33, []uint{s.design.Id, s.writing.Id})
+	st.Expect(t, err, nil)
+	st.Expect(t, counts, map[uint]TaskCounts{
+		s.design.Id:  {ActiveProjects: 2, MissingProjects: 1, TimeEntries: 4},
+		s.writing.Id: {MissingProjects: 3},
+	})
+
+	// A task of another business has no figures, and neither has a page without tasks.
+	counts, err = s.db.GetTaskCounts(34, []uint{s.design.Id})
+	st.Expect(t, err, nil)
+	st.Expect(t, len(counts), 0)
+	counts, err = s.db.GetTaskCounts(33, []uint{})
+	st.Expect(t, err, nil)
+	st.Expect(t, len(counts), 0)
+}
+
+//
 // TestTaskUse01 - a running timer blocks archiving, and time blocks deleting. Each says what is in the way.
 //
 func TestTaskUse01(t *testing.T) {
@@ -630,6 +676,48 @@ func TestDeleteTaskByAccountAndId01(t *testing.T) {
 	st.Expect(t, taskNames(t, db, 33), "Meetings")
 	st.Expect(t, taskNames(t, db, 34), "Design")
 	expectRefusal(t, db.DeleteTaskByAccountAndId(33, design.Id), 404, "not_found")
+}
+
+//
+// TestDeleteTaskByAccountAndId02 - a task with time stays. One without goes from every project too, and those have a
+// new date. Time that was deleted does not stop it.
+//
+func TestDeleteTaskByAccountAndId02(t *testing.T) {
+	s := newProjectTest(t)
+	project, other := s.create(s.draft("Website")), s.create(s.draft("Other"))
+	st.Assert(t, s.db.UpdateProjectTasks(33, other.Id, []ProjectTaskInput{{TaskId: s.meetings.Id}}), nil)
+	entry := s.time(project.Id, s.design.Id, nil)
+
+	err := s.db.DeleteTaskByAccountAndId(33, s.design.Id)
+	expectRefusal(t, err, 409, "in_use")
+	st.Expect(t, err.(*apperr.Error).Details, map[string]interface{}{"time_entries": 1})
+	st.Reject(t, s.taskRow(project.Id, s.design.Id).Id, uint(0))
+
+	st.Assert(t, s.db.New().Delete(&entry).Error, nil)
+	s.age(project.Id)
+	s.age(other.Id)
+	st.Expect(t, s.db.DeleteTaskByAccountAndId(33, s.design.Id), nil)
+	st.Expect(t, s.rows(project.Id), "[1 1 0 1]")
+	st.Expect(t, justNow(s.details(project.Id).UpdatedAt), true)
+	st.Expect(t, justNow(s.details(other.Id).UpdatedAt), false)
+}
+
+//
+// TestArchiveTask02 - a timer that runs on the task stops it. The rows of the projects stay as they are.
+//
+func TestArchiveTask02(t *testing.T) {
+	s := newProjectTest(t)
+	project := s.create(s.draft("Website"))
+	row := s.taskRow(project.Id, s.design.Id)
+	timer := s.timer(project.Id, s.design.Id, s.owner.Id)
+	expectRefusal(t, s.db.ArchiveTask(33, s.design.Id), 409, "timer_running")
+
+	st.Assert(t, s.db.New().Model(&timer).UpdateColumn("timer_started_at", nil).Error, nil)
+	st.Expect(t, s.db.ArchiveTask(33, s.design.Id), nil)
+	st.Expect(t, s.taskRow(project.Id, s.design.Id), row)
+	st.Expect(t, s.details(project.Id).Tasks[0].IsActive, false)
+	st.Expect(t, s.db.RestoreTask(33, s.design.Id), nil)
+	st.Expect(t, s.details(project.Id).Tasks[0].IsActive, true)
 }
 
 /* End File */

@@ -123,4 +123,21 @@ func TestArchiveClient02(t *testing.T) {
 	st.Expect(t, s.stored(strange.Id).ArchivedAt == nil, true)
 }
 
+//
+// TestArchiveClient03 - the client object counts its active projects, in the list too, and they stop an archive.
+//
+func TestArchiveClient03(t *testing.T) {
+	s := newProjectsTest(t)
+	id := s.add("Website", "")
+	path := fmt.Sprintf("/contacts/%d", s.acme.Id)
+
+	st.Expect(t, s.send(200, "GET", path, "").Get("active_project_count").Raw, "1")
+	st.Expect(t, s.send(200, "GET", "/contacts?kind=clients", "").Get("0.active_project_count").Raw, "1")
+	st.Expect(t, s.send(409, "POST", path+"/archive", "").Get("details").Raw, fmt.Sprintf(`{"projects":[{"id":%d,"name":"Website"}]}`, id))
+
+	s.send(200, "POST", fmt.Sprintf("/projects/%d/archive", id), "")
+	st.Expect(t, s.send(200, "POST", path+"/archive", "").Get("active_project_count").Raw, "0")
+	st.Expect(t, s.send(409, "DELETE", path, "").Get("details").Raw, `{"invoices":0,"projects":1,"time_entries":0}`)
+}
+
 /* End File */

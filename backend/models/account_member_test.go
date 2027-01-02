@@ -498,4 +498,23 @@ func TestTransferOwnership02(t *testing.T) {
 	expectMember(t, db, 33, admin.Id, RoleAdmin, 0, false)
 }
 
+//
+// TestGetOwnerRate01 - the rate of the owner and of nobody else. A business without an owner row has none.
+//
+func TestGetOwnerRate01(t *testing.T) {
+	db, owner, admin := newMemberTestDB(t)
+	setRate(t, db, 33, admin.Id, 9000)
+
+	expect := func(accountId uint, rate int64) {
+		found, err := db.GetOwnerRate(accountId)
+		st.Expect(t, err, nil)
+		st.Expect(t, found, rate)
+	}
+
+	expect(33, 0)
+	setRate(t, db, 33, owner.Id, 11000)
+	expect(33, 11000)
+	expect(34, 0)
+}
+
 /* End File */

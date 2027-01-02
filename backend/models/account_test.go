@@ -215,4 +215,23 @@ func TestClearAccount02(t *testing.T) {
 	st.Expect(t, taskNames(t, db, 34), "Design")
 }
 
+//
+// TestClearAccount04 - clearing the books removes the projects with everything on them, also time that was deleted,
+// and those of another business stay.
+//
+func TestClearAccount04(t *testing.T) {
+	s := newProjectTest(t)
+	draft := s.draft("Website")
+	draft.Members = []ProjectMemberInput{{UserId: s.owner.Id, RateCents: cents(0)}}
+	project, theirs := s.create(draft), s.project34("Theirs")
+	deleted := s.time(project.Id, s.design.Id, nil)
+	st.Assert(t, s.db.New().Delete(&deleted).Error, nil)
+	s.time(theirs.Id, s.design.Id, func(e *TimeEntry) { e.AccountId = 34 })
+	st.Assert(t, s.db.New().Create(&ProjectMember{AccountId: 34, ProjectId: theirs.Id, UserId: s.owner.Id, RateCents: cents(1)}).Error, nil)
+
+	s.db.ClearAccount(33)
+	st.Expect(t, s.rows(project.Id), "[0 0 0 0]")
+	st.Expect(t, s.rows(theirs.Id), "[1 1 1 1]")
+}
+
 /* End File */
