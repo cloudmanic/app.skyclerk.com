@@ -605,7 +605,8 @@ func TestDeleteInvoice01(t *testing.T) {
 func TestGetDueByClient01(t *testing.T) {
 	s := newInvoiceTest(t)
 	northwind := addContact(t, s.db, Contact{Name: "Northwind"})
-	today := Account{}.Today()
+	now := time.Now()
+	today := Account{}.Today(now)
 
 	open := func(contactId uint, due int64, date day.Day, columns map[string]interface{}) {
 		invoice := s.worth(100)
@@ -623,7 +624,7 @@ func TestGetDueByClient01(t *testing.T) {
 	open(s.acme.Id, 20000, today, map[string]interface{}{"account_id": 34})
 	open(northwind.Id, 30, today.AddDays(1), none)
 
-	due, err := s.db.GetDueByClient(33)
+	due, err := s.db.GetDueByClient(33, now)
 	st.Expect(t, err, nil)
 	st.Expect(t, due, map[uint]ClientDue{s.acme.Id: {OutstandingCents: 7500, LateCents: 500}, northwind.Id: {OutstandingCents: 30}})
 }

@@ -228,7 +228,7 @@ func (t *Controller) GetInvoiceSummary(c *gin.Context) {
 		query.ClientId = &clients[0]
 	}
 
-	summary, err := t.db.GetInvoiceSummary(uint(c.MustGet("accountId").(int)), query)
+	summary, err := t.db.GetInvoiceSummary(uint(c.MustGet("accountId").(int)), query, t.now())
 
 	if err != nil {
 		response.Fail(c, err)
@@ -385,7 +385,7 @@ func (t *Controller) invoiceQuery(c *gin.Context) (models.InvoiceQuery, error) {
 	}
 
 	account, err := t.db.GetAccountById(uint(c.MustGet("accountId").(int)))
-	query.Today = account.Today()
+	query.Today = account.Today(t.now())
 
 	return query, err
 }
@@ -439,7 +439,7 @@ func choicesParameter(c *gin.Context, name string, choices ...string) ([]string,
 // replyInvoice answers with an invoice as it is stored now.
 //
 func (t *Controller) replyInvoice(c *gin.Context, status int, id uint) {
-	invoice, err := t.db.GetInvoiceDetails(uint(c.MustGet("accountId").(int)), id)
+	invoice, err := t.db.GetInvoiceDetails(uint(c.MustGet("accountId").(int)), id, t.now())
 
 	if err != nil {
 		response.Fail(c, err)
@@ -463,7 +463,7 @@ func (t *Controller) replyInvoicePreview(c *gin.Context, plan models.InvoicePlan
 		return
 	}
 
-	invoice, err := t.db.DescribeInvoice(plan.Invoice, plan.Lines)
+	invoice, err := t.db.DescribeInvoice(plan.Invoice, plan.Lines, t.now())
 
 	if err != nil {
 		response.Fail(c, err)

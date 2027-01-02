@@ -88,7 +88,7 @@ type Datastore interface {
 	ArchiveClient(accountId uint, contactId uint) error
 	RestoreClient(accountId uint, contactId uint) error
 	GetInvoiceRecipients(accountId uint, contactId uint) ([]Recipient, error)
-	FillClientFigures(accountId uint, clients []Client) error
+	FillClientFigures(accountId uint, clients []Client, now time.Time) error
 
 	// ClientPerson
 	AddClientPerson(person *ClientPerson) (bool, error)
@@ -151,11 +151,11 @@ type Datastore interface {
 	InvoiceDefaultsFor(accountId uint, contactId uint) (InvoiceDefaults, error)
 	GetInvoiceByAccountAndId(accountId uint, id uint) (Invoice, error)
 	GetInvoiceLines(accountId uint, invoiceId uint) ([]InvoiceLine, error)
-	GetInvoiceDetails(accountId uint, id uint) (InvoiceDetails, error)
-	DescribeInvoice(invoice Invoice, lines []InvoiceLine) (InvoiceDetails, error)
+	GetInvoiceDetails(accountId uint, id uint, now time.Time) (InvoiceDetails, error)
+	DescribeInvoice(invoice Invoice, lines []InvoiceLine, now time.Time) (InvoiceDetails, error)
 	QueryInvoices(accountId uint, q InvoiceQuery) ([]InvoiceRow, int, error)
-	GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery) (InvoiceSummary, error)
-	GetDueByClient(accountId uint) (map[uint]ClientDue, error)
+	GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery, now time.Time) (InvoiceSummary, error)
+	GetDueByClient(accountId uint, now time.Time) (map[uint]ClientDue, error)
 	InvoicedForProjects(accountId uint, projectIds []uint) (map[uint]ProjectInvoiced, error)
 	PlanNewInvoice(accountId uint, userId uint, input InvoiceInput) (InvoicePlan, error)
 	CreateInvoice(accountId uint, userId uint, input InvoiceInput) (Invoice, bool, error)

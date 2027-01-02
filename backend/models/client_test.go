@@ -394,11 +394,11 @@ func TestFillClientFigures01(t *testing.T) {
 	other := addContact(t, s.db, Contact{Name: "Northwind"})
 
 	clients := []Client{{Contact: other}, {Contact: s.acme}}
-	st.Expect(t, s.db.FillClientFigures(33, clients), nil)
+	st.Expect(t, s.db.FillClientFigures(33, clients, time.Now()), nil)
 	st.Expect(t, clients[0].ActiveProjectCount, 0)
 	st.Expect(t, clients[1].ActiveProjectCount, 2)
 	st.Expect(t, clients[1].UnbilledCents, int64(0))
-	st.Expect(t, s.db.FillClientFigures(33, nil), nil)
+	st.Expect(t, s.db.FillClientFigures(33, nil, time.Now()), nil)
 }
 
 //
@@ -407,11 +407,11 @@ func TestFillClientFigures01(t *testing.T) {
 func TestFillClientFigures02(t *testing.T) {
 	s := newInvoiceTest(t)
 	s.worth(900)
-	s.write(s.worth(5000).Id, map[string]interface{}{"state": InvoiceOpen, "due_date": Account{}.Today()})
-	s.write(s.worth(700).Id, map[string]interface{}{"state": InvoiceOpen, "due_date": Account{}.Today().AddDays(-1)})
+	s.write(s.worth(5000).Id, map[string]interface{}{"state": InvoiceOpen, "due_date": Account{}.Today(time.Now())})
+	s.write(s.worth(700).Id, map[string]interface{}{"state": InvoiceOpen, "due_date": Account{}.Today(time.Now()).AddDays(-1)})
 
 	clients := []Client{{Contact: addContact(t, s.db, Contact{Name: "Northwind"})}, {Contact: s.acme}}
-	st.Expect(t, s.db.FillClientFigures(33, clients), nil)
+	st.Expect(t, s.db.FillClientFigures(33, clients, time.Now()), nil)
 	st.Expect(t, []int64{clients[0].OutstandingCents, clients[0].LateCents}, []int64{0, 0})
 	st.Expect(t, []int64{clients[1].OutstandingCents, clients[1].LateCents}, []int64{5700, 700})
 }

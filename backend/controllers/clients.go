@@ -91,7 +91,7 @@ func (t *Controller) newClients(accountId uint, contacts []models.Contact) ([]mo
 		clients = append(clients, models.Client{Contact: contact, DisplayName: contact.DisplayName()})
 	}
 
-	return clients, t.db.FillClientFigures(accountId, clients)
+	return clients, t.db.FillClientFigures(accountId, clients, t.now())
 }
 
 //

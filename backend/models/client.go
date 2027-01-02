@@ -145,7 +145,7 @@ func (t *DB) GetContactUse(accountId uint, contactId uint) (ContactUse, error) {
 //
 // FillClientFigures fills the figures of a whole page of clients, with one grouped query for each figure.
 //
-func (t *DB) FillClientFigures(accountId uint, clients []Client) error {
+func (t *DB) FillClientFigures(accountId uint, clients []Client, now time.Time) error {
 	if len(clients) == 0 {
 		return nil
 	}
@@ -169,7 +169,7 @@ func (t *DB) FillClientFigures(accountId uint, clients []Client) error {
 		active[row.ContactId] = row.Projects
 	}
 
-	due, err := t.GetDueByClient(accountId)
+	due, err := t.GetDueByClient(accountId, now)
 
 	if err != nil {
 		return err

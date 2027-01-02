@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/nbio/st"
+
+	"app.skyclerk.com/backend/library/day"
 )
 
 //
@@ -284,11 +286,14 @@ func TestClearAccount06(t *testing.T) {
 }
 
 //
-// TestToday01 - the day of a business can be another one than the day of the server. These two zones are 25 hours apart.
+// TestToday01 - one moment falls on another day in each business. The first and the last zone are 25 hours apart.
 //
 func TestToday01(t *testing.T) {
-	first, last := Account{TimeZone: "Pacific/Kiritimati"}, Account{TimeZone: "Pacific/Pago_Pago"}
-	st.Expect(t, last.Today().Before(first.Today()), true)
+	now := time.Date(2027, 3, 4, 10, 30, 0, 0, time.UTC)
+
+	for zone, today := range map[string]day.Day{"Pacific/Kiritimati": "2027-03-05", "America/Los_Angeles": "2027-03-04", "Pacific/Pago_Pago": "2027-03-03"} {
+		st.Expect(t, Account{TimeZone: zone}.Today(now), today)
+	}
 }
 
 /* End File */

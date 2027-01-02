@@ -1272,7 +1272,7 @@ func (b busyStore) DeleteContactByAccountAndId(accountId uint, contactId uint) e
 //
 // FillClientFigures gives every client the same figures.
 //
-func (b busyStore) FillClientFigures(accountId uint, clients []models.Client) error {
+func (b busyStore) FillClientFigures(accountId uint, clients []models.Client, now time.Time) error {
 	for key := range clients {
 		clients[key].ActiveProjectCount, clients[key].UnbilledCents = 2, 103125
 		clients[key].OutstandingCents, clients[key].LateCents = 250000, 1200

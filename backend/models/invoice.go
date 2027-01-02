@@ -375,7 +375,7 @@ func (t *DB) GetInvoiceByAccountAndId(accountId uint, id uint) (Invoice, error) 
 //
 // GetInvoiceDetails returns an invoice with its lines and everything that its page shows.
 //
-func (t *DB) GetInvoiceDetails(accountId uint, id uint) (InvoiceDetails, error) {
+func (t *DB) GetInvoiceDetails(accountId uint, id uint, now time.Time) (InvoiceDetails, error) {
 	invoice, err := t.GetInvoiceByAccountAndId(accountId, id)
 
 	if err != nil {
@@ -388,13 +388,13 @@ func (t *DB) GetInvoiceDetails(accountId uint, id uint) (InvoiceDetails, error) 
 		return InvoiceDetails{}, err
 	}
 
-	return t.DescribeInvoice(invoice, lines)
+	return t.DescribeInvoice(invoice, lines, now)
 }
 
 //
 // DescribeInvoice adds what a page shows to an invoice, which does not have to be stored.
 //
-func (t *DB) DescribeInvoice(invoice Invoice, lines []InvoiceLine) (InvoiceDetails, error) {
+func (t *DB) DescribeInvoice(invoice Invoice, lines []InvoiceLine, now time.Time) (InvoiceDetails, error) {
 	details := InvoiceDetails{Invoice: invoice, DetailsAreLive: true, Lines: []InvoiceLineDetails{}}
 	business, err := findBusiness(t, invoice.AccountId)
 
@@ -459,7 +459,7 @@ func (t *DB) DescribeInvoice(invoice Invoice, lines []InvoiceLine) (InvoiceDetai
 		details.CreatedBy = &person
 	}
 
-	details.Today = business.Today()
+	details.Today = business.Today(now)
 	details.Client = ClientRef{Id: invoice.ContactId, Name: contact.DisplayName()}
 	details.From, details.To = newInvoiceSender(business, logo), newInvoiceReceiver(contact)
 	details.From.AddressLines = addressLines(business.Address, business.AddressLine2, business.City, business.State, business.Zip, business.Country, contact.Country)
@@ -542,14 +542,14 @@ func (t *DB) QueryInvoices(accountId uint, q InvoiceQuery) ([]InvoiceRow, int, e
 //
 // GetInvoiceSummary returns what is open, late and not sent yet, and the money that came in over some days.
 //
-func (t *DB) GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery) (InvoiceSummary, error) {
+func (t *DB) GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery, now time.Time) (InvoiceSummary, error) {
 	business, err := findBusiness(t, accountId)
 
 	if err != nil {
 		return InvoiceSummary{}, err
 	}
 
-	today := business.Today()
+	today := business.Today(now)
 	summary := InvoiceSummary{Currency: business.Currency, Today: today, Paid: InvoicePaidSum{From: q.From, To: q.To}}
 
 	if q.From.IsZero() && q.To.IsZero() {
@@ -604,7 +604,7 @@ func (t *DB) GetInvoiceSummary(accountId uint, q InvoiceSummaryQuery) (InvoiceSu
 // GetDueByClient returns what each client still has to pay, in the present currency of the business. A client without an
 // open invoice is not in it.
 //
-func (t *DB) GetDueByClient(accountId uint) (map[uint]ClientDue, error) {
+func (t *DB) GetDueByClient(accountId uint, now time.Time) (map[uint]ClientDue, error) {
 	business, err := findBusiness(t, accountId)
 
 	if err != nil {
@@ -620,7 +620,7 @@ func (t *DB) GetDueByClient(accountId uint) (map[uint]ClientDue, error) {
 			SUM(CASE WHEN due_date < ? THEN MAX(due_cents, 0) ELSE 0 END) AS late_cents
 		FROM invoices WHERE account_id = ? AND +state = ? AND currency = ? GROUP BY contact_id`
 
-	if err := t.New().Raw(sql, business.Today(), accountId, InvoiceOpen, business.Currency).Scan(&rows).Error; err != nil {
+	if err := t.New().Raw(sql, business.Today(now), accountId, InvoiceOpen, business.Currency).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 

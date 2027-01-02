@@ -29,13 +29,18 @@ const (
 // invoicesTest is a business with the client Acme Studio and the project Website refresh.
 type invoicesTest struct {
 	*timeTest
+	now   time.Time
+	today day.Day // The day of now, where the business is
 }
 
 //
-// newInvoicesTest stores the business.
+// newInvoicesTest stores the business, and stops the clock of the server on February 12, 2027.
 //
 func newInvoicesTest(t *testing.T) *invoicesTest {
-	return &invoicesTest{timeTest: newTimeTest(t)}
+	s := &invoicesTest{timeTest: newTimeTest(t), now: time.Date(2027, 2, 12, 20, 0, 0, 0, time.UTC), today: "2027-02-12"}
+	s.api.clock = func() time.Time { return s.now }
+
+	return s
 }
 
 //
@@ -645,8 +650,7 @@ func TestGetInvoices01(t *testing.T) {
 	st.Expect(t, s.send(200, "GET", "/invoices", "").Raw, "[]")
 
 	northwind := s.contact(models.Contact{FirstName: "Nora", LastName: "West"})
-	today := models.Account{}.Today()
-	now := time.Now()
+	today, now := s.today, s.now
 	earlier := now.Add(-time.Hour)
 
 	add := func(head string, value int64, change func(i *models.Invoice)) models.Invoice {
@@ -748,12 +752,12 @@ func TestGetInvoices01(t *testing.T) {
 }
 
 //
-// TestGetInvoices02 - late follows the day of the business. These two zones are never on the same day.
+// TestGetInvoices02 - late follows the day of the business, in every reply. In the first zone it is still the due date.
 //
 func TestGetInvoices02(t *testing.T) {
 	s := newInvoicesTest(t)
-	behind := models.Account{TimeZone: "Pacific/Pago_Pago"}
-	s.stored(func(i *models.Invoice) { i.State, i.DueDate = "open", behind.Today() })
+	s.now = time.Date(2027, 3, 4, 10, 30, 0, 0, time.UTC)
+	s.stored(func(i *models.Invoice) { i.State, i.DueDate = "open", "2027-03-03" })
 
 	for zone, late := range map[string]bool{"Pacific/Pago_Pago": false, "Pacific/Kiritimati": true} {
 		st.Assert(t, s.db.New().Model(&models.Account{}).Where("id = 33").Update("time_zone", zone).Error, nil)
@@ -772,8 +776,7 @@ func TestGetInvoices02(t *testing.T) {
 func TestGetInvoiceSummary01(t *testing.T) {
 	s := newInvoicesTest(t)
 	northwind := s.contact(models.Contact{Name: "Northwind"})
-	today := models.Account{}.Today()
-	year := string(today)[:4] + "-01-01"
+	today, year := s.today, "2027-01-01"
 
 	add := func(state string, due int64, date day.Day, change func(i *models.Invoice)) {
 		s.stored(func(i *models.Invoice) {

@@ -61,10 +61,10 @@ func (a Account) BusinessLocation() *time.Location {
 }
 
 //
-// Today returns the day that it is now where the business is.
+// Today returns the day that a moment falls on where the business is.
 //
-func (a Account) Today() day.Day {
-	return day.Of(time.Now(), a.BusinessLocation())
+func (a Account) Today(now time.Time) day.Day {
+	return day.Of(now, a.BusinessLocation())
 }
 
 //
