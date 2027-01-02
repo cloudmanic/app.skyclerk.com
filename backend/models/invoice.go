@@ -58,6 +58,7 @@ const (
 	publicTokenLength = 32
 	maxNumberRetries  = 5
 	chooseDay         = "Choose a day."
+	firstTaxFirst     = "Fill in the first tax before the second."
 )
 
 // displayStatusSql is DisplayStatus in SQL. Its one argument is today in the time zone of the business. A test compares
@@ -353,9 +354,12 @@ func (i Invoice) OverpaidCents() int64 {
 
 //
 // InvoiceDefaultsFor returns what a new invoice for this client starts with. The contact is 0 while nobody has chosen one.
+// It is the only place that turns settings into an invoice.
 //
 func (t *DB) InvoiceDefaultsFor(accountId uint, contactId uint) (InvoiceDefaults, error) {
-	return InvoiceDefaults{Terms: invoicing.TermsNet30}, nil
+	settings, err := t.GetInvoiceSettings(accountId)
+
+	return settings.invoiceDefaults(), err
 }
 
 //
@@ -1069,11 +1073,14 @@ func (i Invoice) changesFrom(before Invoice) map[string]interface{} {
 // to problems for each that is wrong. A wrong percentage counts as 0 and a wrong day as none.
 //
 func (i InvoiceInput) copyTo(invoice *Invoice, defaults InvoiceDefaults, problems map[string]string) {
+	// Somebody who wants no tax on this invoice does not want the second one of the settings either.
+	if i.TaxPercent != nil && *i.TaxPercent == 0 {
+		defaults.Tax2Percent, defaults.Tax2Compound = 0, false
+	}
+
 	invoice.PoNumber = oneLine(valueOr(i.PoNumber, ""))
 	invoice.Subject = oneLine(valueOr(i.Subject, defaults.Subject))
 	invoice.Notes = strings.TrimSpace(valueOr(i.Notes, defaults.Notes))
-	invoice.TaxName = oneLine(valueOr(i.TaxName, defaults.TaxName))
-	invoice.Tax2Name = oneLine(valueOr(i.Tax2Name, defaults.Tax2Name))
 	invoice.Tax2Compound = valueOr(i.Tax2Compound, defaults.Tax2Compound)
 
 	invoice.DiscountPercent = checkPercent(valueOr(i.DiscountPercent, defaults.DiscountPercent), "discount_percent", problems)
@@ -1081,16 +1088,11 @@ func (i InvoiceInput) copyTo(invoice *Invoice, defaults InvoiceDefaults, problem
 	invoice.Tax2Percent = checkPercent(valueOr(i.Tax2Percent, defaults.Tax2Percent), "tax2_percent", problems)
 
 	if _, taxIsWrong := problems["tax_percent"]; invoice.Tax2Percent > 0 && invoice.TaxPercent == 0 && !taxIsWrong {
-		problems["tax2_percent"] = "Fill in the first tax before the second."
+		problems["tax2_percent"] = firstTaxFirst
 	}
 
-	if invoice.TaxPercent > 0 && len(invoice.TaxName) == 0 {
-		invoice.TaxName = "Tax"
-	}
-
-	if invoice.Tax2Percent > 0 && len(invoice.Tax2Name) == 0 {
-		invoice.Tax2Name = "Tax 2"
-	}
+	invoice.TaxName = nameTax(valueOr(i.TaxName, defaults.TaxName), invoice.TaxPercent, "Tax")
+	invoice.Tax2Name = nameTax(valueOr(i.Tax2Name, defaults.Tax2Name), invoice.Tax2Percent, "Tax 2")
 
 	checkLength(invoice.PoNumber, maxPoNumber, "po_number", problems)
 	checkLength(invoice.Subject, maxInvoiceSubject, "subject", problems)
@@ -1160,10 +1162,30 @@ func checkDay(text string, field string, problems map[string]string) day.Day {
 }
 
 //
+// isPercent says whether a discount or a tax can have this percentage.
+//
+func isPercent(value float64) bool {
+	return value >= 0 && value <= 100 && decimalsOf(value) <= 3
+}
+
+//
+// nameTax returns the name of a tax on one line. A tax that is charged always prints with a name.
+//
+func nameTax(name string, percent float64, fallback string) string {
+	name = oneLine(name)
+
+	if percent > 0 && len(name) == 0 {
+		return fallback
+	}
+
+	return name
+}
+
+//
 // checkPercent returns a percentage that can be used, or 0 with a message in problems.
 //
 func checkPercent(value float64, field string, problems map[string]string) float64 {
-	if !(value >= 0 && value <= 100) || decimalsOf(value) > 3 {
+	if !isPercent(value) {
 		problems[field] = "Type a percentage from 0 to 100, with up to 3 decimals."
 		return 0
 	}

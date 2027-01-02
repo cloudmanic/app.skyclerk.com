@@ -148,6 +148,8 @@ type Datastore interface {
 
 	// Invoice
 	GetInvoiceSettings(accountId uint) (InvoiceSettings, error)
+	GetInvoiceSettingsDetails(accountId uint) (InvoiceSettingsDetails, error)
+	UpdateInvoiceSettings(accountId uint, input InvoiceSettingsInput) (InvoiceSettingsDetails, error)
 	InvoiceDefaultsFor(accountId uint, contactId uint) (InvoiceDefaults, error)
 	GetInvoiceByAccountAndId(accountId uint, id uint) (Invoice, error)
 	GetInvoiceLines(accountId uint, invoiceId uint) ([]InvoiceLine, error)

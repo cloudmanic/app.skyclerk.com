@@ -2107,8 +2107,10 @@ The reply is 201 with the invoice, or 200 with the first one when the `client_uu
 
 - **A field that is missing or `null` gets its default. A field that is there is used as it is, also when it is `0` or
   `""`.** So "no tax on this one" is `tax_percent: 0`.
-- The defaults are: `terms` `net_30`, no discount, no tax, and blank texts. For a line: `kind` `service`, `quantity` 1,
-  `unit_price_cents` 0, `taxed` and `taxed2` true, and no project.
+- The defaults of the terms, the discount, the taxes, the subject and the notes come from the
+  [invoice settings](#invoice-settings). For a line: `kind` `service`, `quantity` 1, `unit_price_cents` 0, `taxed` and
+  `taxed2` true, and no project.
+- With `tax_percent: 0` the second tax of the settings is left out too, unless `tax2_percent` is sent.
 - Send `due_date` only with `terms: "custom"`. With other terms it is an error, and is not ignored.
 - **Send `number` only when a person typed one.** Without it the server takes the next free number when it saves, so two
   open tabs never get the same one.
@@ -2120,7 +2122,8 @@ The reply is 201 with the invoice, or 200 with the first one when the `client_uu
 
 Numbers:
 
-- The next number is the prefix of the business with the highest number so far, plus 1. Gaps are not filled. The number of
+- The next number is the prefix of the business with the highest number so far, plus 1, or the `next_number` of the
+  [invoice settings](#invoice-settings) when that is higher. Gaps are not filled. The number of
   a deleted invoice is free, and the highest one is offered again.
 - Somebody can type any number that is not taken, up to 30 characters. Two numbers are the same only when every letter is.
 - A typed number with the prefix of the business, and not below the next number, moves the series: after `HS-00500` comes
@@ -2269,9 +2272,88 @@ Other calls on invoices:
 
 ### Invoice settings
 
-Here a field that is missing from a `PUT` keeps its value.
+How invoices are numbered, what a new one starts with, and how it looks. Only an owner or an admin can call these; a
+`member` gets 403 `forbidden`.
 
-- `GET PUT /invoice-settings` — not built yet
+These are starting values. They are copied onto an invoice when it is made, and a later change of the settings never
+changes an invoice that exists. Two are not copied: a draft is drawn with the `accent_color` and the `page_size` of today.
+
+#### `GET /invoice-settings`
+
+```json
+{
+  "number_prefix": "HS-",
+  "next_number": 43,
+  "number_padding": 4,
+  "next_invoice_number": "HS-0043",
+  "default_terms": "net_30",
+  "default_tax_name": "Sales tax",
+  "default_tax_percent": 8.25,
+  "default_tax2_name": "",
+  "default_tax2_percent": 0,
+  "tax2_compound": false,
+  "default_discount_percent": 0,
+  "default_subject": "",
+  "default_notes": "Thank you for the work. Questions? Just reply to the email.",
+  "accent_color": "#2e6ea5",
+  "page_size": "letter",
+  "income_category_id": 0,
+  "income_category": { "id": 0, "name": "Sales" },
+  "updated_at": "2027-01-12T18:04:11Z"
+}
+```
+
+| Field | Meaning | Before the first save |
+|---|---|---|
+| `number_prefix` | What every number starts with | `""` |
+| `next_number` | The number that the next invoice really gets. It can be higher than the one that was saved | `1` |
+| `number_padding` | The least digits of a number. Shorter ones get zeros in front | `4` |
+| `next_invoice_number` | `next_number` as it prints. Read only | `"0001"` |
+| `default_terms` | When an invoice is due: a value of `terms`, but not `custom` | `net_30` |
+| `default_tax_name`, `default_tax_percent` | The first tax. 0 = no tax | `""`, `0` |
+| `default_tax2_name`, `default_tax2_percent` | The second tax | `""`, `0` |
+| `tax2_compound` | The second tax is charged on the amount plus the first tax | `false` |
+| `default_discount_percent` | | `0` |
+| `default_subject`, `default_notes` | | `""` |
+| `accent_color` | The color of the title and the last line of the PDF | `#2e6ea5` |
+| `page_size` | `letter` or `a4` | `letter` |
+| `income_category_id` | Where payments go in the ledger. 0 = the category "Sales" | `0` |
+| `income_category` | Its name. Read only. When the chosen category is gone, this and the id are those of "Sales" | "Sales" |
+| `updated_at` | The last save | `null` |
+
+Reading never stores anything. A number that somebody types on an invoice can change the prefix and the digits here: see
+[Numbers](#post-invoices).
+
+#### `PUT /invoice-settings`
+
+The same fields without the read-only ones. The reply is 200 with the whole object as it is then.
+
+**A field that is missing or `null` keeps its value.** This is an exception to "`PUT` replaces": later versions add fields,
+and an older app must not clear what it does not know. When two people save the same field, the last one wins.
+
+- **The prefix and the next number belong together.** A new `number_prefix` without a `next_number` starts at 1, or after
+  the highest number that is in use with that prefix. An app that shows both to a person should send both.
+- `next_number` is checked only when it differs from the present one. So a form that sends it back unchanged is fine, but it
+  is better to leave out what nobody changed: an invoice can have come in since.
+- When `default_tax_percent` is 0, the second tax becomes 0 and `tax2_compound` becomes `false`.
+- A tax above 0 without a name is called "Tax", and the second one "Tax 2".
+- A line break in the subject or in the name of a tax becomes a space.
+
+All problems come together in `errors`, with the status 400 and the code `validation_failed`, and then nothing is saved:
+
+| Field | Rule |
+|---|---|
+| `number_prefix` | Up to 20 characters. Spaces in front are removed. It cannot end in a digit, which would run into the number |
+| `next_number` | 1 to 999999999, and above the highest number in use with this prefix. The message names that number |
+| `number_padding` | 1 to 8 |
+| `default_terms`, `page_size` | A value from the list |
+| `default_discount_percent`, `default_tax_percent`, `default_tax2_percent` | 0 to 100, with up to 3 decimals. The second tax needs a first one |
+| `default_tax_name`, `default_tax2_name`, `default_subject`, `default_notes` | At most 40, 40, 200 and 5,000 characters |
+| `accent_color` | `#` and six hex digits. It is stored in lower case |
+| `income_category_id` | 0, or an income category of this business |
+
+Other calls:
+
 - `POST /invoice-email-preview` — not built yet
 
 ### Customer pages (root)

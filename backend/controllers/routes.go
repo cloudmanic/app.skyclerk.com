@@ -108,6 +108,8 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.PUT("/:account/invoices/:id", t.UpdateInvoice)
 		admin.DELETE("/:account/invoices/:id", t.DeleteInvoice)
 		admin.GET("/:account/invoice-summary", t.GetInvoiceSummary)
+		admin.GET("/:account/invoice-settings", t.GetInvoiceSettings)
+		admin.PUT("/:account/invoice-settings", t.UpdateInvoiceSettings)
 
 		// Tasks
 		admin.GET("/:account/tasks", t.GetTasks)

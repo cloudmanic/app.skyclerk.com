@@ -104,6 +104,8 @@ var adminRoutes = []string{
 	"PUT /invoices/:id",
 	"DELETE /invoices/:id",
 	"GET /invoice-summary",
+	"GET /invoice-settings",
+	"PUT /invoice-settings",
 	"GET /tasks",
 	"GET /tasks/:id",
 	"POST /tasks",
