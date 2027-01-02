@@ -8,9 +8,9 @@ import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAccountId } from '../lib/session'
 import { signInForTest } from '../test/render'
-import { failFields, json, mockServer } from '../test/server'
+import { fail, failFields, json, mockServer } from '../test/server'
 import { renderApiHook, timeSettingsFixture } from './testing'
-import { getTimeSettings, saveTimeSettings, useKeepTimeSettings, useTimeSettings } from './time'
+import { getTimeSettings, saveTimeSettings, useKeepTimeSettings, useTimeFormat, useTimeSettings } from './time'
 
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
@@ -23,6 +23,21 @@ describe('useTimeSettings', () => {
     mockServer({ [`GET ${SETTINGS}`]: json(timeSettingsFixture({ time_format: 'decimal' })) })
     const { result } = renderApiHook(() => useTimeSettings())
     await waitFor(() => expect(result.current.data?.time_format).toBe('decimal'))
+  })
+})
+
+describe('useTimeFormat', () => {
+  it('waits for the settings and gives the way the business writes hours', async () => {
+    mockServer({ [`GET ${SETTINGS}`]: json(timeSettingsFixture({ time_format: 'decimal' })) })
+    const { result } = renderApiHook(() => useTimeFormat())
+    expect(result.current.isPending).toBe(true)
+    await waitFor(() => expect(result.current).toEqual({ format: 'decimal', isPending: false }))
+  })
+
+  it('writes hours and minutes when the settings do not load', async () => {
+    mockServer({ [`GET ${SETTINGS}`]: fail('Busy.', 500) })
+    const { result } = renderApiHook(() => useTimeFormat())
+    await waitFor(() => expect(result.current).toEqual({ format: 'hhmm', isPending: false }))
   })
 })
 

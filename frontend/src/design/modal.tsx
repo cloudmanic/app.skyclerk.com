@@ -4,7 +4,7 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../lib/cx'
 import { useLayer } from './layers'
@@ -54,12 +54,13 @@ interface ModalProps {
  */
 export function Modal({ label, onClose, placement = 'center', children, className }: ModalProps) {
   const box = useRef<HTMLDivElement>(null)
+  // A field in the box with `autoFocus` takes the keyboard before any effect runs, so this is read while drawing.
+  const [before] = useState(() => document.activeElement as HTMLElement | null)
   useLayer(true, () => onClose?.())
 
   useEffect(() => {
     const id = Symbol('modal')
     stack.push(id)
-    const before = document.activeElement as HTMLElement | null
     const element = box.current
     // The first field gets the keyboard, so a dialog with a question can be answered without the mouse. In a group of
     // radio buttons that is the chosen one.
@@ -97,7 +98,7 @@ export function Modal({ label, onClose, placement = 'center', children, classNam
       if (stack.length === 0) document.documentElement.style.overflow = ''
       before?.focus?.({ preventScroll: true })
     }
-  }, [])
+  }, [before])
 
   return createPortal(
     <div className={cx('fixed inset-0 z-50 flex justify-center', placement === 'sheet' ? 'items-end md:items-center' : 'items-center')}>

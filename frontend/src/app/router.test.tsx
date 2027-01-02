@@ -38,6 +38,8 @@ const IN_THE_APP = [
   '/ledger/12/edit',
   '/time',
   '/projects',
+  '/projects/new',
+  '/projects/41/edit',
   '/invoices',
   '/snapclerk',
   '/snapclerk/7',
@@ -247,7 +249,8 @@ describe('the app, signed in', () => {
     ['/settings/contacts/new?from=mail', '/settings/clients/new?from=mail', '/settings/clients/:id'],
     ['/settings/contacts/12', '/settings/clients/12', '/settings/clients/:id'],
     ['/settings/contacts/12?x=1&y=2', '/settings/clients/12?x=1&y=2', '/settings/clients/:id'],
-  ])('sends the old address %s to %s', async (from, to, shown) => {
+    ['/projects/41', '/projects/41/edit', '/projects/:id/edit'],
+  ])('sends the address %s to %s', async (from, to, shown) => {
     const { location, router } = renderApp(from)
     await waitFor(() => expect(location()).toBe(to))
     expect(router.state.historyAction).toBe('REPLACE')

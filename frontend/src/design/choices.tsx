@@ -4,9 +4,9 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
-import { useMedia, WIDE } from '../lib/useMedia'
+import { useMedia } from '../lib/useMedia'
 import { CheckMark } from './fields'
 import { Marked } from './pen'
 
@@ -94,7 +94,12 @@ export interface RadioOption<Value> {
   /** The line that explains the answer. */
   detail?: string
   disabled?: boolean
+  /** What belongs to the answer and stands under it in `rows`, such as the field that it opens. */
+  below?: ReactNode
 }
+
+/** A window in which one of two columns is wide enough for three cards, with the mark beside each name. */
+export const CARDS_FIT = '(min-width: 1320px)'
 
 export interface RadioGroupProps<Value extends string> {
   /** What is asked, for screen readers. The heading people see is the section's. */
@@ -102,7 +107,7 @@ export interface RadioGroupProps<Value extends string> {
   value: Value | null
   options: RadioOption<Value>[]
   onChange: (value: Value) => void
-  /** `cards` sets two to four answers side by side. On a narrow window they are rows. */
+  /** `cards` sets two to four answers side by side. Where a column of a form has no room for them they are rows. */
   look?: 'rows' | 'cards'
   problem?: string | null
 }
@@ -113,7 +118,7 @@ export interface RadioGroupProps<Value extends string> {
  */
 export function RadioGroup<Value extends string>({ label, value, options, onChange, look = 'rows', problem }: RadioGroupProps<Value>) {
   const id = useId()
-  const isWide = useMedia(WIDE)
+  const isWide = useMedia(CARDS_FIT)
   const isCards = look === 'cards' && isWide
   return (
     <fieldset className="w-full min-w-0" aria-describedby={problem ? `${id}problem` : undefined}>
@@ -179,6 +184,7 @@ export function RadioGroup<Value extends string>({ label, value, options, onChan
                   </>
                 )}
               </label>
+              {look === 'rows' && option.below && <div className="border-t border-rule">{option.below}</div>}
             </div>
           )
         })}

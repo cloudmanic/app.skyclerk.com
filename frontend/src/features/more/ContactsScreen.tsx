@@ -233,7 +233,7 @@ function ClientTable({ clients, params }: { clients: Contact[]; params: URLSearc
   return (
     <DataTable
       label="Clients"
-      columns={[columns.client, columns.projects, columns.open]}
+      columns={[columns.client, columns.projects, columns.unbilled, columns.open]}
       rows={clients}
       rowKey={(client) => client.id}
       rowLabel={(client) => contactName(client) || 'No name'}

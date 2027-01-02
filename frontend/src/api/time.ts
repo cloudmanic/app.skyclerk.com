@@ -60,6 +60,16 @@ export function useTimeSettings(options?: ReadOptions) {
 }
 
 /**
+ * How the business writes hours, such as "1:30" or "1.50". Without settings it is the way of a business that never
+ * chose, so that hours can always be shown. `isPending` is for a screen that waits, so that its hours do not change
+ * under the eyes of the reader.
+ */
+export function useTimeFormat(): { format: DurationFormat; isPending: boolean } {
+  const { data, isPending } = useTimeSettings()
+  return { format: data?.time_format ?? 'hhmm', isPending }
+}
+
+/**
  * Saves the time settings. All five are always sent, because the server refuses a body that lacks one.
  */
 export async function saveTimeSettings({ time_format, rounding_mode, rounding_minutes, long_timer_enabled, long_timer_hours }: TimeSettingsInput): Promise<SavedTimeSettings> {

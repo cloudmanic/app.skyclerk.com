@@ -8,14 +8,13 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { WIDE } from '../lib/useMedia'
-import { RadioGroup, Toggle, type RadioGroupProps, type RadioOption } from './choices'
+import { CARDS_FIT, RadioGroup, Toggle, type RadioGroupProps, type RadioOption } from './choices'
 
 /** Makes the window as wide as a computer's, or as narrow as a phone's. */
 function setWindow(isWide: boolean) {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn((query: string) => ({ matches: isWide && query === WIDE, media: query, addEventListener() {}, removeEventListener() {} })),
+    vi.fn((query: string) => ({ matches: isWide && query === CARDS_FIT, media: query, addEventListener() {}, removeEventListener() {} })),
   )
 }
 
@@ -176,6 +175,14 @@ describe('RadioGroup', () => {
     render(<RadioGroup label="Rate" value={null} onChange={() => {}} options={RATES} problem="Choose one." />)
     expect(screen.getByRole('alert')).toHaveTextContent('Choose one.')
     expect(screen.getByRole('group')).toHaveAccessibleDescription('Choose one.')
+  })
+
+  it('draws what belongs to an answer under it, outside of its label', () => {
+    render(<Held options={[{ ...RATES[0], below: <input aria-label="Amount" /> }, ...RATES.slice(1)]} />)
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toBeInTheDocument()
+    // Inside the label, a press on the field would also choose the answer.
+    expect(screen.getByRole('textbox', { name: 'Amount' }).closest('label')).toBeNull()
+    expect(screen.getByRole('radio', { name: 'One rate' })).toBeInTheDocument()
   })
 
   it('draws cards as columns on a wide window, with the chosen label marked', () => {

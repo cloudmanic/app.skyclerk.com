@@ -8,7 +8,8 @@ import { useState, type ReactNode } from 'react'
 import { Archive, Copy, Pencil, Trash2 } from 'lucide-react'
 import { Pill, WordTabs } from '../../design/buttons'
 import { RadioGroup, Toggle } from '../../design/choices'
-import { DateField, NoteField, PickerRow, TextField } from '../../design/fields'
+import { DurationField } from '../../design/duration'
+import { CheckboxRow, DateField, NoteField, PickerRow, TextField } from '../../design/fields'
 import { AddRow, Disclosure, RuledStack, SectionLabel } from '../../design/groups'
 import { Menu, type MenuItem } from '../../design/menu'
 import { MoneyField, NumberField, PercentField } from '../../design/numbers'
@@ -206,7 +207,59 @@ function Tables() {
           empty={<EmptyState title="No projects yet" message="Add the first one and start the clock." />}
         />
       </Part>
+      <StackedTable />
     </>
+  )
+}
+
+/**
+ * A table whose fields move to a second line of their row on a phone.
+ */
+function StackedTable() {
+  const [tasks, setTasks] = useState([
+    { id: 1, name: 'Design', isOn: true, bills: true, rate: 9500 as number | null, seconds: 72_000 as number | null },
+    { id: 2, name: 'Meetings', isOn: true, bills: false, rate: 9500 as number | null, seconds: null as number | null },
+    { id: 3, name: 'Travel', isOn: false, bills: true, rate: null as number | null, seconds: null as number | null },
+  ])
+  type Task = (typeof tasks)[number]
+
+  /** Changes one task. */
+  function change(id: number, changes: Partial<Task>) {
+    setTasks((was) => was.map((task) => (task.id === id ? { ...task, ...changes } : task)))
+  }
+
+  const columns: Column<Task>[] = [
+    { id: 'task', title: 'Task', cell: (task) => <CheckboxRow label={task.name} checked={task.isOn} onChange={(isOn) => change(task.id, { isOn })} /> },
+    {
+      id: 'bills',
+      title: 'Billable',
+      align: 'right',
+      width: '84px',
+      cell: (task) => task.isOn && <Toggle bare label={`${task.name} is billable`} checked={task.bills} onChange={(bills) => change(task.id, { bills })} />,
+    },
+    {
+      id: 'rate',
+      title: 'Rate an hour',
+      align: 'right',
+      width: '136px',
+      stacks: true,
+      cell: (task) => (!task.isOn ? null : task.bills ? <MoneyField bare label={`Rate for ${task.name}`} value={task.rate} onChange={(rate) => change(task.id, { rate })} /> : '–'),
+    },
+    {
+      id: 'hours',
+      title: 'Hours',
+      align: 'right',
+      width: '112px',
+      stacks: true,
+      cell: (task) =>
+        task.isOn ? <DurationField bare="table" format="decimal" placeholder="none" max={360_000_000} label={`Hours for ${task.name}`} value={task.seconds} onChange={(seconds) => change(task.id, { seconds })} /> : null,
+      total: '20.00',
+    },
+  ]
+  return (
+    <Part title="DataTable, fields on a second line">
+      <DataTable label="Tasks" columns={columns} rows={tasks} rowKey={(task) => task.id} totalTitle="Total budget" sticky={false} />
+    </Part>
   )
 }
 
@@ -262,6 +315,7 @@ function WideLabels() {
   const [terms, setTerms] = useState<number | null>(30)
   const [number, setNumber] = useState('HS-0042')
   const [day, setDay] = useState('2026-12-30')
+  const [end, setEnd] = useState('')
   const [note, setNote] = useState('')
   const [deposit, setDeposit] = useState<number | null>(null)
   return (
@@ -269,6 +323,7 @@ function WideLabels() {
       <SelectField label="Payment terms" value={terms} onChange={setTerms} options={TERMS} labelWidth="wide" />
       <TextField label="Invoice number" value={number} onChange={setNumber} hint="The last one was HS-0041." labelWidth="wide" />
       <DateField label="Invoice date" value={day} onChange={setDay} labelWidth="wide" />
+      <DateField label="Ends" value={end} onChange={setEnd} canBeBlank placeholder="Not set" hint="For your own planning." labelWidth="wide" />
       <PickerRow label="Client" value="Acme Studio" onClick={() => {}} labelWidth="wide" />
       <MoneyField label="First deposit" value={deposit} onChange={setDeposit} placeholder="None" labelWidth="wide" />
       <NoteField label="Note to client" value={note} onChange={setNote} placeholder="Thank you for your business" labelWidth="wide" />
@@ -319,6 +374,7 @@ function Choices() {
   const [warns, setWarns] = useState(true)
   const [restarts, setRestarts] = useState(false)
   const [rate, setRate] = useState<'project' | 'task'>('project')
+  const [amount, setAmount] = useState<number | null>(9500)
   const [billing, setBilling] = useState<'hourly' | 'fixed' | 'none'>('hourly')
   return (
     <>
@@ -334,7 +390,12 @@ function Choices() {
           value={rate}
           onChange={setRate}
           options={[
-            { value: 'project', label: 'One rate for the project', detail: 'Every hour costs the client the same' },
+            {
+              value: 'project',
+              label: 'One rate for the project',
+              detail: 'Every hour costs the client the same',
+              below: rate === 'project' && <MoneyField label="Amount" value={amount} onChange={setAmount} suffix="an hour" />,
+            },
             { value: 'task', label: 'A rate for each task', detail: 'Design and meetings can cost different amounts' },
           ]}
         />

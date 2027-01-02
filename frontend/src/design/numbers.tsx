@@ -169,15 +169,15 @@ export function useTypedText({ value, onChange, onProblem, read, write }: TypedT
 interface TypedRowProps extends NumberRowProps, TypedTextOptions {
   /** Drawn in front of the digits. */
   symbol?: string
-  /** True when no decimals can be typed, which gives a phone the plain number keys. */
-  isWhole?: boolean
+  /** Which keys a phone shows. */
+  inputMode?: 'decimal' | 'numeric' | 'text'
   bare?: boolean
 }
 
 /**
- * The row that the three number fields share.
+ * The row that every field which turns text into a number shares.
  */
-function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWidth, value, onChange, onProblem, symbol, isWhole, bare, read, write }: TypedRowProps) {
+export function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWidth, value, onChange, onProblem, symbol, inputMode = 'decimal', bare, read, write }: TypedRowProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const { text, found, type, leave, check } = useTypedText({ value, onChange, onProblem, read, write })
@@ -196,7 +196,7 @@ function TypedRow({ label, problem, hint, suffix, placeholder, disabled, labelWi
         id={id}
         ref={input}
         type="text"
-        inputMode={isWhole ? 'numeric' : 'decimal'}
+        inputMode={inputMode}
         autoComplete="off"
         value={text}
         placeholder={placeholder}
@@ -288,7 +288,7 @@ export function PercentField({ decimals = 2, max = 100, suffix = '%', ...row }: 
     return { value: null, problem: `Type a percentage from 0 to ${write(max)}.` }
   }
 
-  return <TypedRow {...row} suffix={suffix} isWhole={decimals === 0} read={read} write={write} />
+  return <TypedRow {...row} suffix={suffix} inputMode={decimals === 0 ? 'numeric' : 'decimal'} read={read} write={write} />
 }
 
 /**
@@ -321,5 +321,5 @@ export function NumberField({ decimals = 0, min, max, ...row }: NumberFieldProps
     return fits ? { value, problem: null } : { value: null, problem: explain(value) }
   }
 
-  return <TypedRow {...row} isWhole={decimals === 0} read={read} write={write} />
+  return <TypedRow {...row} inputMode={decimals === 0 ? 'numeric' : 'decimal'} read={read} write={write} />
 }

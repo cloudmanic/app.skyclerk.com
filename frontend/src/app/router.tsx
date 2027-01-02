@@ -101,6 +101,10 @@ export const routes: RouteObject[] = [
               },
               { path: 'time', lazy: screen(() => import('../features/time/TimeScreen'), (m) => m.TimeScreen) },
               { path: 'projects', lazy: screen(() => import('../features/projects/ProjectsScreen'), (m) => m.ProjectsScreen) },
+              { path: 'projects/new', lazy: screen(() => import('../features/projects/ProjectEditorScreen'), (m) => m.ProjectEditorScreen) },
+              { path: 'projects/:id/edit', lazy: screen(() => import('../features/projects/ProjectEditorScreen'), (m) => m.ProjectEditorScreen) },
+              // A project has no page of its own yet, and its form shows everything there is to see.
+              { path: 'projects/:id', element: <Moved to="/projects/:id/edit" /> },
               { path: 'invoices', lazy: screen(() => import('../features/invoices/InvoicesScreen'), (m) => m.InvoicesScreen) },
               {
                 path: 'snapclerk',

@@ -125,6 +125,15 @@ describe('TextField', () => {
     expect(onChange).toHaveBeenCalledTimes(4)
   })
 
+  it('reads out its help, or what is wrong, with the field', () => {
+    const { rerender } = render(<TextField label="Company" value="" onChange={() => {}} />)
+    expect(screen.getByLabelText('Company')).not.toHaveAttribute('aria-describedby')
+    rerender(<TextField label="Company" value="" onChange={() => {}} hint="As it should appear on invoices." />)
+    expect(screen.getByLabelText('Company')).toHaveAccessibleDescription('As it should appear on invoices.')
+    rerender(<TextField label="Company" value="" onChange={() => {}} problem="The name field is required." />)
+    expect(screen.getByLabelText('Company')).toHaveAccessibleDescription('The name field is required.')
+  })
+
   it.each<[TextKind, string, string | null]>([
     ['text', 'text', null],
     ['name', 'text', null],
@@ -260,6 +269,14 @@ describe('NoteField', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Too long.')
   })
 
+  it('ties what is wrong to the text area, and can be switched off', () => {
+    const { rerender } = render(<NoteField value="" onChange={() => {}} problem="These notes are too long." />)
+    expect(screen.getByLabelText('Note')).toBeInvalid()
+    expect(screen.getByLabelText('Note')).toHaveAccessibleDescription('These notes are too long.')
+    rerender(<NoteField value="" onChange={() => {}} disabled />)
+    expect(screen.getByLabelText('Note')).toBeDisabled()
+  })
+
   it('grows with what is typed, up to a limit', () => {
     let contentHeight = 48
     vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(() => contentHeight)
@@ -331,6 +348,7 @@ describe('SearchField', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('searchbox')).toHaveValue('')
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    expect(screen.getByRole('searchbox')).toHaveFocus()
   })
 
   it('takes the keyboard when asked', () => {
@@ -469,6 +487,13 @@ describe('PickerRow', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Category name is required.')
   })
 
+  it('can be found by a form that looks for what is wrong', () => {
+    const { rerender } = render(<PickerRow label="Client" value="" onClick={() => {}} problem="Choose a client." />)
+    expect(screen.getByRole('button')).toHaveAttribute('data-invalid', 'true')
+    rerender(<PickerRow label="Client" value="Acme" onClick={() => {}} />)
+    expect(screen.getByRole('button')).not.toHaveAttribute('data-invalid')
+  })
+
   it('does not submit the form it is in', async () => {
     const onSubmit = vi.fn()
     render(
@@ -511,6 +536,33 @@ describe('DateField', () => {
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } })
     expect(onChange).toHaveBeenCalledWith('2026-12-29')
     expect(onChange).toHaveBeenCalledWith(toDayString(new Date()))
+  })
+
+  it('can be left blank, with words of its own, and cleared again', async () => {
+    const onChange = vi.fn()
+    render(<Held start="2026-12-23" onChange={onChange}>{(value, set) => <DateField label="Starts" value={value} onChange={set} canBeBlank placeholder="Not set" />}</Held>)
+    await userEvent.click(screen.getByRole('button', { name: 'Clear Starts' }))
+    expect(onChange).toHaveBeenLastCalledWith('')
+    expect(screen.getByText('Not set')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear Starts' })).toBeNull()
+    expect(screen.getByLabelText('Starts')).toHaveFocus()
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2026-12-24' } })
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '' } })
+    expect(onChange).toHaveBeenLastCalledWith('')
+  })
+
+  it('ties its help and its problem to the field', () => {
+    const { rerender } = render(<DateField value="" onChange={() => {}} hint="For your own planning." />)
+    expect(screen.getByLabelText('Date')).toHaveAccessibleDescription('For your own planning.')
+    rerender(<DateField value="" onChange={() => {}} hint="For your own planning." problem="Choose a day." />)
+    expect(screen.getByLabelText('Date')).toBeInvalid()
+    expect(screen.getByLabelText('Date')).toHaveAccessibleDescription('Choose a day.')
+  })
+
+  it('cannot be changed or cleared when disabled', () => {
+    render(<DateField value="2026-12-23" onChange={() => {}} canBeBlank disabled />)
+    expect(screen.getByLabelText('Date')).toBeDisabled()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('takes another label, the first and last day allowed, and a problem', () => {

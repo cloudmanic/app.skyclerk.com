@@ -836,18 +836,19 @@ func TestQueryProjects01(t *testing.T) {
 		BudgetByNone:         "0 0",
 		BudgetByProjectHours: "500 0",
 		BudgetByProjectFees:  "0 600",
-		BudgetByTaskHours:    "10 0",
+		BudgetByTaskHours:    "15 0",
 		BudgetByTaskFees:     "0 70",
 		BudgetByPersonHours:  "3000 0",
 	}
 	ids := map[uint]string{}
+	no := false
 
 	for budgetBy, size := range budgets {
 		draft := s.draft(budgetBy)
 		draft.Project.BudgetBy, draft.Project.BudgetSeconds, draft.Project.BudgetCents = budgetBy, 500, 600
 		draft.Tasks = []ProjectTaskInput{
 			{TaskId: s.design.Id, BudgetSeconds: cents(10), BudgetCents: cents(70)},
-			{TaskId: s.meetings.Id},
+			{TaskId: s.meetings.Id, Billable: &no, BudgetSeconds: cents(5), BudgetCents: cents(7)},
 			{TaskId: s.writing.Id, BudgetSeconds: cents(100), BudgetCents: cents(100)},
 		}
 		draft.Members = []ProjectMemberInput{{UserId: sam.Id, BudgetSeconds: cents(1000)}, {UserId: s.owner.Id, BudgetSeconds: cents(2000)}}

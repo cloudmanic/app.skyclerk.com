@@ -177,6 +177,100 @@ export interface Task {
   client_uuid: string | null
 }
 
+/** How a client pays for a project: by the hour, one fee, or nothing. */
+export type ProjectType = 'time_materials' | 'fixed_fee' | 'non_billable'
+
+/** Where the rate of an hour comes from. */
+export type BillBy = 'none' | 'project' | 'task' | 'person'
+
+/** What the work on a project is measured against. */
+export type BudgetBy = 'none' | 'project_hours' | 'project_fees' | 'task_hours' | 'task_fees' | 'person_hours'
+
+/** A task on a project, with the settings it has there. */
+export interface ProjectTask {
+  task_id: number
+  name: string
+  billable: boolean
+  /** Used when the project bills by task. 0 is no rate. */
+  rate_cents: number
+  /** Null is not counted, and 0 is over from the first second. */
+  budget_seconds: number | null
+  budget_cents: number | null
+  /** False when the task is archived in the business. */
+  is_active: boolean
+  has_time: boolean
+}
+
+/** A person with a rate or hours of their own on a project. Everybody else can track time there too. */
+export interface ProjectMember {
+  user_id: number
+  name: string
+  /** Null is the person's own rate in the business, and 0 is free. */
+  rate_cents: number | null
+  /** Null is not counted, and 0 is over from the first second. */
+  budget_seconds: number | null
+}
+
+/** What a project and its row in a list share. */
+interface ProjectBase {
+  id: number
+  /** The client by the name it goes by. */
+  client: { id: number; name: string }
+  name: string
+  code: string
+  /** The two days for planning, as "2027-01-11" or blank. They never stop anybody from tracking time. */
+  starts_on: string
+  ends_on: string
+  type: ProjectType
+  bill_by: BillBy
+  rate_cents: number
+  /** The price of a fixed fee. 0 is not decided yet. */
+  fee_cents: number
+  budget_by: BudgetBy
+  budget_seconds: number
+  budget_cents: number
+  /** True when the budget starts again on the 1st of each month. */
+  budget_is_monthly: boolean
+  active_task_count: number
+  archived_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * A project in a list. Its budget is the size of the whole: the sum of the parts for a budget of each task or person,
+ * and the fee for a fixed fee without an amount of its own.
+ */
+export interface ProjectRow extends ProjectBase {
+  /** The time of everybody in the month that was asked for. */
+  month_seconds: number
+  unbilled_cents: number
+}
+
+/**
+ * A project with everything about it. An amount that its type or its budget does not use is kept all the same, so look
+ * at `type`, `bill_by` or `budget_by` before using one.
+ */
+export interface Project extends ProjectBase {
+  /** For the business only. */
+  notes: string
+  fee_schedule: string
+  /** Whether time that nobody pays for counts in a budget of hours. */
+  budget_includes_non_billable: boolean
+  budget_includes_expenses: boolean
+  budget_alert_enabled: boolean
+  /** How much of the budget is used when the email goes out. */
+  budget_alert_percent: number
+  tasks: ProjectTask[]
+  /** Tasks that were taken off the project and have time. */
+  removed_tasks: Array<Pick<ProjectTask, 'task_id' | 'name'>>
+  members: ProjectMember[]
+  /** How many entries of time it has, how many of those are on an invoice, and how many invoices it has. */
+  usage: { time_entries: number; invoiced_entries: number; invoices: number }
+  /** The id that the app gave the project before it was sent. */
+  client_uuid: string | null
+}
+
 /** A stored file, such as a receipt. */
 export interface StoredFile {
   id: number

@@ -1238,7 +1238,8 @@ func fillProjectFigures(db Datastore, accountId uint, rows []ProjectRow, today d
 		return found, nil
 	}
 
-	tasks, err := load(`SELECT pt.project_id, COUNT(*) AS tasks, COALESCE(SUM(pt.budget_seconds), 0) AS seconds, COALESCE(SUM(pt.budget_cents), 0) AS cents
+	// Time on a task that is not billable is worth nothing, so an amount kept for it is no part of the budget.
+	tasks, err := load(`SELECT pt.project_id, COUNT(*) AS tasks, COALESCE(SUM(pt.budget_seconds), 0) AS seconds, COALESCE(SUM(CASE WHEN pt.billable THEN pt.budget_cents END), 0) AS cents
 		FROM project_tasks pt
 		JOIN tasks t ON t.id = pt.task_id
 		WHERE pt.account_id = ? AND pt.project_id IN (?) AND pt.archived_at IS NULL AND t.archived_at IS NULL
