@@ -439,4 +439,48 @@ func TestDeleteTask01(t *testing.T) {
 	expectReply(t, s.call(s.owner, "GET", "/33/tasks/-5", ""), 400, `{"code":"invalid_parameter","error":"The id in the address must be a whole number."}`)
 }
 
+//
+// TestAddTaskToProjects01 - the reply counts what changed, and the counts of the task follow, in the list too.
+//
+func TestAddTaskToProjects01(t *testing.T) {
+	s := newProjectsTest(t)
+	first := s.add("First", "")
+	s.add("Second", "")
+	s.add("Third", fmt.Sprintf(`,"tasks":[{"task_id":%d}]`, s.writing))
+	s.send(200, "POST", fmt.Sprintf("/projects/%d/archive", s.add("Old", "")), "")
+	s.track(first, s.design, nil)
+	path := fmt.Sprintf("/tasks/%d", s.writing)
+
+	// counts returns the three counts of a task in an object.
+	counts := func(task gjson.Result) string {
+		return fmt.Sprint(task.Get("active_project_count"), task.Get("missing_project_count"), task.Get("time_entry_count"))
+	}
+
+	st.Expect(t, counts(s.send(200, "GET", path, "")), "1 2 0")
+	st.Expect(t, s.send(200, "POST", path+"/add-to-projects", "").Raw, `{"added":2,"restored":0,"unchanged":1}`)
+	st.Expect(t, s.send(200, "POST", path+"/add-to-projects", "").Raw, `{"added":0,"restored":0,"unchanged":3}`)
+	st.Expect(t, counts(s.send(200, "GET", path, "")), "3 0 0")
+	st.Expect(t, counts(s.send(200, "GET", "/tasks", "").Get("#(name==Design)")), "2 1 1")
+	st.Expect(t, counts(s.send(200, "PUT", path, `{"name":"Copy","billable_by_default":true,"default_rate_cents":0,"is_default":false}`)), "3 0 0")
+
+	archived := s.send(200, "POST", path+"/archive", "")
+	st.Expect(t, counts(archived), "3 0 0")
+	st.Expect(t, s.send(409, "POST", path+"/add-to-projects", "").Raw, `{"code":"task_archived","error":"This task is archived. Restore it first."}`)
+	st.Expect(t, s.send(404, "POST", "/tasks/999999/add-to-projects", "").Raw, noSuchTask)
+}
+
+//
+// TestDeleteTask02 - a task with time answers 409, and one without leaves its projects.
+//
+func TestDeleteTask02(t *testing.T) {
+	s := newProjectsTest(t)
+	id := s.add("Website", "")
+	s.track(id, s.design, nil)
+
+	st.Expect(t, s.send(409, "DELETE", fmt.Sprintf("/tasks/%d", s.design), "").Raw,
+		`{"code":"in_use","details":{"time_entries":1},"error":"This task has tracked time, so it can only be archived."}`)
+	s.send(204, "DELETE", fmt.Sprintf("/tasks/%d", s.admin), "")
+	st.Expect(t, s.send(200, "GET", fmt.Sprintf("/projects/%d", id), "").Get("tasks.#.name").Raw, `["Design"]`)
+}
+
 /* End File */

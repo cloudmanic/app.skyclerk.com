@@ -151,6 +151,21 @@ func (t *DB) GetMemberRole(accountId uint, userId uint) (string, error) {
 }
 
 //
+// GetOwnerRate returns the default rate of the owner, which is what a new project starts with. It is 0 when the owner
+// has not set one.
+//
+func (t *DB) GetOwnerRate(accountId uint) (int64, error) {
+	rates := []int64{}
+	err := t.New().Model(&AccountMember{}).Where("account_id = ? AND role = ?", accountId, RoleOwner).Limit(1).Pluck("default_rate_cents", &rates).Error
+
+	if err != nil || len(rates) == 0 {
+		return 0, err
+	}
+
+	return rates[0], nil
+}
+
+//
 // GetUsersWhoSeeBooks returns the people who can open a business, without those who only track time. Emails
 // about receipts go to them, because a receipt shows what the business spends.
 //

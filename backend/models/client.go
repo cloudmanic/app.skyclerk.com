@@ -105,17 +105,71 @@ func (u ContactUse) CheckUnmark() error {
 func (t *DB) GetContactUse(accountId uint, contactId uint) (ContactUse, error) {
 	use := ContactUse{}
 
-	// Projects, time and invoices have no tables yet, so they stay at 0. Count them here.
+	// Invoices have no table yet, so they stay at 0. Count them here.
 	err := t.New().Model(&Ledger{}).Where("LedgerAccountId = ? AND LedgerContactId = ?", accountId, contactId).Count(&use.LedgerEntries).Error
 
-	return use, err
+	if err != nil {
+		return ContactUse{}, err
+	}
+
+	projects := []Project{}
+
+	if err := t.New().Select("id, name, archived_at").Where("account_id = ? AND contact_id = ?", accountId, contactId).Order("id").Find(&projects).Error; err != nil {
+		return ContactUse{}, err
+	}
+
+	use.Projects = len(projects)
+
+	for _, project := range projects {
+		if project.ArchivedAt == nil {
+			use.ActiveProjects = append(use.ActiveProjects, ProjectRef{Id: project.Id, Name: project.Name})
+		}
+	}
+
+	// Time belongs to a project, and only through that to a client.
+	err = t.New().Model(&TimeEntry{}).
+		Where("account_id = ? AND project_id IN (SELECT id FROM projects WHERE account_id = ? AND contact_id = ?)", accountId, accountId, contactId).
+		Count(&use.TimeEntries).Error
+
+	if err != nil {
+		return ContactUse{}, err
+	}
+
+	return use, nil
 }
 
 //
 // FillClientFigures fills the figures of a whole page of clients, with one grouped query for each figure.
 //
 func (t *DB) FillClientFigures(accountId uint, clients []Client) error {
-	// Projects, time and invoices have no tables yet, so every figure is 0. Fill them here.
+	if len(clients) == 0 {
+		return nil
+	}
+
+	// A page can hold every contact of the business, which is more ids than one statement takes. So this counts the
+	// projects of all clients.
+	counts := []struct {
+		ContactId uint
+		Projects  int
+	}{}
+
+	err := t.New().Raw("SELECT contact_id, COUNT(*) AS projects FROM projects WHERE account_id = ? AND archived_at IS NULL GROUP BY contact_id", accountId).Scan(&counts).Error
+
+	if err != nil {
+		return err
+	}
+
+	active := map[uint]int{}
+
+	for _, row := range counts {
+		active[row.ContactId] = row.Projects
+	}
+
+	for key, client := range clients {
+		clients[key].ActiveProjectCount = active[client.Id]
+	}
+
+	// The amounts stay at 0. Fill them here when something calculates unbilled work and when there are invoices.
 	return nil
 }
 

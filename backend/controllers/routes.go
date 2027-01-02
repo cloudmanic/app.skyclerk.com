@@ -108,6 +108,19 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.DELETE("/:account/tasks/:id", t.DeleteTask)
 		admin.POST("/:account/tasks/:id/archive", t.ArchiveTask)
 		admin.POST("/:account/tasks/:id/restore", t.RestoreTask)
+		admin.POST("/:account/tasks/:id/add-to-projects", t.AddTaskToProjects)
+
+		// Projects
+		admin.GET("/:account/projects", t.GetProjects)
+		admin.GET("/:account/projects/:id", t.GetProject)
+		admin.POST("/:account/projects", t.CreateProject)
+		admin.PUT("/:account/projects/:id", t.UpdateProject)
+		admin.DELETE("/:account/projects/:id", t.DeleteProject)
+		admin.PUT("/:account/projects/:id/tasks", t.UpdateProjectTasks)
+		admin.PUT("/:account/projects/:id/members", t.UpdateProjectMembers)
+		admin.POST("/:account/projects/:id/archive", t.ArchiveProject)
+		admin.POST("/:account/projects/:id/restore", t.RestoreProject)
+		admin.POST("/:account/projects/:id/duplicate", t.DuplicateProject)
 
 		// Files
 		admin.POST("/:account/files", t.CreateFile)

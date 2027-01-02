@@ -12,6 +12,7 @@ import (
 	"math/rand"
 	"time"
 
+	"app.skyclerk.com/backend/library/day"
 	"app.skyclerk.com/backend/library/helpers"
 	"app.skyclerk.com/backend/models"
 )
@@ -236,6 +237,51 @@ func GetRandomTask(accountId int64) models.Task {
 	}
 
 	return task
+}
+
+//
+// GetRandomProject returns a project that is billed by the hour. Its name has random letters, because a client has
+// each name only once among its active projects. It has no tasks, so nobody can track time to it.
+//
+func GetRandomProject(accountId int64, contactId uint) models.Project {
+	rates := []int64{6500, 9000, 11000, 15000}
+	name := []string{"Website refresh", "Brand guide", "Annual report", "Care plan", "Photo library"}
+
+	project := models.Project{
+		AccountId:                 uint(accountId),
+		ContactId:                 contactId,
+		Name:                      name[rand.Intn(len(name))] + " " + helpers.RandStr(8),
+		Type:                      models.ProjectTimeMaterials,
+		BillBy:                    models.BillByProject,
+		RateCents:                 rates[rand.Intn(len(rates))],
+		BudgetBy:                  models.BudgetByNone,
+		BudgetIncludesNonBillable: true,
+		BudgetAlertPercent:        models.DefaultBudgetAlertPercent,
+		FeeSchedule:               models.FeeScheduleSingle,
+	}
+
+	return project
+}
+
+//
+// GetRandomTimeEntry returns finished, billable time of one person that is on no invoice.
+//
+func GetRandomTimeEntry(accountId int64, userId uint, projectId uint, taskId uint) models.TimeEntry {
+	seconds := int64(rand.Intn(16)+1) * 15 * 60
+
+	entry := models.TimeEntry{
+		AccountId:      uint(accountId),
+		UserId:         userId,
+		ProjectId:      projectId,
+		TaskId:         taskId,
+		Date:           day.Day("2027-01-04").AddDays(rand.Intn(28)),
+		Seconds:        seconds,
+		RoundedSeconds: seconds,
+		Billable:       true,
+		RateCents:      11000,
+	}
+
+	return entry
 }
 
 //

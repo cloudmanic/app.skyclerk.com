@@ -16,13 +16,14 @@ import (
 	"github.com/mattn/go-sqlite3"
 
 	"app.skyclerk.com/backend/library/apperr"
-	"app.skyclerk.com/backend/library/day"
 )
 
 const (
 	maxTasks      = 500
 	maxTaskName   = 255
 	taskNameTaken = "You already have a task with this name."
+
+	taskArchivedMessage = "This task is archived. Restore it first."
 )
 
 // taskNameIndex is the unique index on the name of a task. It is written as SQL because a GORM tag cannot make
@@ -46,18 +47,18 @@ type Task struct {
 	ClientUuid        *string    `gorm:"type:varchar(36);unique_index:idx_tasks_client_uuid" json:"client_uuid"`
 }
 
-// TaskUse says what refers to a task.
+// TaskUse says what refers to a task. Entries that were deleted do not count.
 type TaskUse struct {
 	TimeEntries    int
 	ActiveProjects int
 	RunningTimers  []TimerRef
 }
 
-// TimerRef is a running timer as a refusal shows it, so that the reader knows whom to ask to stop it.
-type TimerRef struct {
-	TimeEntryId uint    `json:"time_entry_id"`
-	User        UserRef `json:"user"`
-	Date        day.Day `json:"date"`
+// TaskCounts are the figures of a task in a list.
+type TaskCounts struct {
+	ActiveProjects  int // Active projects that have the task
+	MissingProjects int // Active projects that do not, which AddTaskToActiveProjects would change
+	TimeEntries     int
 }
 
 // UserRef is the small copy of a person that other rows carry.
@@ -111,11 +112,62 @@ func (t *DB) GetDefaultTasks(accountId uint) ([]Task, error) {
 }
 
 //
-// GetTaskUse says what refers to a task. Deleting and archiving ask only here whether they may go on. No table
-// points to a task, so nothing does.
+// GetTaskUse says what refers to a task. Deleting and archiving ask only here whether they may go on.
 //
 func (t *DB) GetTaskUse(accountId uint, id uint) (TaskUse, error) {
-	return TaskUse{RunningTimers: []TimerRef{}}, nil
+	counts, err := t.GetTaskCounts(accountId, []uint{id})
+
+	if err != nil {
+		return TaskUse{}, err
+	}
+
+	timers, err := findTimers(t, accountId, "e.task_id = ?", id)
+
+	if err != nil {
+		return TaskUse{}, err
+	}
+
+	return TaskUse{
+		TimeEntries:    counts[id].TimeEntries,
+		ActiveProjects: counts[id].ActiveProjects,
+		RunningTimers:  timerRefs(timers),
+	}, nil
+}
+
+//
+// GetTaskCounts returns the figures of a whole page of tasks, by the id of the task, with one query.
+//
+func (t *DB) GetTaskCounts(accountId uint, ids []uint) (map[uint]TaskCounts, error) {
+	sql := `SELECT t.id,
+			(SELECT COUNT(*) FROM project_tasks pt JOIN projects p ON p.id = pt.project_id
+				WHERE pt.task_id = t.id AND pt.account_id = ? AND pt.archived_at IS NULL AND p.archived_at IS NULL) AS active_projects,
+			(SELECT COUNT(*) FROM projects WHERE account_id = ? AND archived_at IS NULL) AS all_projects,
+			(SELECT COUNT(*) FROM time_entries e
+				WHERE e.task_id = t.id AND e.account_id = ? AND e.deleted_at IS NULL) AS time_entries
+		FROM tasks t WHERE t.account_id = ? AND t.id IN (?)`
+
+	rows := []struct {
+		Id             uint
+		ActiveProjects int
+		AllProjects    int
+		TimeEntries    int
+	}{}
+
+	if err := t.New().Raw(sql, accountId, accountId, accountId, accountId, ids).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	counts := map[uint]TaskCounts{}
+
+	for _, row := range rows {
+		counts[row.Id] = TaskCounts{
+			ActiveProjects:  row.ActiveProjects,
+			MissingProjects: row.AllProjects - row.ActiveProjects,
+			TimeEntries:     row.TimeEntries,
+		}
+	}
+
+	return counts, nil
 }
 
 //
@@ -242,8 +294,8 @@ func (t *DB) RestoreTask(accountId uint, id uint) error {
 }
 
 //
-// DeleteTaskByAccountAndId removes a task for good. It is refused when the task has time, because that time would
-// lose its name.
+// DeleteTaskByAccountAndId removes a task for good, also from every project. It is refused when the task has time,
+// because that time would lose its name.
 //
 func (t *DB) DeleteTaskByAccountAndId(accountId uint, id uint) error {
 	return t.Transaction(func(tx Datastore) error {
@@ -261,11 +313,30 @@ func (t *DB) DeleteTaskByAccountAndId(accountId uint, id uint) error {
 			return err
 		}
 
+		// A client that stays in step must see that the task list of these projects is shorter.
+		err = tx.New().Exec(`UPDATE projects SET updated_at = ? WHERE account_id = ? AND id IN (
+			SELECT project_id FROM project_tasks WHERE account_id = ? AND task_id = ? AND archived_at IS NULL)`, time.Now(), accountId, accountId, id).Error
+
+		if err != nil {
+			return err
+		}
+
+		if err := tx.New().Where("account_id = ? AND task_id = ?", accountId, id).Delete(&ProjectTask{}).Error; err != nil {
+			return err
+		}
+
 		return tx.New().Where("account_id = ? AND id = ?", accountId, id).Delete(&Task{}).Error
 	})
 }
 
 // ------------------ Helper Functions --------------------- //
+
+//
+// taskArchived is the refusal to use an archived task for something new.
+//
+func taskArchived() error {
+	return apperr.Conflict(apperr.CodeTaskArchived, taskArchivedMessage)
+}
 
 //
 // refuseArchive returns the refusal when a task with this use cannot be archived, and nil when it can.

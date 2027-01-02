@@ -110,7 +110,7 @@ A field inside a list is named by its path, counted from 0: `lines.2.description
 
 ```json
 {
-  "error": "This project has tracked time, so it can only be archived.",
+  "error": "This project has tracked time or invoices, so it can only be archived.",
   "code": "in_use",
   "details": { "time_entries": 42, "invoices": 3 }
 }
@@ -136,6 +136,11 @@ Codes that many endpoints use:
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 409 | `owner_required` | The change would leave the business without its owner |
 | 409 | `timer_running` | A timer is running on the row. Stop it first |
+| 409 | `project_archived` | The project is archived. Restore it first |
+| 409 | `task_archived` | The task is archived. Restore it first |
+| 409 | `client_archived` | The client is archived. Restore it first |
+| 409 | `has_invoices` | The project has invoices, and the change would make them wrong |
+| 422 | `task_not_on_project` | The task is not on the project, or was removed from it |
 | 429 | `too_many_requests` | Too many calls in a short time. Wait and try again |
 | 500 | `server_error` | A fault on our side |
 
@@ -448,7 +453,7 @@ answers 400 `{"error": "Contact not found."}`, and a wrong field or wrong JSON a
 - `archived_at` is set for an archived client. A contact that is not a client never has it.
 - `active_project_count` is the number of projects that are not archived. `unbilled_cents` is work that is on no
   invoice yet, `outstanding_cents` is what is due on open invoices, and `late_cents` is the part of it that is past its
-  due date. They are 0 until projects, time and invoices are built.
+  due date. These three amounts are 0 until they can be calculated.
 
 #### `GET /contacts`
 
@@ -606,7 +611,7 @@ it. Every business starts with six tasks: Consulting, Design, Development, Meeti
 - `GET PUT DELETE /tasks/:id`
 - `POST /tasks/:id/archive`
 - `POST /tasks/:id/restore`
-- `POST /tasks/:id/add-to-projects` — not built yet
+- `POST /tasks/:id/add-to-projects`
 
 Who: owner and admin, for every call.
 
@@ -647,8 +652,8 @@ With `updated_since`, also send `status=all`, or you will not see which task was
   change counts from the next time the task is added, and changes no project and no time. A rate of 0 is no rate.
 - `is_default` puts the task on every new project.
 - `active_project_count` is the number of active projects that use the task, and `missing_project_count` the number
-  that do not. A task with a `time_entry_count` above 0 cannot be deleted, only archived. All three are 0 until
-  projects are built.
+  that do not, which is what `add-to-projects` changes. A task with a `time_entry_count` above 0 cannot be deleted,
+  only archived.
 
 #### `GET /tasks/:id`
 
@@ -668,7 +673,7 @@ The reply is 200 with one task, archived or not.
 
 Only `name` is required. Without the others, `billable_by_default` is `true`, `default_rate_cents` is 0 and
 `is_default` is `false`. The reply is 201 with the task, or 200 for a repeated `client_uuid`. A new task is on no
-project.
+project. To put it on the present ones, call `add-to-projects` afterwards.
 
 #### `PUT /tasks/:id`
 
@@ -680,9 +685,23 @@ An archived task can be changed too. A new name shows everywhere at once, also o
 No body. The reply is 200 with the task. A second call changes nothing. Archiving hides the task from every picker
 and from new projects. Restoring brings it back on every project that had it.
 
+#### `POST /tasks/:id/add-to-projects`
+
+No body. Puts the task on every active project. The reply is 200 with the number of projects:
+
+```json
+{ "added": 5, "restored": 1, "unchanged": 2 }
+```
+
+| Result | The project |
+|---|---|
+| `added` | It did not have the task. It gets it with the task's `billable_by_default` and `default_rate_cents`, and no budget |
+| `restored` | The task was removed from it earlier. It is back with the settings it had there |
+| `unchanged` | It has the task already. Nothing changes |
+
 #### `DELETE /tasks/:id`
 
-The reply is 204. The row is gone for good, so a repeat of its create makes a new task. A business that deletes all
+The reply is 204. The task is taken off every project. The row is gone for good, so a repeat of its create makes a new task. A business that deletes all
 of its tasks gets the first six again when the server starts the next time. One that archives them does not.
 
 #### Errors
@@ -714,15 +733,327 @@ case are the same. An archived task keeps its name, and the message then says to
 
 ### Projects
 
-- `GET POST /projects` — not built yet
-- `GET PUT DELETE /projects/:id` — not built yet
-- `POST /projects/:id/archive` — not built yet
-- `POST /projects/:id/restore` — not built yet
-- `POST /projects/:id/duplicate` — not built yet
-- `PUT /projects/:id/tasks` — not built yet
-- `PUT /projects/:id/members` — not built yet
+A project is a piece of work for one client, with its own tasks, rates and budget. Time is always tracked to a project
+and a task. Everybody in the business can track time to every active project; nobody is assigned.
+
+- `GET POST /projects`
+- `GET PUT DELETE /projects/:id`
+- `PUT /projects/:id/tasks`
+- `PUT /projects/:id/members`
+- `POST /projects/:id/archive`
+- `POST /projects/:id/restore`
+- `POST /projects/:id/duplicate`
 - `POST /projects/:id/reprice` — not built yet
 - `GET /projects/:id/summary` — not built yet
+
+Who: owner and admin, for every call. A project holds rates and fees, so a `member` cannot read one.
+
+| `type` | How the client pays |
+|---|---|
+| `time_materials` | By the hour: hours times a rate |
+| `fixed_fee` | One agreed price, `fee_cents`, whatever time it takes |
+| `non_billable` | Nobody pays |
+
+| `bill_by` | Where the rate of an hour comes from |
+|---|---|
+| `none` | The rate is 0. The only choice for `non_billable` |
+| `project` | `rate_cents` of the project |
+| `task` | `rate_cents` in the row of the task |
+| `person` | `rate_cents` in the row of the person, or else their default rate in the business |
+
+| `budget_by` | What the work is measured against |
+|---|---|
+| `none` | No budget |
+| `project_hours` | `budget_seconds` of the project |
+| `project_fees` | `budget_cents` of the project. On a `fixed_fee` project, 0 means the fee |
+| `task_hours` | `budget_seconds` in the row of each task |
+| `task_fees` | `budget_cents` in the row of each task |
+| `person_hours` | `budget_seconds` in the row of each person |
+
+An amount that does not apply is kept and has no effect. So look at `type`, `bill_by` or `budget_by` before you use one.
+
+#### The project object
+
+Every endpoint for one project returns it.
+
+```json
+{
+  "id": 5,
+  "client": { "id": 14, "name": "Acme Studio" },
+  "name": "Website refresh",
+  "code": "WEB",
+  "notes": "Launch before the spring fair.",
+  "starts_on": "2027-01-11",
+  "ends_on": "",
+  "type": "time_materials",
+  "bill_by": "project",
+  "rate_cents": 11000,
+  "fee_cents": 0,
+  "fee_schedule": "single",
+  "budget_by": "project_hours",
+  "budget_seconds": 144000,
+  "budget_cents": 0,
+  "budget_is_monthly": false,
+  "budget_includes_non_billable": true,
+  "budget_includes_expenses": false,
+  "budget_alert_enabled": true,
+  "budget_alert_percent": 80,
+  "tasks": [
+    {
+      "task_id": 26,
+      "name": "Admin",
+      "billable": false,
+      "rate_cents": 0,
+      "budget_seconds": null,
+      "budget_cents": null,
+      "is_active": true,
+      "has_time": false
+    },
+    {
+      "task_id": 22,
+      "name": "Design",
+      "billable": true,
+      "rate_cents": 11000,
+      "budget_seconds": null,
+      "budget_cents": null,
+      "is_active": true,
+      "has_time": true
+    }
+  ],
+  "removed_tasks": [
+    { "task_id": 21, "name": "Consulting" }
+  ],
+  "members": [
+    { "user_id": 142, "name": "Sam Ortiz", "rate_cents": 9000, "budget_seconds": null }
+  ],
+  "active_task_count": 2,
+  "usage": { "time_entries": 42, "invoiced_entries": 30, "invoices": 0 },
+  "budget": null,
+  "archived_at": null,
+  "created_by": { "id": 109, "name": "Jane Baker" },
+  "client_uuid": "4e0f8a52-8b0c-4f0e-9a55-0d6d3a1f7b10",
+  "created_at": "2027-01-04T19:02:10Z",
+  "updated_at": "2027-01-09T09:02:31Z"
+}
+```
+
+- `notes` are for the business only. Never show them to the client.
+- `starts_on` and `ends_on` are for information. They never stop anybody from tracking.
+- `tasks` are sorted by name. `is_active` is false for a task that is archived in the business; it comes back by itself
+  when the task is restored. `has_time` says that removing the task keeps its row.
+- In a row of `tasks` and `members`, a budget of `null` is no budget, and a budget of 0 is over from the first second.
+  In `members`, a rate of `null` is the person's default rate, and 0 is free.
+- `removed_tasks` were removed from the project and have time. They are not in `tasks`, so `tasks` can be sent back as it
+  came.
+- `members` has only people with their own rate or hours budget here. It says nothing about who may track. People who
+  left the business keep their row.
+- `usage` counts the time entries, those of them that are on an invoice, and the invoices. `invoices` is 0 until
+  invoices are built.
+- `budget` is `null` until the spent and left amounts can be calculated.
+- `created_by` is `null` when nobody is known to have made the project.
+
+#### `GET /projects`
+
+The parameters of [Lists](#lists), and:
+
+| Parameter | Default | Values |
+|---|---|---|
+| `status` | `active` | `active`, `archived`, `all` |
+| `client_id` | none | One client, or several separated by commas |
+| `type` | none | `time_materials`, `fixed_fee`, `non_billable` |
+| `order` | `client` | `client`, `name`, `id`, `created_at`, `updated_at` |
+| `sort` | `asc` | `asc`, `desc` |
+| `search` | none | Project name, code, and the client's company, first and last name |
+| `today` | Today in the time zone of the business | A day. `month_seconds` covers its month |
+
+With `updated_since`, also send `status=all`, or you will not see which project was archived. `client` sorts by the name
+of the client and then of the project, and `sort` turns both around. The projects of two clients with the same name do
+not mix.
+
+```json
+[
+  {
+    "id": 5,
+    "client": { "id": 14, "name": "Acme Studio" },
+    "name": "Website refresh",
+    "code": "WEB",
+    "starts_on": "2027-01-11",
+    "ends_on": "",
+    "type": "time_materials",
+    "bill_by": "project",
+    "rate_cents": 11000,
+    "fee_cents": 0,
+    "budget_by": "project_hours",
+    "budget_seconds": 144000,
+    "budget_cents": 0,
+    "budget_is_monthly": false,
+    "active_task_count": 2,
+    "month_seconds": 153000,
+    "unbilled_cents": 0,
+    "budget": null,
+    "archived_at": null,
+    "created_at": "2027-01-04T19:02:10Z",
+    "updated_at": "2027-01-09T09:02:31Z"
+  }
+]
+```
+
+- `budget_seconds` and `budget_cents` are the size of the budget here, and not the stored fields: the sum of the parts
+  for `task_hours`, `task_fees` and `person_hours`, the fee for a `fixed_fee` project whose budget in money has no amount
+  of its own, and 0 when `budget_by` does not use them. Only active tasks count.
+- `month_seconds` is the rounded time of everybody in the month, billable or not.
+- `unbilled_cents` is always 0 and `budget` always `null`, until they can be calculated.
+
+#### `GET /projects/:id`
+
+The reply is 200 with the project, archived or not.
+
+#### `POST /projects`
+
+`client_id` and `name` are enough:
+
+```json
+{ "client_id": 14, "name": "Website refresh" }
+```
+
+All fields:
+
+```json
+{
+  "client_id": 14,
+  "name": "Website refresh",
+  "code": "WEB",
+  "notes": "Launch before the spring fair.",
+  "starts_on": "2027-01-11",
+  "ends_on": "",
+  "type": "time_materials",
+  "bill_by": "project",
+  "rate_cents": 11000,
+  "fee_cents": 0,
+  "fee_schedule": "single",
+  "budget_by": "project_hours",
+  "budget_seconds": 144000,
+  "budget_cents": 0,
+  "budget_is_monthly": false,
+  "budget_includes_non_billable": true,
+  "budget_includes_expenses": false,
+  "budget_alert_enabled": true,
+  "budget_alert_percent": 80,
+  "tasks": [
+    { "task_id": 22, "billable": true, "rate_cents": 11000, "budget_seconds": null, "budget_cents": null },
+    { "task_id": 26, "billable": false }
+  ],
+  "members": [
+    { "user_id": 142, "rate_cents": 9000, "budget_seconds": null }
+  ],
+  "client_uuid": "4e0f8a52-8b0c-4f0e-9a55-0d6d3a1f7b10"
+}
+```
+
+The reply is 201 with the project, or 200 for a repeated `client_uuid`. The contact becomes a client if it is not one.
+What a project gets for a field that is left out or `null`:
+
+| Field | Value |
+|---|---|
+| `type` | `time_materials` |
+| `bill_by` | `project` for `time_materials`, and `none` for the other two |
+| `rate_cents` | The owner's default rate when `bill_by` is `project`, else 0. It is in `GET /members`, in the row with the role `owner` |
+| `budget_by` | `none` |
+| `budget_includes_non_billable` | `true` |
+| `budget_alert_percent` | 80 |
+| `fee_schedule` | `single`, the only value |
+| `tasks` | Every active task with `is_default` |
+| everything else | Blank, 0, `false` or none |
+
+#### `PUT /projects/:id`
+
+The fields of `POST`, without `client_uuid`. The reply is 200 with the project. Values that are the same as before change
+nothing, also not `updated_at`.
+
+- `client_id`, `name`, `type`, `bill_by` and `budget_by` are required.
+- Other fields that are left out become blank, 0 or `false`, except `budget_includes_non_billable` (`true`),
+  `budget_alert_percent` (80) and `fee_schedule` (`single`).
+- `tasks` and `members` stay as they are when they are left out. When they are sent, they replace the whole list.
+- No change of a project touches time that was tracked already. An entry keeps its rate and its billable mark. So an
+  entry can be billable on a project that is not `time_materials` any more: check both before you invoice by the hour.
+
+#### `PUT /projects/:id/tasks`
+
+`{"tasks": [ ... ]}`, required. Replaces only the task list. The reply is 200 with the project.
+
+- In the row of a task that is new to the project, a `billable` or `rate_cents` that is left out or `null` takes the value
+  of the task. In the row of a task that is there, or was there before, it keeps its value.
+- A `budget_seconds` or `budget_cents` that is left out becomes `null`.
+- A task that is not sent leaves the project. Without time its row is deleted. With time it moves to `removed_tasks`; its
+  time stays, and sending the task again brings it back with its rate and its billable switch. Send its budget too.
+- At least one task in the list must be active in the business. Only a project whose tasks were all archived or deleted in
+  the business can be sent back without one.
+- A list can have 200 tasks. A project can get more from `add-to-projects`, and its list can then be sent back.
+- A task that is archived in the business can stay in the list, and cannot be added to it.
+
+#### `PUT /projects/:id/members`
+
+`{"members": [ ... ]}`, required. Replaces only the people with their own rate or hours budget. `[]` removes them all. The
+reply is 200 with the project. A row without a rate and without a budget is not stored.
+
+#### `POST /projects/:id/archive` and `/restore`
+
+No body. The reply is 200 with the project, and a second call changes nothing. An archived project cannot be changed or
+tracked to. It can still be read, invoiced and duplicated. Unbilled time and open invoices do not stop an archive.
+
+#### `POST /projects/:id/duplicate`
+
+Makes a new project with the same setup. The body and each of its fields can be left out.
+
+```json
+{ "name": "Website refresh 2028", "client_id": 14, "client_uuid": "b3c1d4de-7f1f-4d1e-8a53-9f3c2f2f9c44" }
+```
+
+The reply is 201 with the new project, or 200 for a repeated `client_uuid`. Without a `name` it is "Website refresh (copy)",
+then "Website refresh (copy 2)".
+
+- Copied: the client, code, notes, type, rates, fee, every budget and alert setting, the active tasks, and the people who
+  are still in the business.
+- Not copied: time, invoices, `starts_on`, `ends_on`, removed and archived tasks.
+- The copy of an archived project is active. When no active task is left, the copy gets the default tasks.
+
+#### `DELETE /projects/:id`
+
+The reply is 204. Only for a project without time and invoices. Time that was deleted before does not count. The client
+and the tasks stay.
+
+#### Errors
+
+All problems of one request come together in `errors`. A problem in a list has its place, such as `tasks.0.rate_cents`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_failed` | See the next table |
+| 403 | `forbidden` | The caller is a `member` |
+| 404 | `not_found` | No such project in this business |
+| 409 | `project_archived` | A `PUT` on an archived project |
+| 409 | `has_invoices` | `client_id` changes, or `type` becomes `non_billable`, and the project has invoiced time or an invoice. `details` is the `usage` object |
+| 409 | `timer_running` | Archive, or a task is removed, while somebody's timer runs there. `details` is as for a [task](#tasks) |
+| 409 | `client_archived` | Restore or duplicate, and the client is archived |
+| 409 | `duplicate` | Restore, and the client has another active project with this name |
+| 409 | `in_use` | `DELETE`: the project has time or invoices. `details` is `{"time_entries": 42, "invoices": 2}` |
+
+| Field | Rule |
+|---|---|
+| `client_id` | A contact of this business. An archived client cannot be chosen, but a project that has it can be changed |
+| `name` | 1 to 100 characters. No other active project of this client has it, whatever the letter case |
+| `code`, `notes` | At most 20 and 5,000 characters |
+| `starts_on`, `ends_on` | A day or blank. `ends_on` is not before `starts_on` |
+| `type`, `bill_by`, `budget_by` | A value from the tables above. `bill_by` is `none` for `non_billable` |
+| `rate_cents`, in each place | 0 to 100000000 |
+| `fee_cents`, and `budget_cents` in each place | 0 to 1000000000000 |
+| `budget_by` | `project_fees` and `task_fees` need a `bill_by` other than `none` |
+| `budget_seconds`, in each place | 0 to 360000000, and above 0 for `project_hours` |
+| `budget_cents` | Above 0 for `project_fees`, unless the project is a `fixed_fee` with a fee |
+| `budget_includes_expenses` | Only `true` for `project_fees` |
+| `budget_alert_percent` | 1 to 100 |
+| `tasks.N.task_id` | A task of this business, once |
+| `members.N.user_id` | Somebody in the business, or with a row here already, once |
 
 ### Time entries and the timer
 
