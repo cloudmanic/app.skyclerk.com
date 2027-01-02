@@ -1729,7 +1729,8 @@ The reply is 200:
 ```
 
 Says that a long timer is right. `warn_at` is then `null` on every device until the next start. The reply is 200 with the
-body of `GET /timer`. When the entry does not run any more, nothing changes, and the reply is 200 too.
+body of `GET /timer`. When the entry does not run any more, nothing changes, and the reply is 200 too. One that was deleted
+answers 404.
 
 #### `POST /time-entries/:id/resume`
 
@@ -1737,7 +1738,8 @@ body of `GET /timer`. When the entry does not run any more, nothing changes, and
 { "date": "2027-03-02", "client_uuid": "c0a4e1b2-5a0e-4a55-8b57-1f3f3f0f6f21" }
 ```
 
-`date` is required and is today, as the person sees it. `client_uuid` is used only when a new entry is made.
+`date` is required and is today, as the person sees it. Send a new `client_uuid` for every press. It is used only when a new
+entry is made.
 
 | The entry | What happens | `mode` | Status |
 |---|---|---|---|
@@ -1756,6 +1758,10 @@ The reply is that of a start, with `mode`:
   "server_time": "2027-03-02T18:30:00Z"
 }
 ```
+
+- A repeat of `copied` with the same `client_uuid` gives the same new entry, as a repeated start does.
+- `continued` has nothing that tells a repeat from a new press. When a reply was lost and the timer was stopped elsewhere since,
+  sending it again starts the timer again. Look at `GET /timer` first when some time has passed.
 
 Time can only go on where new time may go. An archived project or task, a task that left the project and a closed day are
 refused as in a start, and the timer that runs goes on.

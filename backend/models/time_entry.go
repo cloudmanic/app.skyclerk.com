@@ -232,7 +232,7 @@ type TimeEntryQuery struct {
 	Order           string
 	Sort            string
 	Page            int
-	Limit           int // Below 0 = all of them
+	Limit           int
 }
 
 // TimeSums are the figures of a group of entries. A timer that runs counts only with the time stored so far.
@@ -534,13 +534,7 @@ func (t *DB) QueryTimeEntries(accountId uint, q TimeEntryQuery) ([]TimeEntry, in
 	}
 
 	entries := []TimeEntry{}
-	query = query.Order(q.Order + " " + q.Sort).Order("id ASC")
-
-	if q.Limit >= 0 {
-		query = query.Limit(q.Limit).Offset((q.Page - 1) * q.Limit)
-	}
-
-	err := query.Find(&entries).Error
+	err := query.Order(q.Order + " " + q.Sort).Order("id ASC").Limit(q.Limit).Offset((q.Page - 1) * q.Limit).Find(&entries).Error
 
 	return entries, count, err
 }
@@ -744,13 +738,19 @@ func (t *DB) UpdateTimeEntry(accountId uint, caller TimeCaller, id uint, input T
 			return lock.refusal(caller)
 		}
 
-		// A wrong start of the timer is told only after a conflict: somebody can have stopped it since the copy was made.
-		timerProblem := entry.moveTimer(input.TimerStartedAt, now)
+		isOldCopy := input.BaseUpdatedAt != nil && !input.BaseUpdatedAt.Equal(before.UpdatedAt)
+		timerProblem := ""
 
-		// A client whose reply was lost sends the same change again, and its own first try is not a conflict.
+		// A start that was a little ahead of the server was stored as now, so a repeat of that change sends a later one.
+		if !isOldCopy || !input.TimerStartedAt.isJustAfter(before.TimerStartedAt) {
+			timerProblem = entry.moveTimer(input.TimerStartedAt, now)
+		}
+
+		// A client whose reply was lost sends the same change again, and its own first try is not a conflict. A wrong start
+		// of the timer is told only after a conflict: somebody can have stopped it since the copy was made.
 		differs := len(timerProblem) > 0 || len(entry.changesFrom(before)) > 0
 
-		if differs && input.BaseUpdatedAt != nil && !input.BaseUpdatedAt.Equal(before.UpdatedAt) {
+		if differs && isOldCopy {
 			return apperr.Conflict(apperr.CodeChangedElsewhere, "This entry was changed somewhere else.")
 		}
 

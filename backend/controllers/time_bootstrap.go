@@ -98,8 +98,8 @@ func (t *Controller) GetTimeBootstrap(c *gin.Context) {
 // ------------------ Helper Functions --------------------- //
 
 //
-// newTimeBootstrapReply collects the parts. Each comes from the function behind its own endpoint, so that a client can
-// refresh one part later and get the same.
+// newTimeBootstrapReply collects the parts. Each looks as it does from its own endpoint, so that a client can refresh one
+// part later.
 //
 func (t *Controller) newTimeBootstrapReply(accountId uint, caller models.TimeCaller, date day.Day, now time.Time) (timeBootstrapReply, error) {
 	reply := timeBootstrapReply{ServerTime: apiMoment(now)}
@@ -126,7 +126,13 @@ func (t *Controller) newTimeBootstrapReply(accountId uint, caller models.TimeCal
 	}
 
 	reply.Settings = newTimeSettingsReply(settings)
-	timer, err := t.newTimerReply(accountId, caller, caller.UserId, now)
+	running, entries, err := t.findTimerAndDay(accountId, caller.UserId, date)
+
+	if err != nil {
+		return reply, err
+	}
+
+	timer, err := t.newTimerReply(accountId, caller, running, now)
 
 	if err != nil {
 		return reply, err
@@ -138,21 +144,37 @@ func (t *Controller) newTimeBootstrapReply(accountId uint, caller models.TimeCal
 		return reply, err
 	}
 
-	entries, _, err := t.db.QueryTimeEntries(accountId, models.TimeEntryQuery{
-		TimeEntryFilter: models.TimeEntryFilter{From: date, To: date, UserIds: []uint{caller.UserId}},
-		Order:           "id",
-		Sort:            "asc",
-		Page:            1,
-		Limit:           -1,
-	})
-
-	if err != nil {
-		return reply, err
-	}
-
 	reply.Entries, err = t.newTimeEntryReplies(accountId, caller, entries, now)
 
 	return reply, err
+}
+
+//
+// findTimerAndDay returns the entry of a person that runs, or nil, and their entries of a day, the oldest first. One query
+// reads both. With two, a timer that stops in between would be in the reply as running and as stopped, and its hours would
+// show twice.
+//
+func (t *Controller) findTimerAndDay(accountId uint, userId uint, date day.Day) (*models.TimeEntry, []models.TimeEntry, error) {
+	found, entries := []models.TimeEntry{}, []models.TimeEntry{}
+	query := t.db.New().Where("account_id = ? AND user_id = ? AND (date = ? OR timer_started_at IS NOT NULL)", accountId, userId, date)
+
+	if err := query.Order("id").Find(&found).Error; err != nil {
+		return nil, nil, err
+	}
+
+	var running *models.TimeEntry
+
+	for number, entry := range found {
+		if entry.TimerStartedAt != nil {
+			running = &found[number]
+		}
+
+		if entry.Date == date {
+			entries = append(entries, entry)
+		}
+	}
+
+	return running, entries, nil
 }
 
 //

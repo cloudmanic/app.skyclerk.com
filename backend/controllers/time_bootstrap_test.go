@@ -96,6 +96,12 @@ func TestGetTimeBootstrap04(t *testing.T) {
 	entries := s.ask(s.owner, 200, "GET", bootPath, "").Get("entries").Array()
 	st.Assert(t, len(entries), 130)
 	st.Expect(t, entries[0].Get("id").Uint() < entries[129].Get("id").Uint(), true)
+
+	// A timer of another day is the timer, and not one of the entries of this day.
+	id := s.start(s.owner, `,"date":"2027-03-01"`).Get("started.id").Uint()
+	reply := s.ask(s.owner, 200, "GET", bootPath, "")
+	st.Expect(t, reply.Get("timer.id").Uint(), id)
+	st.Expect(t, reply.Get("entries.#").Int(), int64(130))
 }
 
 //

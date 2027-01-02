@@ -9,9 +9,7 @@
 package controllers
 
 import (
-	"bytes"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -55,7 +53,7 @@ func (t *Controller) SetDB(db models.Datastore) {
 }
 
 //
-// now returns the time. A handler asks once and passes it on, so that everything in one reply is about the same moment.
+// now returns the time. What goes into one reply or one change should come from one call, so that it is about one moment.
 //
 func (t *Controller) now() time.Time {
 	if t.clock != nil {
@@ -155,30 +153,6 @@ func (t *Controller) bindAndValidate(c *gin.Context, obj ValidateRequest, action
 	response.Fail(c, err)
 
 	return false
-}
-
-//
-// bindOptional is bindAndValidate for a call that needs no body. An empty one counts as a body without fields.
-//
-func (t *Controller) bindOptional(c *gin.Context, obj ValidateRequest, action string) bool {
-	body := []byte{}
-
-	if c.Request.Body != nil {
-		var err error
-
-		if body, err = io.ReadAll(c.Request.Body); err != nil {
-			response.Fail(c, apperr.BadInput(apperr.CodeInvalidJson, "The body could not be read."))
-			return false
-		}
-	}
-
-	if len(bytes.TrimSpace(body)) == 0 {
-		body = []byte("{}")
-	}
-
-	c.Request.Body = io.NopCloser(bytes.NewReader(body))
-
-	return t.bindAndValidate(c, obj, action)
 }
 
 //

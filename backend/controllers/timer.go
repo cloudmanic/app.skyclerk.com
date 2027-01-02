@@ -109,6 +109,7 @@ func (t *Controller) GetTimer(c *gin.Context) {
 		return
 	}
 
+	accountId := uint(c.MustGet("accountId").(int))
 	userId, err := timerPerson(c, caller)
 
 	if err != nil {
@@ -116,7 +117,14 @@ func (t *Controller) GetTimer(c *gin.Context) {
 		return
 	}
 
-	reply, err := t.newTimerReply(uint(c.MustGet("accountId").(int)), caller, userId, t.now())
+	running, err := t.db.GetRunningTimer(accountId, userId)
+
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+
+	reply, err := t.newTimerReply(accountId, caller, running, t.now())
 
 	if err != nil {
 		response.Fail(c, err)
@@ -192,7 +200,13 @@ func (t *Controller) StopTimer(c *gin.Context) {
 	input := timerStopInput{}
 	caller, ok := t.timeCaller(c)
 
-	if !ok || !t.bindOptional(c, &input, "update") {
+	if !ok {
+		return
+	}
+
+	allowNoBody(c)
+
+	if !t.bindAndValidate(c, &input, "update") {
 		return
 	}
 
@@ -238,7 +252,14 @@ func (t *Controller) ConfirmTimer(c *gin.Context) {
 		return
 	}
 
-	reply, err := t.newTimerReply(accountId, caller, caller.UserId, now)
+	running, err := t.db.GetRunningTimer(accountId, caller.UserId)
+
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+
+	reply, err := t.newTimerReply(accountId, caller, running, now)
 
 	if err != nil {
 		response.Fail(c, err)
@@ -274,16 +295,17 @@ func timerPerson(c *gin.Context, caller models.TimeCaller) (uint, error) {
 }
 
 //
-// newTimerReply returns the timer of a person as this caller may see it. It only reads, also when the timer is past its
-// limit.
+// newTimerReply returns a running entry, or nil for none, as this caller may see it. It only reads, also when the timer is
+// past its limit.
 //
-func (t *Controller) newTimerReply(accountId uint, caller models.TimeCaller, userId uint, now time.Time) (timerReply, error) {
+func (t *Controller) newTimerReply(accountId uint, caller models.TimeCaller, running *models.TimeEntry, now time.Time) (timerReply, error) {
 	reply := timerReply{ServerTime: apiMoment(now)}
-	running, err := t.db.GetRunningTimer(accountId, userId)
 
-	if err != nil || running == nil {
-		return reply, err
+	if running == nil {
+		return reply, nil
 	}
+
+	var err error
 
 	if reply.Timer, err = t.newOptionalReply(accountId, caller, running, now); err != nil {
 		return reply, err

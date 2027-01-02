@@ -566,6 +566,13 @@ func (e *TimeEntry) stop(at time.Time) {
 }
 
 //
+// isJustAfter says whether a moment that was sent is at most as far after the start of a run as a clock drifts.
+//
+func (c MomentChange) isJustAfter(start *time.Time) bool {
+	return c.Moment != nil && start != nil && c.Moment.After(*start) && !c.Moment.After(start.Add(maxClockDrift))
+}
+
+//
 // moveTimer sets when the present run of an entry began, or says what is wrong with that. It leaves the pointers alone when
 // nothing changes, because changesFrom compares those.
 //

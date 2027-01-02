@@ -19,7 +19,6 @@ import (
 	"github.com/gin-gonic/gin"
 	validation "github.com/go-ozzo/ozzo-validation"
 	"github.com/nbio/st"
-	"github.com/tidwall/gjson"
 
 	"app.skyclerk.com/backend/library/apperr"
 	"app.skyclerk.com/backend/models"
@@ -251,25 +250,6 @@ func TestBindAndValidate07(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("PUT", "/public/things/secret", strings.NewReader(`{"name":"Web"}`)))
 	st.Expect(t, w.Code, 204)
 	st.Expect(t, obj.seen, []interface{}{"update", uint(0), uint(0), uint(0)})
-}
-
-//
-// TestBindOptional01 - no body at all is a body without fields, and a wrong one is still an error.
-//
-func TestBindOptional01(t *testing.T) {
-	c := &Controller{}
-	noName := `{"code":"validation_failed","errors":{"name":"The name field is required."}}`
-
-	for _, row := range []struct{ body, reply string }{{`{"name":"Web"}`, ""}, {"", noName}, {" \n", noName}, {"{}", noName}} {
-		w := putBody("5", row.body, func(g *gin.Context) { c.bindOptional(g, &bodyForTest{}, "update") })
-		st.Expect(t, w.Body.String(), row.reply)
-	}
-
-	for _, body := range []string{"{", `{"name":5}`} {
-		w := putBody("5", body, func(g *gin.Context) { c.bindOptional(g, &bodyForTest{}, "update") })
-		st.Expect(t, w.Code, 400)
-		st.Expect(t, gjson.Get(w.Body.String(), "code").String(), "invalid_json")
-	}
 }
 
 //
