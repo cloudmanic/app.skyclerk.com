@@ -106,12 +106,13 @@ export function useHandOver(): (people: User[]) => Promise<void> {
   const overlay = useOverlay()
   const navigate = useNavigate()
   const { account } = useAccount()
+  const refresh = useRefresh()
   const refreshMe = useRefreshMe()
   return async (people) => {
     if (!account) return
     const others = people.filter((person) => person.id !== account.owner_id)
     if (others.length === 0) {
-      await overlay.message({ title: 'Nobody to hand it to', message: 'Invite the person under Users first. Once they have joined, you can make them the owner.' })
+      await overlay.message({ title: 'Nobody to hand it to', message: 'Invite the person under People first. Once they have joined, you can make them the owner.' })
       return
     }
     const id = await overlay.pickOne({ title: 'Who is the new owner?', options: others.map((person) => ({ value: person.id, label: listName(person), detail: person.email })) })
@@ -130,7 +131,8 @@ export function useHandOver(): (people: User[]) => Promise<void> {
       await explain(overlay, error)
       return
     }
-    await refreshMe()
+    // Two people have another role now, and the list of people says who the owner is.
+    await Promise.all([refreshMe(), refresh('members')])
     overlay.toast(`${listName(person)} is the owner of this account.`)
     void navigate('/more')
   }

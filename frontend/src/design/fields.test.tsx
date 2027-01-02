@@ -348,6 +348,18 @@ describe('FigureField', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('puts words after the digits, which also describe the field', async () => {
+    const onChange = vi.fn()
+    render(<Held start="95.00" onChange={onChange}>{(value, set) => <FigureField value={value} onChange={set} symbol="$" suffix="an hour" problem={value === '95.00x' ? 'Type an amount.' : null} />}</Held>)
+    const input = screen.getByRole('textbox')
+    expect(input).toHaveAccessibleDescription('an hour')
+    await userEvent.type(input, 'x')
+    expect(onChange).toHaveBeenLastCalledWith('95.00x')
+    expect(input).toHaveAccessibleDescription('an hour Type an amount.')
+    // The unseen copy gives the field the width of its text.
+    expect(screen.getByText('95.00x')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('takes the keyboard when asked', () => {
     render(<FigureField value="" onChange={() => {}} symbol="$" autoFocus />)
     expect(screen.getByRole('textbox')).toHaveFocus()

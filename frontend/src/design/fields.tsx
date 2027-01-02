@@ -251,37 +251,58 @@ interface FigureFieldProps {
   problem?: string | null
   flow?: MoneyFlow
   autoFocus?: boolean
+  /** Words right after the digits, such as "an hour". */
+  suffix?: string
 }
 
 /**
- * The amount of an entry while it is typed, as big as the figure it becomes. It sits in a hero.
+ * An amount while it is typed, as big as the figure it becomes. It sits in a hero.
  * The digits shrink as more are typed, because an input cannot shrink its own text.
  */
-export function FigureField({ label = 'Amount', value, onChange, symbol, problem, flow, autoFocus }: FigureFieldProps) {
+export function FigureField({ label = 'Amount', value, onChange, symbol, problem, flow, autoFocus, suffix }: FigureFieldProps) {
   const id = useId()
   const count = symbol.length + Math.max(value.length, 4)
-  const size = `clamp(28px, min(60px, calc((100cqw - 8px) / ${(count * 0.62).toFixed(2)})), 60px)`
+  const size = `clamp(28px, min(60px, calc((100cqw - ${suffix ? 92 : 8}px) / ${(count * 0.62).toFixed(2)})), 60px)`
+  const input = (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      autoFocus={autoFocus}
+      value={value}
+      placeholder="0.00"
+      aria-label={label}
+      aria-invalid={problem ? true : undefined}
+      aria-describedby={cx(suffix && `${id}suffix`, problem && `${id}problem`) || undefined}
+      onChange={(event) => onChange(event.target.value)}
+      className={cx('min-w-0 bg-transparent caret-pen outline-none placeholder:text-ink2/55 [font:inherit]', suffix ? 'absolute inset-0 w-full' : 'flex-1')}
+    />
+  )
   return (
     <div className="group @container flex flex-col gap-1.5">
-      <label htmlFor={id} className={cx('t-money-huge flex min-h-[78px] items-baseline gap-0.5', flow === 'in' ? 'text-in' : flow === 'out' ? 'text-out' : 'text-ink')} style={{ fontSize: size }}>
+      <label htmlFor={id} className={cx('t-money-huge flex items-baseline gap-0.5', suffix ? 'min-h-[72px]' : 'min-h-[78px]', flow === 'in' ? 'text-in' : flow === 'out' ? 'text-out' : 'text-ink')} style={{ fontSize: size }}>
         <span aria-hidden="true">{symbol}</span>
-        <input
-          id={id}
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          autoFocus={autoFocus}
-          value={value}
-          placeholder="0.00"
-          aria-label={label}
-          aria-invalid={problem ? true : undefined}
-          onChange={(event) => onChange(event.target.value)}
-          className="min-w-0 flex-1 bg-transparent caret-pen outline-none placeholder:text-ink2/55 [font:inherit]"
-        />
+        {suffix ? (
+          <>
+            {/* An input does not get as wide as its text, so an unseen copy of the text makes the room for it. */}
+            <span className="relative min-w-0">
+              <span aria-hidden="true" className="invisible block overflow-hidden pr-[0.06em] whitespace-pre">
+                {value || '0.00'}
+              </span>
+              {input}
+            </span>
+            <span id={`${id}suffix`} className="t-verb ml-2 shrink-0 tracking-normal">
+              {suffix}
+            </span>
+          </>
+        ) : (
+          input
+        )}
       </label>
       <span aria-hidden="true" className={cx('block h-0.5', problem ? 'bg-out' : 'bg-rule group-focus-within:bg-pen')} />
       {problem && (
-        <p role="alert" className="t-meta text-out">
+        <p id={`${id}problem`} role="alert" className="t-meta text-out">
           {problem}
         </p>
       )}

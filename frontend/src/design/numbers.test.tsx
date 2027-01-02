@@ -10,7 +10,7 @@ import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { CURRENCIES } from '../features/more/currencies'
 import { MoneyFormatContext, type MoneyFormat } from '../lib/money'
-import { MoneyField, NumberField, PercentField, type MoneyFieldProps, type NumberFieldProps, type PercentFieldProps } from './numbers'
+import { MoneyField, NumberField, PercentField, readCents, writeCents, type MoneyFieldProps, type NumberFieldProps, type PercentFieldProps } from './numbers'
 
 const GERMANY: MoneyFormat = { currency: 'EUR', locale: 'de-DE' }
 
@@ -367,5 +367,24 @@ describe('NumberField', () => {
     unmount()
     render(<Held>{number({ decimals: 2 })}</Held>)
     expect(box()).toHaveAttribute('inputmode', 'decimal')
+  })
+})
+
+describe('readCents and writeCents', () => {
+  const DOLLARS: MoneyFormat = { currency: 'USD', locale: 'en-US' }
+
+  it('read what they write, in whole cents', () => {
+    expect(writeCents(12050, DOLLARS)).toBe('120.50')
+    expect(readCents('120.5', DOLLARS)).toEqual({ value: 12050, problem: null })
+    expect(writeCents(120050, GERMANY)).toBe('1.200,50')
+    expect(readCents('1.200,50', GERMANY)).toEqual({ value: 120050, problem: null })
+    expect(writeCents(500000, { currency: 'JPY', locale: 'ja-JP' })).toBe('5,000')
+  })
+
+  it('tell a blank text from one that is no amount', () => {
+    expect(readCents(' ', DOLLARS)).toEqual({ value: null, problem: null })
+    expect(readCents('1.5k', DOLLARS)).toEqual({ value: null, problem: NOT_MONEY })
+    expect(readCents('-5', DOLLARS)).toEqual({ value: null, problem: BELOW_ZERO })
+    expect(readCents('-5', DOLLARS, true)).toEqual({ value: -500, problem: null })
   })
 })

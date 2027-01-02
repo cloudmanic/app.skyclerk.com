@@ -136,6 +136,18 @@ describe('Modal', () => {
       expect(screen.getByLabelText('Name')).toHaveFocus()
     })
 
+    it('goes to the chosen radio button when a group comes first', async () => {
+      render(
+        <Page>
+          <input type="radio" name="role" aria-label="Admin" />
+          <input type="radio" name="role" aria-label="Member" defaultChecked />
+          <input aria-label="Rate" />
+        </Page>,
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+      expect(screen.getByRole('radio', { name: 'Member' })).toHaveFocus()
+    })
+
     it('goes to a text area when that is the first field', async () => {
       render(
         <Page>

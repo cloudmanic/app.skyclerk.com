@@ -65,7 +65,7 @@ export function MoreScreen() {
   /** Draws the rows of some of the person's accounts. */
   function rows(list: Account[]) {
     return list.map((item) => (
-      <AccountRow key={item.id} account={item} isOpen={item.id === account?.id} role={item.owner_id === me?.id ? 'Owner' : 'Member'} onOpen={() => open(item)} onStar={() => void starAccount(item)} />
+      <AccountRow key={item.id} account={item} isOpen={item.id === account?.id} isOwned={item.owner_id === me?.id} onOpen={() => open(item)} onStar={() => void starAccount(item)} />
     ))
   }
 
@@ -107,7 +107,7 @@ export function MoreScreen() {
           <RowGroup title="Your business">
             <NavRow title="Business profile" subtitle="What prints on your invoices" icon={<Store {...ICON} />} to="/settings/business" />
             <NavRow title="Account settings" subtitle="Name, currency and owner" icon={<Building2 {...ICON} />} to="/settings/account" />
-            <NavRow title="Users" subtitle="Who can open these books" icon={<Users {...ICON} />} to="/settings/users" />
+            {canManage && <NavRow title="People" subtitle="Roles and hourly rates" icon={<Users {...ICON} />} to="/settings/users" />}
             {isOwner && <NavRow title="Billing" icon={<CreditCard {...ICON} />} value={billing.data ? summarizeBilling(billing.data).shortStatus : undefined} to="/settings/billing" />}
             {isOwner && !several && <AddRow title="Add account" onClick={() => void addAccount()} testId="add-account" />}
           </RowGroup>
@@ -159,8 +159,8 @@ function MorePerson({ name, email, marksOwner }: { name: string; email: string; 
 interface AccountRowProps {
   account: Account
   isOpen: boolean
-  /** The signed-in person's part in the account. */
-  role: 'Owner' | 'Member'
+  /** True when the signed-in person owns the account. What they are in the others is not known here. */
+  isOwned: boolean
   onOpen: () => void
   /** Turns the star of the account on or off. */
   onStar: () => void
@@ -173,11 +173,12 @@ const PART_PRESS = 'transition-colors hover:bg-rule/60 active:bg-rule'
  * One of the person's accounts. The open one is highlighted and ticked; a click on another one opens it.
  * The star at the end is a button of its own, so starring never switches the account.
  */
-function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) {
+function AccountRow({ account, isOpen, isOwned, onOpen, onStar }: AccountRowProps) {
   const starred = Boolean(account.starred)
+  const spoken = isOwned ? `${account.name}, Owner` : account.name
   return (
     <div className="-mx-2 flex w-[calc(100%+1rem)] items-stretch">
-      <button type="button" className={cx('min-w-0 flex-1 px-2 text-left', PART_PRESS)} onClick={onOpen} aria-current={isOpen ? 'true' : undefined} aria-label={isOpen ? `${account.name}, ${role}, open now` : `Switch to ${account.name}, ${role}`} data-testid={`account-${account.id}`}>
+      <button type="button" className={cx('min-w-0 flex-1 px-2 text-left', PART_PRESS)} onClick={onOpen} aria-current={isOpen ? 'true' : undefined} aria-label={isOpen ? `${spoken}, open now` : `Switch to ${spoken}`} data-testid={`account-${account.id}`}>
         <span className="flex min-h-[54px] items-center gap-3 py-[5px]">
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3.5 gap-y-1">
             <span className={cx('t-name min-w-0 break-words', isOpen ? 'text-on-sun' : 'text-ink')}>
@@ -185,7 +186,7 @@ function AccountRow({ account, isOpen, role, onOpen, onStar }: AccountRowProps) 
                 {account.name}
               </Marked>
             </span>
-            <span className="t-label text-ink2">{role}</span>
+            {isOwned && <span className="t-label text-ink2">Owner</span>}
           </span>
           {isOpen ? (
             <>

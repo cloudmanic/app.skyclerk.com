@@ -48,6 +48,8 @@ export interface Invite {
   last_name: string
   /** The note sent with the invitation, as plain text with real line breaks. */
   message: string
+  /** What they may do once they join. */
+  role: 'admin' | 'member'
   created_at: string
   updated_at?: string
   /** The invitation stops working at this moment, a week after it was sent. */
