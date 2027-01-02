@@ -143,6 +143,14 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		apiV1.DELETE("/:account/time-entries/:id", t.DeleteTimeEntry)
 		apiV1.GET("/:account/time-totals", t.GetTimeTotals)
 
+		// Timer
+		apiV1.GET("/:account/timer", t.GetTimer)
+		apiV1.POST("/:account/timer/start", t.StartTimer)
+		apiV1.POST("/:account/timer/stop", t.StopTimer)
+		apiV1.POST("/:account/timer/confirm", t.ConfirmTimer)
+		apiV1.POST("/:account/time-entries/:id/resume", t.ResumeTimeEntry)
+		apiV1.GET("/:account/time-bootstrap", t.GetTimeBootstrap)
+
 		// Files
 		admin.POST("/:account/files", t.CreateFile)
 

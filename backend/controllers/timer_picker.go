@@ -37,8 +37,7 @@ func (t *Controller) GetTimerPicker(c *gin.Context) {
 }
 
 //
-// respondWithETag writes the payload with an ETag made from its JSON. When the client has this version already, the
-// reply is a 304 without a body.
+// respondWithETag writes the payload with an ETag made from its JSON. The client may keep it, but must ask before using it.
 //
 func respondWithETag(c *gin.Context, payload interface{}) {
 	body, err := json.Marshal(payload)
@@ -48,11 +47,19 @@ func respondWithETag(c *gin.Context, payload interface{}) {
 		return
 	}
 
-	sum := sha256.Sum256(body)
+	respondWithVersion(c, body, body, "private, no-cache")
+}
+
+//
+// respondWithVersion writes a JSON body with an ETag made from its version, which leaves out what changes with every
+// request. When the client has this version already, the reply is a 304 without a body.
+//
+func respondWithVersion(c *gin.Context, body []byte, version []byte, cacheControl string) {
+	sum := sha256.Sum256(version)
 	tag := hex.EncodeToString(sum[:])[:32]
 
 	c.Header("ETag", `W/"`+tag+`"`)
-	c.Header("Cache-Control", "private, no-cache") // Keep it, but ask before using it
+	c.Header("Cache-Control", cacheControl)
 
 	if hasETag(c.Request.Header["If-None-Match"], tag) {
 		// The gzip middleware has set this already, and some clients would try to unpack the missing body.
