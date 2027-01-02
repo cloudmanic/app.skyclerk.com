@@ -80,8 +80,10 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'on
   bare?: boolean
 }
 
+const TEXT_BOX = 'min-h-[52px] w-full min-w-0 bg-transparent text-ink caret-pen outline-none placeholder:font-sans placeholder:text-[15px] placeholder:font-medium'
+
 /** The classes of a text box in a form row. Every part that takes typed text in a row uses them. */
-export const INPUT_CLASS = 't-field min-h-[52px] w-full min-w-0 bg-transparent text-ink caret-pen outline-none placeholder:font-sans placeholder:text-[15px] placeholder:font-medium'
+export const INPUT_CLASS = `t-field ${TEXT_BOX}`
 
 /**
  * A line of a form that takes typed text. Passwords get an eye to show what was typed.
@@ -152,12 +154,14 @@ interface NoteFieldProps {
   problem?: string | null
   maxLength?: number
   labelWidth?: LabelWidth
+  /** Puts the label above the text, which then has the whole width and room for a few lines from the start. */
+  labelAbove?: boolean
 }
 
 /**
  * A line of a form that takes a note of several lines and grows with what is typed.
  */
-export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength, labelWidth }: NoteFieldProps) {
+export function NoteField({ label = 'Note', value, onChange, placeholder, problem, maxLength, labelWidth, labelAbove }: NoteFieldProps) {
   const id = useId()
   const area = useRef<HTMLTextAreaElement>(null)
   // A textarea does not grow by itself, so its height follows its content after every change.
@@ -167,18 +171,38 @@ export function NoteField({ label = 'Note', value, onChange, placeholder, proble
     element.style.height = 'auto'
     element.style.height = `${Math.min(element.scrollHeight, 220)}px`
   }, [value])
+  const text = (
+    <textarea
+      id={id}
+      ref={area}
+      rows={labelAbove ? 3 : 1}
+      value={value}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      onChange={(event) => onChange(event.target.value)}
+      aria-invalid={problem ? true : undefined}
+      aria-describedby={problem ? `${id}note` : undefined}
+      className={labelAbove ? cx('t-slip !min-h-0 resize-none pt-2 pb-4', TEXT_BOX) : cx(INPUT_CLASS, 'min-h-0 resize-none py-4 leading-snug')}
+    />
+  )
+  if (labelAbove) {
+    return (
+      <div className="flex flex-col pt-4">
+        <label htmlFor={id} className={cx('t-label cursor-default', problem ? 'text-out' : 'text-ink2')}>
+          {label}
+        </label>
+        {text}
+        {problem && (
+          <p role="alert" id={`${id}note`} className="t-meta pb-[9px] text-out">
+            {problem}
+          </p>
+        )}
+      </div>
+    )
+  }
   return (
-    <FieldRow label={label} htmlFor={id} problem={problem} labelWidth={labelWidth}>
-      <textarea
-        id={id}
-        ref={area}
-        rows={1}
-        value={value}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-        className={cx(INPUT_CLASS, 'min-h-0 resize-none py-4 leading-snug')}
-      />
+    <FieldRow label={label} htmlFor={id} problem={problem} noteId={`${id}note`} labelWidth={labelWidth}>
+      {text}
     </FieldRow>
   )
 }

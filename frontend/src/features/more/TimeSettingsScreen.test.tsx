@@ -201,7 +201,7 @@ describe('TimeSettingsScreen', () => {
     await user.keyboard('{ArrowDown}')
     expect(answer('To the nearest step')).toBeChecked()
     await user.tab()
-    await user.keyboard('{Enter}')
+    await user.keyboard('{Home}{Enter}')
     expect(screen.getByRole('tab', { name: '6 min' })).toHaveAttribute('aria-selected', 'true')
     screen.getByRole('switch').focus()
     await user.keyboard(' ')

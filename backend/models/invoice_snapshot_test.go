@@ -71,21 +71,25 @@ func TestInvoiceParties01(t *testing.T) {
 
 //
 // TestInvoiceParties02 - what is stored with a sent invoice, key by key, and that it gives back what the draft showed. After
-// that nothing that happens to the business, the client or the invoice changes it, until it is a draft again.
+// that nothing that happens to the business, its settings, the client or the invoice changes it, until it is a draft again.
 //
 func TestInvoiceParties02(t *testing.T) {
 	s := newInvoiceTest(t)
 	logo, now := s.fillBusiness(), time.Date(2027, 2, 1, 17, 20, 5, 0, time.UTC)
 	st.Assert(t, s.db.New().Model(&s.acme).Updates(Contact{Address: "22 Mill Road", City: "Portland", State: "OR", Zip: "97201", Country: "United States"}).Error, nil)
+	_, err := s.db.UpdateInvoiceSettings(33, InvoiceSettingsInput{AccentColor: new("#1f7a6d"), PageSize: new(PageA4)})
+	st.Assert(t, err, nil)
 	invoice := s.worth(5000)
 	draft, err := s.db.InvoiceParties(invoice)
 	st.Assert(t, err, nil)
 	st.Assert(t, logo, uint(1))
+	st.Expect(t, draft.AccentColor+" "+draft.PageSize, "#1f7a6d a4")
 
 	st.Assert(t, s.db.MarkInvoiceSentByHand(33, s.owner.Id, invoice.Id, now), nil)
 	sent := s.stored(invoice.Id)
 	st.Expect(t, sent.FromSnapshot, `{"name":"Hilltop Studio","address_line1":"410 Alder Street","address_line2":"Suite 3","city":"Newberg","state":"OR","zip":"97132",`+
-		`"country":"United States","phone":"(503) 555-0142","email":"hello@hilltopstudio.example","website":"hilltopstudio.example","tax_id":"EIN 12-3456789","logo_file_id":1}`)
+		`"country":"United States","phone":"(503) 555-0142","email":"hello@hilltopstudio.example","website":"hilltopstudio.example","tax_id":"EIN 12-3456789","logo_file_id":1,`+
+		`"accent_color":"#1f7a6d","page_size":"a4"}`)
 	st.Expect(t, sent.ToSnapshot, `{"name":"Acme Studio","address_line1":"22 Mill Road","address_line2":"","city":"Portland","state":"OR","zip":"97201","country":"United States"}`)
 
 	expectSame := func() {
@@ -100,9 +104,12 @@ func TestInvoiceParties02(t *testing.T) {
 		st.Expect(t, strings.Contains(*parties.From.LogoUrl, "accounts/33/logo.png"), true)
 		st.Expect(t, parties.To, draft.To)
 		st.Expect(t, parties.LogoFileId, logo)
+		st.Expect(t, parties.AccentColor+" "+parties.PageSize, "#1f7a6d a4")
 	}
 
 	expectSame()
+	_, err = s.db.UpdateInvoiceSettings(33, InvoiceSettingsInput{AccentColor: new("#b3261e"), PageSize: new(PageLetter)})
+	st.Assert(t, err, nil)
 	s.changeBusiness(map[string]interface{}{"name": "Hilltop", "address": "1 New Road", "address_line2": "", "city": "Oslo", "state": "", "zip": "0150",
 		"country": "Norway", "phone": "1", "email": "new@hilltop.example", "website": "hilltop.example", "tax_id": "NO 1", "logo_file_id": 0})
 	st.Assert(t, s.db.New().Model(&s.acme).Updates(Contact{Name: "Acme Inc", Address: "9 Other Road", City: "Toronto", State: "ON", Zip: "M4B", Country: "Canada"}).Error, nil)
@@ -125,11 +132,13 @@ func TestInvoiceParties02(t *testing.T) {
 	st.Expect(t, err, nil)
 	st.Expect(t, parties.AreLive, true)
 	st.Expect(t, parties.From.Name+" / "+parties.To.Name, "Hilltop / Acme Inc")
+	st.Expect(t, parties.AccentColor+" "+parties.PageSize, "#b3261e letter")
 	st.Assert(t, s.db.MarkInvoiceSentByHand(33, s.owner.Id, invoice.Id, now), nil)
 	parties, err = s.db.InvoiceParties(s.stored(invoice.Id))
 	st.Expect(t, err, nil)
 	st.Expect(t, parties.AreLive, false)
 	st.Expect(t, parties.From.Name+" / "+parties.To.Name, "Hilltop / Acme Inc")
+	st.Expect(t, parties.AccentColor+" "+parties.PageSize, "#b3261e letter")
 }
 
 //
@@ -144,12 +153,14 @@ func TestKeepParties01(t *testing.T) {
 }
 
 //
-// TestInvoiceParties03 - a key that a stored copy does not have is blank and not the value of today. A logo whose file is
-// gone has no link, and a copy that cannot be read is a fault and not a blank page.
+// TestInvoiceParties03 - a key that a stored copy does not have is blank, or the default for the look, and not the value of
+// today. A logo whose file is gone has no link, and a copy that cannot be read is a fault and not a blank page.
 //
 func TestInvoiceParties03(t *testing.T) {
 	s := newInvoiceTest(t)
 	s.fillBusiness()
+	_, err := s.db.UpdateInvoiceSettings(33, InvoiceSettingsInput{AccentColor: new("#1f7a6d"), PageSize: new(PageA4)})
+	st.Assert(t, err, nil)
 	invoice := Invoice{AccountId: 33, ContactId: s.acme.Id, State: InvoiceOpen}
 
 	invoice.FromSnapshot, invoice.ToSnapshot = `{"name":"Old name","logo_file_id":77,"later":true}`, `{"name":"Old client"}`
@@ -159,6 +170,7 @@ func TestInvoiceParties03(t *testing.T) {
 	st.Expect(t, parties.From, InvoiceSender{SenderDetails: SenderDetails{Name: "Old name"}, AddressLines: []string{}})
 	st.Expect(t, parties.To, InvoiceReceiver{InvoiceToSnapshot: InvoiceToSnapshot{Name: "Old client"}, AddressLines: []string{}})
 	st.Expect(t, parties.LogoFileId, uint(77))
+	st.Expect(t, parties.AccentColor+" "+parties.PageSize, DefaultAccentColor+" "+PageLetter)
 
 	for _, texts := range [][2]string{{"{", "{}"}, {"{}", ""}} {
 		invoice.FromSnapshot, invoice.ToSnapshot = texts[0], texts[1]

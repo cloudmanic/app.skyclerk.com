@@ -4,7 +4,7 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import type { ButtonHTMLAttributes, ReactNode, RefAttributes } from 'react'
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, RefAttributes } from 'react'
 import { Link, type LinkProps } from 'react-router'
 import { cx } from '../lib/cx'
 import { Looped, Marked, PenArrow } from './pen'
@@ -183,12 +183,27 @@ interface WordTabsProps<Value> {
 }
 
 /**
- * A row of words where one is chosen, such as All, Income, Expenses.
+ * A row of words where one is chosen, such as All, Income, Expenses. Tab stops at it once, and the arrow keys go from
+ * word to word. Only Enter and Space choose, because a choice can drop other choices, and a word on the way must not.
  */
 export function WordTabs<Value extends string | number>({ value, onChange, segments, look = 'marker', label, className }: WordTabsProps<Value>) {
+  const chosen = segments.findIndex((segment) => segment.value === value)
+
+  /** Goes to the next word or the one before, and around at the ends. */
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const tabs = [...event.currentTarget.children] as HTMLElement[]
+    const at = tabs.indexOf(event.target as HTMLElement)
+    const last = tabs.length - 1
+    const next = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at === 0 ? last : at - 1, Home: 0, End: last }[event.key]
+    if (at < 0 || next === undefined) return
+    event.preventDefault()
+    tabs[next].focus()
+  }
+
   return (
-    <div role="tablist" aria-label={label} className={cx('flex flex-wrap items-center', look === 'marker' ? '-ml-2 gap-1.5' : '-ml-[13px] gap-0.5', className)}>
-      {segments.map((segment) => {
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={cx('flex flex-wrap items-center', look === 'marker' ? '-ml-2 gap-1.5' : '-ml-[13px] gap-0.5', className)}>
+      {segments.map((segment, index) => {
         const isOn = segment.value === value
         return (
           <button
@@ -196,6 +211,7 @@ export function WordTabs<Value extends string | number>({ value, onChange, segme
             type="button"
             role="tab"
             aria-selected={isOn}
+            tabIndex={index === Math.max(chosen, 0) ? 0 : -1}
             onClick={() => !isOn && onChange(segment.value)}
             className="flex min-h-11 items-center whitespace-nowrap hover:opacity-80 active:opacity-55"
           >

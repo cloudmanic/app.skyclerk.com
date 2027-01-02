@@ -269,14 +269,40 @@ describe('WordTabs', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('can be used from the keyboard', async () => {
+  it('is one stop for Tab, at the chosen word, and the arrow keys pass words without choosing them', async () => {
     const onChange = vi.fn()
-    render(<Tabs onChange={onChange} />)
+    render(
+      <>
+        <Tabs onChange={onChange} />
+        <button type="button">After</button>
+      </>,
+    )
     await userEvent.tab()
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
+    for (const [key, name] of Object.entries({ ArrowRight: 'Income', End: 'Expenses', ArrowLeft: 'Income', Home: 'All' })) {
+      await userEvent.keyboard(`{${key}}`)
+      expect(screen.getByRole('tab', { name })).toHaveFocus()
+    }
+    // Around the ends.
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(screen.getByRole('tab', { name: 'Expenses' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}{ArrowDown}{Alt>}{ArrowLeft}{/Alt}')
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
+    expect(onChange).not.toHaveBeenCalled()
+    await userEvent.keyboard('{ArrowLeft}{Enter}{ArrowLeft} ')
+    expect(onChange.mock.calls.flat()).toEqual(['expense', 'income'])
+    expect(screen.getByRole('tab', { name: 'Income' })).toHaveAttribute('aria-selected', 'true')
     await userEvent.tab()
-    expect(screen.getByRole('tab', { name: 'Income' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+  })
+
+  it('can be reached from the keyboard while no word is chosen', async () => {
+    const onChange = vi.fn()
+    render(<WordTabs label="Show" value="none" segments={segments} onChange={onChange} />)
+    await userEvent.tab()
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveFocus()
     await userEvent.keyboard('{Enter}')
-    expect(onChange).toHaveBeenCalledWith('income')
+    expect(onChange).toHaveBeenCalledWith('all')
   })
 
   it.each(['marker', 'loop', 'big-loop'] as const)('marks only the chosen word in the %s look', async (look) => {

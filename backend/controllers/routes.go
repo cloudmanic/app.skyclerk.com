@@ -113,6 +113,8 @@ func (t *Controller) DoRoutes(r *gin.Engine) {
 		admin.POST("/:account/invoices/:id/reopen", t.ReopenInvoice)
 		admin.POST("/:account/invoices/:id/duplicate", t.DuplicateInvoice)
 		admin.GET("/:account/invoice-summary", t.GetInvoiceSummary)
+		admin.GET("/:account/invoice-settings", t.GetInvoiceSettings)
+		admin.PUT("/:account/invoice-settings", t.UpdateInvoiceSettings)
 
 		// Tasks
 		admin.GET("/:account/tasks", t.GetTasks)

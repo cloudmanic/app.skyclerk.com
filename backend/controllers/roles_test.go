@@ -111,6 +111,8 @@ var adminRoutes = []string{
 	"POST /invoices/:id/reopen",
 	"POST /invoices/:id/duplicate",
 	"GET /invoice-summary",
+	"GET /invoice-settings",
+	"PUT /invoice-settings",
 	"GET /tasks",
 	"GET /tasks/:id",
 	"POST /tasks",

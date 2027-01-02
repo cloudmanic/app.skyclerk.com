@@ -9,6 +9,7 @@ import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { signInForTest } from '../test/render'
 import type { BusinessProfile } from './business-profile'
+import type { InvoiceSettings } from './invoice-settings'
 import type { Member } from './members'
 import type { TimeSettings } from './time'
 import type { Category, Contact, Label, LedgerEntry, StoredFile, Task } from './types'
@@ -113,6 +114,31 @@ export function profileFixture(overrides: Partial<BusinessProfile> = {}): Busine
     time_zone_is_set: true,
     currency: 'USD',
     updated_at: '2027-01-04T18:20:11Z',
+    ...overrides,
+  }
+}
+
+/** Invoice settings as the server sends them, for tests: with a prefix, one sales tax and a note, and payments in "Sales". */
+export function invoiceSettingsFixture(overrides: Partial<InvoiceSettings> = {}): InvoiceSettings {
+  return {
+    number_prefix: 'HS-',
+    next_number: 43,
+    number_padding: 4,
+    next_invoice_number: 'HS-0043',
+    default_terms: 'net_30',
+    default_tax_name: 'Sales tax',
+    default_tax_percent: 8.25,
+    default_tax2_name: '',
+    default_tax2_percent: 0,
+    tax2_compound: false,
+    default_discount_percent: 0,
+    default_subject: '',
+    default_notes: 'Thank you for the work. Questions? Just reply to the email.',
+    accent_color: '#2e6ea5',
+    page_size: 'letter',
+    income_category_id: 0,
+    income_category: { id: 0, name: 'Sales' },
+    updated_at: '2027-01-12T18:04:11Z',
     ...overrides,
   }
 }

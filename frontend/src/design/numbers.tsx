@@ -55,6 +55,8 @@ export interface NumberFieldProps extends NumberRowProps {
   decimals?: number
   min?: number
   max?: number
+  /** Leaves out the marks between thousands, for a number that is a name and not an amount, such as that of an invoice. */
+  plain?: boolean
 }
 
 const BELOW_ZERO = 'This cannot be less than zero.'
@@ -269,32 +271,35 @@ export function MoneyField({ allowsNegative = false, ...row }: MoneyFieldProps) 
 }
 
 /**
+ * Writes a percentage without zeros it does not need.
+ */
+export function writePercent(percent: number, format: MoneyFormat, decimals: number = 2): string {
+  return formatNumber(percent, format.locale, 0, decimals)
+}
+
+/**
+ * Reads a typed percentage. Every problem has the same answer, so there is one message.
+ */
+export function readPercent(text: string, format: MoneyFormat, decimals: number = 2, max: number = 100): Reading {
+  const typed = readNumber(text, format)
+  if (typed === null) return BLANK
+  const percent = roundTo(typed, decimals)
+  if (percent >= 0 && percent <= max) return { value: percent, problem: null }
+  return { value: null, problem: `Type a percentage from 0 to ${writePercent(max, format, decimals)}.` }
+}
+
+/**
  * A percentage from zero to a limit: 8.25 stands for 8.25%.
  */
 export function PercentField({ decimals = 2, max = 100, suffix = '%', ...row }: PercentFieldProps) {
   const format = useContext(MoneyFormatContext)
-
-  /** Writes a percentage without zeros it does not need. */
-  function write(percent: number): string {
-    return formatNumber(percent, format.locale, 0, decimals)
-  }
-
-  /** Reads a percentage. Every problem has the same answer, so there is one message. */
-  function read(text: string): Reading {
-    const typed = readNumber(text, format)
-    if (typed === null) return BLANK
-    const percent = roundTo(typed, decimals)
-    if (percent >= 0 && percent <= max) return { value: percent, problem: null }
-    return { value: null, problem: `Type a percentage from 0 to ${write(max)}.` }
-  }
-
-  return <TypedRow {...row} suffix={suffix} isWhole={decimals === 0} read={read} write={write} />
+  return <TypedRow {...row} suffix={suffix} isWhole={decimals === 0} read={(text) => readPercent(text, format, decimals, max)} write={(percent) => writePercent(percent, format, decimals)} />
 }
 
 /**
  * A plain number, such as a count of days or hours, with optional limits.
  */
-export function NumberField({ decimals = 0, min, max, ...row }: NumberFieldProps) {
+export function NumberField({ decimals = 0, min, max, plain = false, ...row }: NumberFieldProps) {
   const format = useContext(MoneyFormatContext)
 
   /** Writes a number without zeros it does not need. */
@@ -321,5 +326,5 @@ export function NumberField({ decimals = 0, min, max, ...row }: NumberFieldProps
     return fits ? { value, problem: null } : { value: null, problem: explain(value) }
   }
 
-  return <TypedRow {...row} isWhole={decimals === 0} read={read} write={write} />
+  return <TypedRow {...row} isWhole={decimals === 0} read={read} write={(value) => formatNumber(value, format.locale, 0, decimals, !plain)} />
 }

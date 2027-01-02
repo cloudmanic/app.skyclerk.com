@@ -88,11 +88,11 @@ export function hasCents(format: MoneyFormat = DEFAULT_MONEY_FORMAT): boolean {
 
 /**
  * Writes a number that is not money, such as a quantity, the way a person in this locale types it. Give the least and
- * the most decimals it may have.
+ * the most decimals it may have, and `false` to leave out the marks between thousands.
  */
-export function formatNumber(value: number, locale: string, least: number, most: number): string {
+export function formatNumber(value: number, locale: string, least: number, most: number, groups: boolean = true): string {
   // A number field must be able to read what it writes, and it reads only these digits.
-  const options: Intl.NumberFormatOptions = { minimumFractionDigits: least, maximumFractionDigits: most, numberingSystem: 'latn' }
+  const options: Intl.NumberFormatOptions = { minimumFractionDigits: least, maximumFractionDigits: most, numberingSystem: 'latn', useGrouping: groups }
   try {
     return new Intl.NumberFormat(locale, options).format(value)
   } catch {
