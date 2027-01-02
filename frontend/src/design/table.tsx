@@ -53,6 +53,11 @@ export interface DataTableProps<Row> {
   totalTitle?: string
   /** What the body shows without rows, usually an `EmptyState`. */
   empty?: ReactNode
+  /**
+   * One row across all columns, after the last row and before the totals, also while there are no rows. It is for what
+   * adds a row: an `AddRow`, or the fields of the new row. It never changes the widths of the columns.
+   */
+  lastRow?: ReactNode
   /** Keeps the titles in view while the page scrolls. */
   sticky?: boolean
 }
@@ -87,12 +92,13 @@ function TextCell({ isFirst, hasWidth, children }: { isFirst: boolean; hasWidth:
  * Rows that share columns, for lists where people compare numbers down the page. For a list of things to open,
  * use `ListRow`.
  */
-export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, onRowPress, sort, onSort, totalTitle, empty, sticky = true }: DataTableProps<Row>) {
+export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, onRowPress, sort, onSort, totalTitle, empty, lastRow, sticky = true }: DataTableProps<Row>) {
   const box = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLTableElement>(null)
   const [isTooWide, setIsTooWide] = useState(false)
   const hasRows = rows.length > 0
   const hasTotals = hasRows && totalTitle !== undefined
+  const hasLastRow = Boolean(lastRow)
   const isPressable = Boolean(rowTo || onRowPress)
 
   // A box that can scroll sideways also catches the titles that should stick to the page, so it scrolls only when it must.
@@ -190,8 +196,8 @@ export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, 
                     key={column.id}
                     className={cx(
                       'h-[58px] border-rule py-[9px] text-ink',
-                      // The totals row opens with a firm line, which takes the place of the line under the last row.
-                      !(hasTotals && at === rows.length - 1) && 'border-b',
+                      // The totals row opens with a firm line, which takes the place of the line under the row before it.
+                      !(hasTotals && !hasLastRow && at === rows.length - 1) && 'border-b',
                       isRight ? 't-money whitespace-nowrap' : 't-body',
                       cellClass(column, isFirst),
                       isPressable && !isFirst && ABOVE_ROW,
@@ -207,6 +213,14 @@ export function DataTable<Row>({ label, columns, rows, rowKey, rowLabel, rowTo, 
             <tr>
               <td colSpan={columns.length} className="border-b border-rule">
                 {empty}
+              </td>
+            </tr>
+          )}
+          {hasLastRow && (
+            <tr>
+              <td colSpan={columns.length} className={cx('border-rule text-ink', !hasTotals && 'border-b')}>
+                {/* Without a width of its own it takes what the columns give it, so they stay where they are when it changes. */}
+                <div className="w-0 min-w-full">{lastRow}</div>
               </td>
             </tr>
           )}

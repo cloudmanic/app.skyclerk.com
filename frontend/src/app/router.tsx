@@ -122,6 +122,7 @@ export const routes: RouteObject[] = [
               { path: 'clients/:id', lazy: screen(() => import('../features/clients/ClientScreen'), (m) => m.ClientScreen) },
               { path: 'settings/contacts', element: <Moved to="/settings/clients" query="tab=everyone" /> },
               { path: 'settings/contacts/:id', element: <Moved to="/settings/clients/:id" /> },
+              { path: 'settings/tasks', lazy: screen(() => import('../features/projects/TasksScreen'), (m) => m.TasksScreen) },
               { path: 'settings/categories-labels', lazy: screen(() => import('../features/more/CategoriesLabelsScreen'), (m) => m.CategoriesLabelsScreen) },
               { path: 'settings/billing', lazy: screen(() => import('../features/more/BillingScreen'), (m) => m.BillingScreen) },
               { path: 'support', lazy: screen(() => import('../features/more/SupportScreen'), (m) => m.SupportScreen) },

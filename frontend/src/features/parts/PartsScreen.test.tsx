@@ -14,7 +14,7 @@ describe('PartsScreen', () => {
     const { user } = renderScreen(<PartsScreen />, { route: '/parts', signedIn: false })
     const table = screen.getByRole('table', { name: 'Projects' })
     /** Returns the hours down the table. */
-    const hours = () => within(table).getAllByRole('row').slice(1, -1).map((row) => row.children[2].textContent)
+    const hours = () => within(table).getAllByRole('row').slice(1, -2).map((row) => row.children[2].textContent)
     await user.click(within(table).getByRole('button', { name: 'Hours' }))
     expect(hours()).toEqual(['11.25', '18.00', '27.75', '42.50'])
     await user.click(within(table).getByRole('button', { name: 'Hours' }))
@@ -28,6 +28,8 @@ describe('PartsScreen', () => {
     await user.click(screen.getByRole('button', { name: 'More for Brand guide' }))
     await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
     expect(screen.getByText('duplicate: Brand guide')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add a project' }))
+    expect(screen.getByText('Add a project.')).toBeInTheDocument()
   })
 
   it('shows what the number fields report, in the money of the chosen business', async () => {
@@ -47,6 +49,9 @@ describe('PartsScreen', () => {
     expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Leo')
     await user.click(screen.getByRole('switch', { name: 'Gets invoices' }))
     expect(screen.getByRole('switch', { name: 'Gets invoices' })).not.toBeChecked()
+    await user.type(screen.getByRole('textbox', { name: 'Price' }), '1500')
+    await user.tab()
+    expect(screen.getByRole('textbox', { name: 'Price' })).toHaveValue('1,500.00')
     await user.click(screen.getByRole('button', { name: /More details/ }))
     await user.type(screen.getByLabelText('Fax'), '555')
     expect(screen.getByLabelText('Fax')).toHaveValue('555')

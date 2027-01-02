@@ -11,7 +11,7 @@ import { accountKey, useRefresh } from '../../api/core'
 import type { Contact } from '../../api/types'
 import { useOverlay } from '../../design/overlays'
 import { ApiError, errorMessage } from '../../lib/api'
-import { plural } from '../../lib/text'
+import { joinWords, plural } from '../../lib/text'
 
 /** The most projects a refused archive names. Beyond that the client's own count is the true one. */
 const MOST_NAMED = 20
@@ -21,13 +21,6 @@ export interface ClientActions {
   archive: (client: Contact) => Promise<boolean>
   restore: (client: Contact) => Promise<boolean>
   remove: (contact: Contact) => Promise<boolean>
-}
-
-/**
- * Joins words the way a sentence does: "a, b and c".
- */
-function joinWords(words: string[]): string {
-  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? '')
 }
 
 /**

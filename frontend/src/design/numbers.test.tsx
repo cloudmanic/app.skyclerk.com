@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -242,6 +242,21 @@ describe('MoneyField', () => {
     expect(box()).toHaveValue('5')
   })
 
+  it.each([
+    ['Enter', (input: HTMLElement) => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))],
+    ['leaving', (input: HTMLElement) => input.blur()],
+  ])('tells of a problem before %s is over, because the form can be sent right after', async (_, press) => {
+    const onProblem = vi.fn()
+    render(<Held onProblem={onProblem}>{money()}</Held>)
+    await userEvent.type(box(), 'abc')
+    act(() => {
+      press(box())
+      // Effects wait for the end of `act`, as they can wait until after the form is sent in a browser.
+      expect(onProblem).toHaveBeenCalledExactlyOnceWith(NOT_MONEY)
+    })
+    expect(onProblem).toHaveBeenCalledOnce()
+  })
+
   it('shows the problem of the screen before its own', async () => {
     render(<Held>{money({ problem: 'The rate is too high.' })}</Held>)
     await userEvent.type(box(), 'abc')
@@ -273,6 +288,31 @@ describe('MoneyField', () => {
     render(<Held start={100}>{money({ disabled: true, labelWidth: 'wide' })}</Held>)
     expect(box()).toBeDisabled()
     expect(screen.getByText('Rate')).toHaveClass('md:w-[150px]')
+  })
+
+  it('shows no label in a cell of a table, but still has its name', () => {
+    render(<Held start={12000}>{money({ bare: true, suffix: 'an hour' })}</Held>)
+    expect(screen.queryByText('Rate')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Rate' })).toHaveValue('120.00')
+    expect(box()).toHaveClass('text-right')
+    expect(box()).toHaveAccessibleDescription('an hour')
+  })
+
+  it('reads and tidies in a cell of a table as it does in a row', async () => {
+    expect(await typeAndLeave('1200', money({ bare: true }))).toEqual({ reported: 120000, shown: '1,200.00', problem: null, told: null })
+  })
+
+  it('says under the field what is wrong in a cell of a table, and ties it to the field', async () => {
+    expect(await typeAndLeave('abc', money({ bare: true, hint: 'Before tax.' }))).toEqual({ reported: null, shown: 'abc', problem: NOT_MONEY, told: NOT_MONEY })
+    expect(box()).toHaveAccessibleDescription(NOT_MONEY)
+    expect(box()).toBeInvalid()
+    await userEvent.clear(box())
+    expect(box()).toHaveAccessibleDescription('Before tax.')
+  })
+
+  it('can be switched off in a cell of a table', () => {
+    render(<Held start={100}>{money({ bare: true, disabled: true })}</Held>)
+    expect(box()).toBeDisabled()
   })
 })
 

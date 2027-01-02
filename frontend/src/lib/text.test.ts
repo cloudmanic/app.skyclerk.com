@@ -5,7 +5,7 @@
 //
 
 import { describe, expect, it } from 'vitest'
-import { decodeEntities, foldText, fullName, plural } from './text'
+import { decodeEntities, foldText, fullName, joinWords, plural } from './text'
 
 describe('decodeEntities', () => {
   it.each([
@@ -78,6 +78,17 @@ describe('plural', () => {
 
   it('groups the digits of a big count', () => {
     expect(plural(1234, 'entry', 'entries')).toBe('1,234 entries')
+  })
+})
+
+describe('joinWords', () => {
+  it.each([
+    [[], ''],
+    [['a'], 'a'],
+    [['a', 'b'], 'a and b'],
+    [['a', 'b', 'c'], 'a, b and c'],
+  ])('joins %j the way a sentence does', (words, sentence) => {
+    expect(joinWords(words)).toBe(sentence)
   })
 })
 

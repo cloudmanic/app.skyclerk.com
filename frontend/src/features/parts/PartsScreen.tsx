@@ -9,7 +9,7 @@ import { Archive, Copy, Pencil, Trash2 } from 'lucide-react'
 import { Pill, WordTabs } from '../../design/buttons'
 import { RadioGroup, Toggle } from '../../design/choices'
 import { DateField, NoteField, PickerRow, TextField } from '../../design/fields'
-import { Disclosure, RuledStack, SectionLabel } from '../../design/groups'
+import { AddRow, Disclosure, RuledStack, SectionLabel } from '../../design/groups'
 import { Menu, type MenuItem } from '../../design/menu'
 import { MoneyField, NumberField, PercentField } from '../../design/numbers'
 import { Screen, Sheet } from '../../design/screen'
@@ -190,6 +190,7 @@ function Tables() {
           sort={sort}
           onSort={setSort}
           totalTitle="Total"
+          lastRow={<AddRow title="Add a project" onClick={() => setLast('Add a project.')} />}
         />
         <p className="t-meta mt-2.5 text-ink2" role="status">
           {last}
@@ -283,12 +284,25 @@ function InRows() {
   const [isOn, setIsOn] = useState(true)
   const [isOpen, setIsOpen] = useState(false)
   const [fax, setFax] = useState('')
+  const [rate, setRate] = useState<number | null>(12000)
+  const [budget, setBudget] = useState<number | null>(null)
   return (
     <Part title="Bare fields, Disclosure" isList>
       <div className="flex items-start gap-4">
         <TextField bare label="First name" kind="name" autoComplete="off" value={name} onChange={setName} className="flex-1" />
         <TextField bare label="Email" kind="email" autoComplete="off" value="lee@" onChange={() => {}} problem="This email address does not look right." className="flex-1" />
         <Toggle bare label="Gets invoices" checked={isOn} onChange={setIsOn} />
+      </div>
+      <div className="flex items-start justify-end gap-4">
+        <div className="w-[110px]">
+          <MoneyField bare label="Rate an hour" value={rate} onChange={setRate} />
+        </div>
+        <div className="w-[110px]">
+          <MoneyField bare label="Price" placeholder="none" value={budget} onChange={setBudget} />
+        </div>
+        <div className="w-[110px]">
+          <MoneyField bare label="Discount" value={null} onChange={() => {}} problem="This is too much." />
+        </div>
       </div>
       <Disclosure title="More details" detail="2 fields" open={isOpen} onToggle={() => setIsOpen((was) => !was)}>
         <TextField label="Fax" kind="tel" autoComplete="off" value={fax} onChange={setFax} />
