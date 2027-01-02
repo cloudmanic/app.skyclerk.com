@@ -198,7 +198,8 @@ func TestCreateInvoice02(t *testing.T) {
 		`"overpaid_cents":0,"refunded_cents":0,"notes":"Thank you for the work. Questions? Just reply to the email.",`+
 		`"sent_at":null,"first_viewed_at":null,"last_viewed_at":null,"view_count":0,"paid_at":null,"paid_on":"","closed_at":null,`+
 		`"pay_card":false,"pay_ach":false,"online_state":"none","online_payment":{"available":false,"methods":[],"reason":"not_configured"},"payment_lock":null,`+
-		`"reminders_off":false,"source":"blank","created_by":{"id":%d,"name":"Olive Owner"},`, invoiceUuid, s.acme.Id, s.project, s.owner.Id) + moments(reply)
+		`"reminders_off":false,"source":"blank","created_by":{"id":%d,"name":"Olive Owner"},`+
+		`"actions":["edit","send","mark_sent","record_payment","duplicate","delete"],`, invoiceUuid, s.acme.Id, s.project, s.owner.Id) + moments(reply)
 
 	st.Expect(t, reply.Raw, want)
 	st.Expect(t, s.send(200, "GET", "/invoices/1", "").Raw, want)
@@ -354,7 +355,7 @@ func TestPreviewInvoice01(t *testing.T) {
 		reply := s.send(200, "POST", "/invoices", s.newBody(`,"lines":[],"preview":true,"client_uuid":"not a uuid"`))
 		st.Expect(t, reply.Get("number").String()+reply.Get("due_date").String()+reply.Get("client.name").String(), "00012027-03-03Acme Studio")
 		st.Expect(t, reply.Get("id").Raw+reply.Get("created_at").Raw+reply.Get("updated_at").Raw+reply.Get("client_uuid").Raw, "nullnullnullnull")
-		st.Expect(t, reply.Get("problems").Raw, "{}")
+		st.Expect(t, reply.Get("problems").Raw+reply.Get("actions").Raw, "{}[]")
 	}
 
 	// Somebody who is still typing sees the totals of what can be read.
@@ -389,6 +390,7 @@ func TestPreviewInvoice02(t *testing.T) {
 	st.Expect(t, reply.Get("state").String()+reply.Get("paid_on").String()+reply.Get("paid_at").Raw, "opennull")
 	st.Expect(t, reply.Get("due_cents").Int(), int64(700))
 	st.Expect(t, reply.Get("lines.#.id").Raw, "["+invoice.Get("lines.0.id").Raw+",null]")
+	st.Expect(t, listed(reply), "edit send remind record_payment mark_draft write_off duplicate delete")
 	st.Expect(t, reply.Get("problems").Raw, "{}")
 
 	// The save refuses a total below what was paid. The preview still shows it.

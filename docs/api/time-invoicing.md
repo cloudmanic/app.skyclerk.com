@@ -134,6 +134,7 @@ Codes that many endpoints use:
 | 409 | `in_use` | Something still refers to the row |
 | 409 | `locked` | The row is locked. For time, `details.lock_code` says [why](#when-time-is-locked) |
 | 409 | `changed_elsewhere` | Somebody else changed the row first. `details` has it as it is now |
+| 409 | `wrong_state` | The state of the row does not allow the action. `details.state` is that state |
 | 409 | `duplicate` | The value is already taken |
 | 409 | `client_uuid_in_use` | The `client_uuid` belongs to a row you may not see |
 | 409 | `owner_required` | The change would leave the business without its owner |
@@ -1919,7 +1920,7 @@ How the totals are worked out. Each step rounds half away from zero, and to a wh
     "country": "United States",
     "address_lines": ["22 Mill Road", "Portland, OR 97201"]
   },
-  "details_are_live": true,
+  "details_are_live": false,
   "issue_date": "2027-02-01",
   "due_date": "2027-03-03",
   "terms": "net_30",
@@ -1996,13 +1997,18 @@ How the totals are worked out. Each step rounds half away from zero, and to a wh
   "reminders_off": false,
   "source": "blank",
   "created_by": { "id": 109, "name": "Jane Baker" },
+  "actions": ["edit", "send", "remind", "record_payment", "write_off", "duplicate"],
   "created_at": "2027-02-01T17:12:40Z",
   "updated_at": "2027-02-10T19:44:02Z"
 }
 ```
 
 - `client.name` is the name of the contact as it is now. `from` and `to` are what prints, and `to.name` is the name on paper.
-  While `details_are_live` is true they are live values too, which is always so for now.
+- `details_are_live` is true for a draft: `from` and `to` are what the business and the client are now. When a draft is sent,
+  they are stored with the invoice, and from then on it is false. No later change of the business, the client or the invoice
+  touches them. To correct an address, take the invoice [back to draft](#post-invoicesidmark-draft), correct it, and send it
+  again.
+- `actions` is what the server accepts for this invoice now. See [Actions](#actions-on-an-invoice).
 - `address_lines` is ready to draw: both lines, then `City, State Zip`, without the empty parts. The country is there only
   when `from` and `to` have different ones.
 - `from.logo_url` works for 5 minutes, and is `null` without a logo.
@@ -2012,8 +2018,9 @@ How the totals are worked out. Each step rounds half away from zero, and to a wh
 - `currency` is the one the business had when the invoice was made. It never changes.
 - `due_cents` is never below 0. `overpaid_cents` is what was paid too much.
 - `paid_on` is the day of the last payment, and `""` until the invoice is paid. `paid_at` is when Skyclerk learned it.
-- `source` says what the invoice was made from. It is always `blank` for now. So are `pay_card` and `pay_ach` `false`,
-  `online_state` `none`, `payment_lock` `null`, and `online_payment` as above, until an invoice can be paid online.
+- `source` says what the invoice was made from: `blank`, or `duplicate` for a copy of another invoice.
+- `pay_card` and `pay_ach` are `false`, `online_state` is `none`, `payment_lock` is `null`, and `online_payment` is as above,
+  until an invoice can be paid online.
 - `created_by` is `null` when nobody is known to have made the invoice.
 
 #### `GET /invoices`
@@ -2133,7 +2140,8 @@ Numbers:
 On `POST` and on `PUT`. The reply is 200 with the invoice as it would be: with the defaults, a number and the totals.
 Nothing is saved, no number is used up, and `client_uuid` is ignored.
 
-- On `POST`, `id`, `created_at`, `updated_at` and the ids of the lines are `null`. On `PUT`, lines that exist keep their ids.
+- On `POST`, `id`, `created_at`, `updated_at` and the ids of the lines are `null`, and `actions` is `[]`. On `PUT`, lines that
+  exist keep their ids, and `actions` is what the save would give.
 - What is wrong with the fields comes back beside the totals, in an extra object `problems`, with the keys and the messages
   of `errors` in a 400. It is `{}` when all is well.
 - A line with a problem still counts, as long as its amount can be worked out. A percentage that is wrong counts as 0.
@@ -2184,6 +2192,83 @@ What can change depends on the state:
 The reply is 204. An invoice in any state can be deleted while it has no payments. Its lines go too, its tracked time is
 unbilled again, and its number is free. There is no undo. The client, the projects and the time stay.
 
+#### Actions on an invoice
+
+`state` changes only by an action or by a payment.
+
+| Call | From | To | Body |
+|---|---|---|---|
+| `POST /invoices/:id/mark-sent` | `draft` | `open` | none |
+| `POST /invoices/:id/mark-draft` | `open`, or `paid` with a total of 0 | `draft` | none |
+| `POST /invoices/:id/write-off` | `open` | `closed` | `note`, optional |
+| `POST /invoices/:id/reopen` | `closed` | `open` | none |
+| `POST /invoices/:id/duplicate` | any | a new `draft` | `issue_date`, and `client_uuid`, optional |
+
+- Each reply is the whole invoice. Where no body is needed, an empty one and `{}` are both fine.
+- **The first four are safe to repeat.** When the invoice is already where the action leads, the reply is 200 with the invoice,
+  and nothing changes. A lost reply or a double click does no harm.
+- None of them sends an email.
+
+`actions` in the invoice lists what the server accepts now, always in this order. A screen shows its buttons by it, and never
+works out the rules itself. A repeat is not in the list. The rows of `GET /invoices` do not have it.
+
+| Value | In the list when |
+|---|---|
+| `edit` | The state is not `closed`. For `paid`, ask first and send `edit_paid` |
+| `send` | `draft` with a line, or `open` |
+| `mark_sent` | `draft` with a line |
+| `remind` | `open`, and `online_state` is not `processing` |
+| `record_payment` | `draft` with a line, or `open`, and `due_cents` is above 0 |
+| `mark_draft` | `open` without payments, or `paid` with a total of 0 |
+| `write_off` | `open` |
+| `reopen` | `closed` |
+| `duplicate` | Always |
+| `delete` | No payments |
+
+The endpoints for `send`, `remind` and `record_payment` are not built yet.
+
+#### `POST /invoices/:id/mark-sent`
+
+For somebody who gives the invoice to the client without Skyclerk, such as on paper. Skyclerk sends nothing.
+
+- `sent_at` becomes the time now, and `from` and `to` are stored as they are now. The number and the dates do not change, so an
+  invoice that is sent after its due date is late from the start.
+- It needs at least one line. With a total of 0 it is `paid` at once, and `paid_on` is the issue date.
+
+#### `POST /invoices/:id/mark-draft`
+
+- `sent_at`, `paid_at` and `paid_on` are blank again, and `from` and `to` are live again.
+- Tracked time stays on its lines. `view_count` and the moments of the views stay too, but they do not make the next version
+  look viewed.
+- It is refused while the invoice has payments, also when they are still on their way.
+
+#### `POST /invoices/:id/write-off`
+
+For money that nobody expects any more. The body can say why: `{"note": "Client went out of business"}`, at most 1,000
+characters. The note is for the history of the invoice and is not in the reply. That history is not built yet, and until then
+the note is checked but not kept.
+
+- `closed_at` becomes the time now. `due_cents` keeps the amount that was given up, and no figure of what is owed counts it.
+- Payments stay, tracked time stays billed, and the ledger does not change.
+
+#### `POST /invoices/:id/reopen`
+
+`closed_at` is `null` again. `sent_at`, `from` and `to` stay as they were, so the invoice can be late again at once.
+
+#### `POST /invoices/:id/duplicate`
+
+```json
+{ "issue_date": "2027-03-01", "client_uuid": "b3c1d4de-7f1f-4d1e-8a53-9f3c2f2f9c44" }
+```
+
+The reply is 201 with the new draft, or 200 for a repeated `client_uuid`. It has the next free number, `source` `duplicate`, and
+live names and addresses.
+
+- Copied: the client, `subject`, `po_number`, `notes`, `currency`, `terms`, the discount, both taxes, `pay_card`, `pay_ach`,
+  `reminders_off`, and the lines with their projects.
+- Not copied: the number, the state, the dates, tracked time, payments, views and the history.
+- The due date follows the terms. With `custom` the days between the two dates stay the same.
+
 #### `GET /invoice-summary`
 
 The figures for the top of a list.
@@ -2222,10 +2307,13 @@ from 0, such as `lines.2.description`.
 | 400 | `invalid_parameter` | An unknown state, status or order, a day that does not exist, or only one of the two days of the summary |
 | 403 | `forbidden` | The caller is a `member` |
 | 404 | `not_found` | No such invoice in this business |
+| 409 | `wrong_state` | The state does not allow the action. `details` is `{"state": "paid"}` |
+| 409 | `has_payments` | `mark-draft`: the invoice has payments. `details` is `{"payments": 1}` |
 | 409 | `duplicate` | The typed number is taken. `details` is `{"field": "number", "suggested_number": "HS-0044"}` |
 | 409 | `invoice_closed` | `PUT`: the invoice is written off |
 | 409 | `invoice_paid` | `PUT` without `edit_paid`: a field differs that a paid invoice keeps. `details` is `{"fields": ["lines"]}` |
 | 409 | `in_use` | `DELETE`: the invoice has payments. `details` is `{"payments": 1}` |
+| 422 | `no_lines` | `mark-sent`: the invoice has no line |
 | 422 | `total_below_zero` | The total would be less than zero |
 | 422 | `total_below_paid` | The total changes and would be less than what was paid. `details` is `{"paid_cents": 50000, "minimum_total_cents": 50000}` |
 
@@ -2245,17 +2333,13 @@ from 0, such as `lines.2.description`.
 | `lines.N.quantity` | 0 to 999999.99, with up to 2 decimals |
 | `lines.N.unit_price_cents` | The price, the amount of the line and the subtotal are each at most 1000000000000, above or below 0. Whole hundreds for a currency without cents |
 | `lines.N.project_id` | A project of this client |
+| `note` | `write-off`: at most 1,000 characters |
 
 Other calls on invoices:
 
 - `POST /invoice-from-time` — not built yet
 - `GET /invoices/:id/pdf` — not built yet
 - `GET /invoices/:id/events` — not built yet
-- `POST /invoices/:id/mark-sent` — not built yet
-- `POST /invoices/:id/mark-draft` — not built yet
-- `POST /invoices/:id/write-off` — not built yet
-- `POST /invoices/:id/reopen` — not built yet
-- `POST /invoices/:id/duplicate` — not built yet
 - `POST /invoices/:id/rotate-link` — not built yet
 
 ### Sending invoices
