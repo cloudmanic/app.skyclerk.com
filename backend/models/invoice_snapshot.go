@@ -69,14 +69,17 @@ type PrintedParties struct {
 // client are now. Everything that shows an invoice takes them from here, so that no two places can disagree.
 //
 func (t *DB) InvoiceParties(invoice Invoice) (PrintedParties, error) {
+	var from InvoiceFromSnapshot
+	var to InvoiceToSnapshot
+	var err error
+
 	areLive := len(invoice.FromSnapshot) == 0
-	find := storedParties
 
 	if areLive {
-		find = liveParties
+		from, to, err = liveParties(t, invoice)
+	} else {
+		from, to, err = invoice.storedParties()
 	}
-
-	from, to, err := find(t, invoice)
 
 	if err != nil {
 		return PrintedParties{}, err
@@ -157,12 +160,12 @@ func liveParties(db Datastore, invoice Invoice) (InvoiceFromSnapshot, InvoiceToS
 }
 
 //
-// storedParties returns the business and the client as the invoice was sent with them. It looks nothing up. The database is
-// a parameter only so that it fits in the place of liveParties.
+// storedParties returns the business and the client as the invoice was sent with them. A key that is not in the stored text
+// stays blank.
 //
-func storedParties(_ Datastore, invoice Invoice) (from InvoiceFromSnapshot, to InvoiceToSnapshot, err error) {
-	if err = json.Unmarshal([]byte(invoice.FromSnapshot), &from); err == nil {
-		err = json.Unmarshal([]byte(invoice.ToSnapshot), &to)
+func (i Invoice) storedParties() (from InvoiceFromSnapshot, to InvoiceToSnapshot, err error) {
+	if err = json.Unmarshal([]byte(i.FromSnapshot), &from); err == nil {
+		err = json.Unmarshal([]byte(i.ToSnapshot), &to)
 	}
 
 	return from, to, err
