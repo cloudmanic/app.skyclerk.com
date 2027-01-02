@@ -6,7 +6,7 @@
 
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Contact } from '../../api/types'
 import { renderScreen } from '../../test/render'
 import { fail, failFields, json, mockServer, NO_CONTENT, type Handler, type Reply } from '../../test/server'
@@ -283,12 +283,16 @@ describe('the form for somebody new', () => {
   })
 
   it('sends a corrected email after the answer about the person was lost', async () => {
-    const { server, user, location } = await renderNew({ [CREATE]: json(ACME), [ADD_PERSON]: LOST, [PEOPLE]: json([]), [`PUT ${at('/client-people/9')}`]: json(LEO) })
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const { server, user, router, location } = await renderNew({ [CREATE]: json(ACME), [ADD_PERSON]: LOST, [PEOPLE]: json([]), [`PUT ${at('/client-people/9')}`]: json(LEO) })
     await user.type(screen.getByLabelText('Company'), 'Acme Studio')
     await addPerson(user, 'Leo', 'leo@wrong.example')
     await user.click(screen.getByTestId('contact-save'))
-    expect(await screen.findByTestId('form-error')).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByTestId('loading')).not.toBeInTheDocument())
+    const problem = await screen.findByTestId('form-error')
+    // The message is at the foot of a long form, so it has to come into view.
+    await waitFor(() => expect(scroll.mock.contexts).toEqual([problem]))
+    expect(router.state.preventScrollReset).toBe(true)
+    expect(screen.queryByTestId('loading')).not.toBeInTheDocument()
 
     const [first] = server.calls(ADD_PERSON)
     server.on({ [ADD_PERSON]: { status: 200, body: { ...(first.body as object), id: 9, contact_id: 12 } } })

@@ -135,9 +135,12 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
 
   const withoutAsking = useLeaveGuard(!isSameForm(saved, fields) || peopleDiffer)
 
-  // What is wrong can be far from the button, so the cursor goes there.
+  // What is wrong can be far from the button, so the cursor goes there. A message that is about no field is scrolled to.
   useEffect(() => {
-    if (refusals > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    if (refusals === 0) return
+    const field = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    if (field) field.focus()
+    else form.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [refusals])
 
   /** Changes one field. A message about the name goes away, since it is about what was typed before. */
@@ -218,7 +221,7 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
     // would otherwise start a second one.
     if (result && !contact && peopleDiffer) {
       onMade?.(result)
-      withoutAsking(() => void navigate(formAddress(result.id, params), { replace: true }))
+      withoutAsking(() => void navigate(formAddress(result.id, params), { replace: true, preventScrollReset: true }))
     }
     const isSaved = result !== null && (await saveAllPeople(result.id))
     // Entries show their contact's name, so more than the list of contacts is out of date.
