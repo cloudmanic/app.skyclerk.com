@@ -14,9 +14,11 @@ import { Blob, Swipe } from '../design/pen'
 import { cx } from '../lib/cx'
 import { PlaceGlyph, placeOf, placesFor } from './places'
 import { useShell } from './shell-context'
+import { mayLeaveForm } from './useLeaveGuard'
 
 /**
- * Returns the function that asks which business to open, and opens it.
+ * Returns the function that asks which business to open, and opens it. A form with changes is asked about first, because it
+ * belongs to the business that is open now.
  */
 export function usePickAccount(): () => Promise<void> {
   const overlay = useOverlay()
@@ -27,7 +29,7 @@ export function usePickAccount(): () => Promise<void> {
       options: accounts.map((item) => ({ value: item.id, label: item.name, detail: item.starred ? 'Starred' : undefined })),
       selected: account?.id,
     })
-    if (picked !== undefined && picked !== account?.id) switchAccount(picked)
+    if (picked !== undefined && picked !== account?.id && (await mayLeaveForm())) switchAccount(picked)
   }
 }
 

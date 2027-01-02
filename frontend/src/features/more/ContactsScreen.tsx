@@ -130,7 +130,8 @@ function ContactList() {
   }, [tab, typed, apply])
 
   const isEmpty = list?.items.length === 0
-  const isEmptyBook = isEmpty && !search
+  // Right after a search is cleared its result is still there, and that says nothing about the whole book.
+  const isEmptyBook = isEmpty && !search && !contacts.isPlaceholderData
 
   return (
     <Screen

@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Contact } from '../../api/types'
 import { renderScreen } from '../../test/render'
@@ -90,6 +90,15 @@ describe('ClientScreen', () => {
     expect(router.state.historyAction).toBe('REPLACE')
   })
 
+  it('stays with a contact that became a client since it was loaded', async () => {
+    const { server, router, location } = renderClient({ ...ACME, is_client: false })
+    await waitFor(() => expect(location()).toBe('/settings/clients/12'))
+    server.on({ [CLIENT]: json(ACME) })
+    await act(() => router.navigate('/clients/12'))
+    expect(await screen.findByTestId('edit-client')).toBeInTheDocument()
+    expect(location()).toBe('/clients/12')
+  })
+
   it.each([
     ['the older answer', fail('Contact not found.', 400)],
     ['a 404', fail('Not there.', 404)],
@@ -142,6 +151,8 @@ describe('the menu of a client', () => {
     await rendered.user.click(within(note).getByRole('button', { name: 'Restore' }))
     await waitFor(() => expect(screen.queryByTestId('archived-note')).toBeNull())
     expect(screen.getByText('Welcome back, Acme Studio.')).toBeInTheDocument()
+    // The button that was pressed is gone.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More for Acme Studio' })).toHaveFocus())
   })
 
   it('has Restore in place of Archive for an archived client, and keeps Edit', async () => {

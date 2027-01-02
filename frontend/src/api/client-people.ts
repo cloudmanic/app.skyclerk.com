@@ -11,7 +11,7 @@ import { useAccountQuery, type ReadOptions } from './query'
 import type { ClientPerson } from './types'
 
 /** Everything about a person that can be saved. */
-export type ClientPersonFields = Omit<ClientPerson, 'id' | 'contact_id'>
+export type ClientPersonFields = Omit<ClientPerson, 'id' | 'contact_id' | 'client_uuid'>
 
 /**
  * Builds the body the server takes for a person. All of it is always sent, because the server replaces the whole

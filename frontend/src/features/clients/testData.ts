@@ -5,6 +5,7 @@
 //
 
 import type { ClientPerson, Contact } from '../../api/types'
+import type { Handler } from '../../test/server'
 import { at, makeContact } from '../more/testData'
 
 /** The endpoints of the test client. */
@@ -35,7 +36,20 @@ export const ACME: Contact = makeContact({
 })
 
 /** Somebody at the test client who gets the invoices. */
-export const LEO: ClientPerson = { id: 7, contact_id: 12, first_name: 'Leo', last_name: 'Park', email: 'leo@example.com', title: 'Accounts', phone: '555-0100', invoice_to: true }
+export const LEO: ClientPerson = { id: 7, contact_id: 12, first_name: 'Leo', last_name: 'Park', email: 'leo@example.com', title: 'Accounts', phone: '555-0100', invoice_to: true, client_uuid: null }
 
 /** Somebody at the test client who does not. */
-export const MAY: ClientPerson = { id: 8, contact_id: 12, first_name: 'May', last_name: 'Lin', email: '', title: '', phone: '', invoice_to: false }
+export const MAY: ClientPerson = { id: 8, contact_id: 12, first_name: 'May', last_name: 'Lin', email: '', title: '', phone: '', invoice_to: false, client_uuid: null }
+
+/**
+ * Answers an added person as the server does: with the person as sent. The ids count up from 9.
+ */
+export function addsPeople(): Handler {
+  let id = 9
+  return ({ body }) => ({ status: 201, body: { ...(body as ClientPerson), contact_id: 12, id: id++ } })
+}
+
+/** Loses the connection, so nobody knows if the server got the request. */
+export const LOST: Handler = () => {
+  throw new Error('The connection is gone.')
+}

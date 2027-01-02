@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { Contact } from '../../api/types'
 import { renderScreen } from '../../test/render'
 import { fail, failFields, json, mockServer, NO_CONTENT, type Handler, type Reply } from '../../test/server'
-import { ACME, LEO, MAY, PEOPLE } from '../clients/testData'
+import { ACME, addsPeople, LEO, LOST, MAY, PEOPLE } from '../clients/testData'
 import { NAME_REQUIRED } from './contactForm'
 import { ContactEditorScreen } from './ContactEditorScreen'
 import { at, makeContact, ME_MEMBER, meRoute, SAM_OWNS } from './testData'
@@ -90,6 +90,15 @@ const row = (name: string) => within(screen.getByRole('group', { name }))
 /** The switch that makes a contact a client. */
 const clientSwitch = () => screen.getByRole('switch', { name: 'This is a client' })
 
+/** An endpoint that answers when the test says so. */
+function later() {
+  let answer: (reply: Reply) => void = () => {}
+  const pending = new Promise<Reply>((resolve) => {
+    answer = resolve
+  })
+  return { answer, reply: () => pending }
+}
+
 /** Adds a row and types a person in it. */
 async function addPerson(user: UserEvent, first: string, email: string) {
   await user.click(screen.getByTestId('add-person'))
@@ -145,7 +154,7 @@ describe('the form for somebody new', () => {
   })
 
   it('adds a client with an address and two people who get invoices in one save, and opens its page', async () => {
-    const { server, user, location, router } = await renderNew({ [CREATE]: json(ACME), [ADD_PERSON]: { status: 201, body: LEO } })
+    const { server, user, location, router } = await renderNew({ [CREATE]: json(ACME), [ADD_PERSON]: addsPeople() })
     await user.type(screen.getByLabelText('Company'), 'Acme Studio')
     await user.type(screen.getByLabelText('Address'), '22 Mill Road')
     await user.type(screen.getByLabelText('Line 2'), 'Suite 4')
@@ -247,7 +256,8 @@ describe('the form for somebody new', () => {
   })
 
   it('keeps the form and its new address when a person is refused, and does not add the client again', async () => {
-    const taken: Handler = ({ body }) => ((body as { email: string }).email === 'leo@example.com' ? failFields({ email: 'Somebody at this client already has this email.' }) : { status: 201, body: { ...LEO, id: 9 } })
+    const add = addsPeople() as Extract<Handler, (...args: never[]) => unknown>
+    const taken: Handler = (request) => ((request.body as { email: string }).email === 'leo@example.com' ? failFields({ email: 'Somebody at this client already has this email.' }) : add(request))
     const { server, user, location } = await renderNew({ [CREATE]: json(ACME), [ADD_PERSON]: taken, [PEOPLE]: json([{ ...MAY, id: 9 }]) }, '?search=acme')
     await user.type(screen.getByLabelText('Company'), 'Acme Studio')
     await addPerson(user, 'Leo', 'leo@example.com')
@@ -267,9 +277,27 @@ describe('the form for somebody new', () => {
     await waitFor(() => expect(location()).toBe('/clients/12?search=acme'))
     expect(server.calls(CREATE)).toHaveLength(1)
     expect(server.calls(UPDATE)).toHaveLength(0)
-    // Leo and May at first, then only Leo, with the same id for the row.
-    expect(server.calls(ADD_PERSON).map((request) => (request.body as { email: string }).email)).toEqual(['leo@example.com', 'may@example.com', 'leo@example.com.test'])
-    expect(server.calls(ADD_PERSON)[2].body).toMatchObject({ client_uuid: first.client_uuid })
+    // Leo and May at first, and Leo once more in case May let go of his email. Then only Leo, with the same id for the row.
+    expect(server.calls(ADD_PERSON).map((request) => (request.body as { email: string }).email)).toEqual(['leo@example.com', 'may@example.com', 'leo@example.com', 'leo@example.com.test'])
+    expect(server.calls(ADD_PERSON)[3].body).toMatchObject({ client_uuid: first.client_uuid })
+  })
+
+  it('sends a corrected email after the answer about the person was lost', async () => {
+    const { server, user, location } = await renderNew({ [CREATE]: json(ACME), [ADD_PERSON]: LOST, [PEOPLE]: json([]), [`PUT ${at('/client-people/9')}`]: json(LEO) })
+    await user.type(screen.getByLabelText('Company'), 'Acme Studio')
+    await addPerson(user, 'Leo', 'leo@wrong.example')
+    await user.click(screen.getByTestId('contact-save'))
+    expect(await screen.findByTestId('form-error')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('loading')).not.toBeInTheDocument())
+
+    const [first] = server.calls(ADD_PERSON)
+    server.on({ [ADD_PERSON]: { status: 200, body: { ...(first.body as object), id: 9, contact_id: 12 } } })
+    await user.clear(row('Leo').getByLabelText('Email'))
+    await user.type(row('Leo').getByLabelText('Email'), 'leo@example.com')
+    await user.click(screen.getByTestId('contact-save'))
+    await waitFor(() => expect(location()).toBe('/clients/12'))
+    expect(server.calls(`PUT ${at('/client-people/9')}`)[0].body).toMatchObject({ first_name: 'Leo', email: 'leo@example.com' })
+    expect(server.calls(CREATE)).toHaveLength(1)
   })
 
   it('asks before it is left with something typed, and not when nothing is', async () => {
@@ -347,7 +375,7 @@ describe('the form for a stored contact that is not a client', () => {
   })
 
   it('becomes a client with the switch, and then opens its page', async () => {
-    const { server, user, location } = await renderEdit({ [UPDATE]: json(STORED_CLIENT), [PEOPLE]: json([]), [ADD_PERSON]: { status: 201, body: LEO } })
+    const { server, user, location } = await renderEdit({ [UPDATE]: json(STORED_CLIENT), [PEOPLE]: json([]), [ADD_PERSON]: addsPeople() })
     await user.click(clientSwitch())
     await screen.findByTestId('add-person')
     await addPerson(user, 'Leo', 'leo@example.com')
@@ -355,6 +383,53 @@ describe('the form for a stored contact that is not a client', () => {
     await waitFor(() => expect(location()).toBe('/clients/12'))
     expect(server.calls(UPDATE)[0].body).toEqual({ ...STORED_BODY, is_client: true })
     expect(server.calls(ADD_PERSON)).toHaveLength(1)
+  })
+
+  it('covers the page while it saves, so that nothing is typed that would be lost', async () => {
+    const { answer, reply } = later()
+    const { user, location } = await renderEdit({ [UPDATE]: reply })
+    await user.type(screen.getByLabelText('City'), '!')
+    await user.keyboard('{Enter}')
+    expect(await screen.findByTestId('loading')).toHaveTextContent('Saving…')
+    await user.keyboard('more')
+    expect(screen.getByLabelText('City')).toHaveValue('Portland!')
+    await act(async () => answer(json(STORED)))
+    await waitFor(() => expect(location()).toBe('/settings/clients?tab=everyone'))
+    expect(screen.queryByTestId('loading')).not.toBeInTheDocument()
+  })
+
+  it('does not pull somebody back who left while it saved', async () => {
+    const { answer, reply } = later()
+    const { user, router, location } = await renderEdit({ [UPDATE]: reply })
+    await user.type(screen.getByLabelText('City'), '!')
+    await user.click(screen.getByTestId('contact-save'))
+    await act(() => router.navigate('/ledger'))
+    await user.click(await screen.findByRole('button', { name: 'Leave' }))
+    await waitFor(() => expect(location()).toBe('/ledger'))
+    await act(async () => answer(json(STORED)))
+    expect(await screen.findByTestId('toast')).toHaveTextContent('Saved.')
+    expect(location()).toBe('/ledger')
+  })
+
+  it('starts from the newest copy when it is opened again', async () => {
+    const { server, router } = await renderEdit()
+    await act(() => router.navigate('/ledger'))
+    server.on({ [ONE]: json({ ...STORED_CLIENT, address: '9 New Street' }) })
+    await act(() => router.navigate('/settings/clients/12'))
+    expect(await screen.findByLabelText('Address')).toHaveValue('9 New Street')
+    expect(clientSwitch()).toBeChecked()
+  })
+
+  it('does not open from an old copy when the newest one does not load', async () => {
+    const { server, user, router } = await renderEdit()
+    await act(() => router.navigate('/ledger'))
+    server.on({ [ONE]: fail('Busy.', 503) })
+    await act(() => router.navigate('/settings/clients/12'))
+    expect(await screen.findByText('Busy.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Company')).not.toBeInTheDocument()
+    server.on({ [ONE]: json(STORED) })
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByLabelText('Company')).toHaveValue('Bluebird Coffee')
   })
 
   it('offers a country the list does not have when the contact has it', async () => {
@@ -517,12 +592,12 @@ describe('the form for a stored client', () => {
   })
 
   it('shows a refusal that is about no row under the form, and keeps what was saved', async () => {
-    const { server, user } = await renderEdit({ [UPDATE]: json(STORED_CLIENT), [ADD_PERSON]: { status: 400, body: { error: 'A client can have up to 50 people.', code: 'too_many_people' } } }, STORED_CLIENT)
+    const { server, user } = await renderEdit({ [UPDATE]: json(STORED_CLIENT), [ADD_PERSON]: { status: 422, body: { error: 'A client can have 50 people at most.', code: 'too_many_people' } } }, STORED_CLIENT)
     await user.type(screen.getByLabelText('City'), '!')
     await addPerson(user, 'Kim', 'kim@example.com')
     await user.click(screen.getByTestId('contact-save'))
-    expect(await screen.findByTestId('form-error')).toHaveTextContent('A client can have up to 50 people.')
-    await waitFor(() => expect(screen.getByTestId('contact-save')).toBeEnabled())
+    expect(await screen.findByTestId('form-error')).toHaveTextContent('A client can have 50 people at most.')
+    await waitFor(() => expect(screen.queryByTestId('loading')).not.toBeInTheDocument())
     await user.click(screen.getByTestId('contact-save'))
     await waitFor(() => expect(server.calls(ADD_PERSON)).toHaveLength(2))
     expect(server.calls(UPDATE)).toHaveLength(1)

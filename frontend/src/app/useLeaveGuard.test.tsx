@@ -5,17 +5,23 @@
 //
 
 import { act, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../test/render'
-import { useLeaveGuard } from './useLeaveGuard'
+import { mayLeaveForm, useLeaveGuard } from './useLeaveGuard'
 
-/** A form with one field, a link away, and a Save that leaves by itself. */
+/** A form with one field, a link away, and a Save that leaves by itself. A slow save ends with the event `saved`. */
 function Form() {
   const [text, setText] = useState('')
   const navigate = useNavigate()
   const withoutAsking = useLeaveGuard(text !== '')
+  useEffect(() => {
+    /** Leaves, as a form does after its save. */
+    const leave = () => withoutAsking(() => void navigate('/saved'))
+    window.addEventListener('saved', leave)
+    return () => window.removeEventListener('saved', leave)
+  }, [navigate, withoutAsking])
   return (
     <>
       <input aria-label="Name" value={text} onChange={(event) => setText(event.target.value)} />
@@ -101,5 +107,48 @@ describe('useLeaveGuard', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(location()).toBe('/saved'))
     expect(screen.queryByTestId('dialog-title')).toBeNull()
+  })
+
+  it.each([
+    ['Keep editing', '/saved'],
+    ['Leave', '/elsewhere'],
+  ])('keeps the page under the question when a save ends, and goes on after "%s"', async (answer, address) => {
+    const { user, location } = await renderForm()
+    await user.type(screen.getByLabelText('Name'), 'Acme')
+    await user.click(screen.getByRole('link', { name: 'Away' }))
+    act(() => void window.dispatchEvent(new Event('saved')))
+    expect(location()).toBe('/form')
+    await user.click(screen.getByRole('button', { name: answer }))
+    await waitFor(() => expect(location()).toBe(address))
+    expect(screen.queryByTestId('dialog-title')).toBeNull()
+  })
+
+  it('does not move the page once the form is gone', async () => {
+    let leave: (go: () => void) => void = () => {}
+    /** Hands the way out to the test, as a save that is still running has it. */
+    function Gone() {
+      const withoutAsking = useLeaveGuard(false)
+      useEffect(() => {
+        leave = withoutAsking
+      }, [withoutAsking])
+      return null
+    }
+    const { router } = renderScreen(<Gone />, { route: '/form', signedIn: false })
+    await act(() => router.navigate('/elsewhere'))
+    const go = vi.fn()
+    leave(go)
+    expect(go).not.toHaveBeenCalled()
+  })
+
+  it('asks for any other way out too, and only while there are changes', async () => {
+    const { user } = await renderForm()
+    expect(await mayLeaveForm()).toBe(true)
+    await user.type(screen.getByLabelText('Name'), 'Acme')
+    let may: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      may = mayLeaveForm()
+    })
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(await may).toBe(false)
   })
 })

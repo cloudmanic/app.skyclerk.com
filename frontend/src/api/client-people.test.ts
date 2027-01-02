@@ -16,7 +16,7 @@ import type { ClientPerson } from './types'
 vi.mock('../lib/analytics', () => ({ identify: vi.fn(), resetAnalytics: vi.fn(), track: vi.fn() }))
 
 const LIST = 'GET /api/v3/1/contacts/12/people'
-const LEO: ClientPerson = { id: 7, contact_id: 12, first_name: 'Leo', last_name: 'Park', email: 'leo@example.com', title: 'Accounts', phone: '555-0100', invoice_to: true }
+const LEO: ClientPerson = { id: 7, contact_id: 12, first_name: 'Leo', last_name: 'Park', email: 'leo@example.com', title: 'Accounts', phone: '555-0100', invoice_to: true, client_uuid: null }
 
 /** The body the server must get for Leo. */
 const LEO_BODY = { first_name: 'Leo', last_name: 'Park', email: 'leo@example.com', title: 'Accounts', phone: '555-0100', invoice_to: true }

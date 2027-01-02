@@ -74,8 +74,12 @@ function ContactLoader() {
   // A contact the server no longer has must not be edited from the copy that was loaded before.
   const isGone = contact.error instanceof ApiError && contact.error.status >= 400 && contact.error.status < 500
 
+  // A save sends every field, so the form must not start from an old copy. Once it is open it stays, whatever loads.
+  const [openId, setOpenId] = useState<number | null>(null)
+  if (openId !== contactId && contact.isSuccess && !contact.isFetching) setOpenId(contactId)
+
   if (id === NEW || isMade) return <ContactEditor key={NEW} contact={made ?? undefined} onMade={setMade} />
-  if (contact.data && !isGone) return <ContactEditor key={contact.data.id} contact={contact.data} />
+  if (contact.data && !isGone && openId === contactId) return <ContactEditor key={contact.data.id} contact={contact.data} />
   return (
     <Screen title="Contact" back={listAddress(params)}>
       {contactId === null ? (
@@ -112,7 +116,6 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
   const [problem, setProblem] = useState<ContactProblem | null>(null)
   const [switchProblem, setSwitchProblem] = useState('')
   const [formProblem, setFormProblem] = useState('')
-  const [busy, setBusy] = useState(false)
   const [refusals, setRefusals] = useState(0)
   const isClient = fields.is_client
 
@@ -122,7 +125,7 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
   const [savedPeople, setSavedPeople] = useState<PersonDraft[] | undefined>(contact ? undefined : [])
   const [people, setPeople] = useState<PersonDraft[] | undefined>(savedPeople)
   const [personProblems, setPersonProblems] = useState<PeopleProblems>({})
-  if (savedPeople === undefined && stored.data) {
+  if (savedPeople === undefined && stored.isSuccess && !stored.isFetching) {
     const drafts = peopleDrafts(stored.data)
     setSavedPeople(drafts)
     setPeople(drafts)
@@ -200,8 +203,7 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
     if (!peopleDiffer) return true
     const result = await savePeople(contactId, savedPeople, people)
     setSavedPeople(result.saved)
-    // A new person has an id now, and a row that was emptied is gone with its person. The rest of a row is left alone,
-    // because it can have been typed in meanwhile.
+    // A new person has an id now, and a row that was emptied is gone with its person.
     const ids = new Map(result.saved.map((person) => [person.key, person.id]))
     setPeople((now) => now?.filter((person) => person.id === null || ids.has(person.key)).map((person) => ({ ...person, id: ids.get(person.key) ?? null })))
     setPersonProblems(result.problems)
@@ -209,20 +211,8 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
     return !result.failure && Object.keys(result.problems).length === 0
   }
 
-  /** Checks the form, saves the contact and then its people, and leaves when everything is saved. */
-  async function save() {
-    if (busy) return
-    const missing = contactProblem(fields)
-    const wrong = isClient && people ? peopleProblems(people) : {}
-    setProblem(missing)
-    setPersonProblems(wrong)
-    setSwitchProblem('')
-    setFormProblem('')
-    if (missing || Object.keys(wrong).length > 0) {
-      setRefusals((count) => count + 1)
-      return
-    }
-    setBusy(true)
+  /** Saves the contact and then its people. Returns the contact once it is stored, and whether everything is. */
+  async function saveAll(): Promise<{ result: Contact | null; isSaved: boolean }> {
     const result = await saveContact()
     // From here on the contact exists, so its address must be there before its people are sent. Loading the page again
     // would otherwise start a second one.
@@ -233,8 +223,24 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
     const isSaved = result !== null && (await saveAllPeople(result.id))
     // Entries show their contact's name, so more than the list of contacts is out of date.
     if (result) await refresh()
-    setBusy(false)
-    if (!isSaved) {
+    return { result, isSaved }
+  }
+
+  /** Checks the form, saves it, and leaves when everything is saved. */
+  async function save() {
+    const missing = contactProblem(fields)
+    const wrong = isClient && people ? peopleProblems(people) : {}
+    setProblem(missing)
+    setPersonProblems(wrong)
+    setSwitchProblem('')
+    setFormProblem('')
+    if (missing || Object.keys(wrong).length > 0) {
+      setRefusals((count) => count + 1)
+      return
+    }
+    // The page is covered meanwhile: what is typed now would be lost, and another business would get the people.
+    const { result, isSaved } = await overlay.busy('Saving…', saveAll())
+    if (!result || !isSaved) {
       setRefusals((count) => count + 1)
       return
     }
@@ -265,7 +271,7 @@ function ContactEditor({ contact, onMade }: ContactEditorProps) {
         hidesHeadline={Boolean(contact)}
         hero={contact && <ContactHeader contact={contact} />}
         bottom={
-          <Pill type="submit" variant="main" size="big" busy={busy} data-testid="contact-save">
+          <Pill type="submit" variant="main" size="big" data-testid="contact-save">
             {contact ? `Save ${noun}` : `Add ${noun}`}
           </Pill>
         }

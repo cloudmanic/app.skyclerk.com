@@ -174,6 +174,21 @@ describe('ContactsScreen', () => {
     expect(location()).toBe('/settings/clients')
   })
 
+  it('keeps the field when a search that found nobody is cleared', async () => {
+    let answer: (reply: Reply) => void = () => {}
+    const everyone = new Promise<Reply>((resolve) => {
+      answer = resolve
+    })
+    const { user } = renderContacts(({ query }) => (query.search ? page([]) : everyone), '/settings/clients?tab=everyone&search=zzz')
+    await screen.findByText('Nobody by that name')
+    await user.clear(screen.getByPlaceholderText('Search contacts'))
+    await user.keyboard('{Enter}')
+    expect(screen.getByPlaceholderText('Search contacts')).toHaveFocus()
+    expect(screen.queryByText('No contacts yet')).toBeNull()
+    await act(async () => answer(page([ACME])))
+    expect(await screen.findByText('Acme Studio')).toBeInTheDocument()
+  })
+
   it('loads the next page on request and adds it to the list', async () => {
     const { server, user } = renderContacts((request) => (request.query.page === '2' ? page([HARBOR], { total: 2 }) : page([ACME], { lastPage: false, total: 2 })))
     await screen.findByText('Acme Studio')

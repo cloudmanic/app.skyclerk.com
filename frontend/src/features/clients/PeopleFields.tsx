@@ -60,7 +60,7 @@ export function PeopleFields({ contact, people, problems, onChange, onRetry }: P
       <ListRow
         title={personName(contact) || contact.name.trim() || 'The contact above'}
         subtitle={contact.email.trim() ? `${contact.email.trim()} · from the contact above` : 'Add an email above to send them invoices.'}
-        trailing={contact.email.trim() ? <span className="t-meta shrink-0 text-ink2 lg:mr-[51px]">Always gets invoices</span> : undefined}
+        trailing={contact.email.trim() ? <span className="t-meta shrink-0 text-ink2 xl:mr-[51px]">Always gets invoices</span> : undefined}
       />
       {people?.map((person, at) => (
         <PersonRow
@@ -106,13 +106,13 @@ function PersonRow({ person, problem, keepField, onChange, onRemove }: PersonRow
     <div
       role="group"
       aria-label={label || 'New person'}
-      className="grid grid-cols-6 gap-x-4 py-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto] lg:py-0"
+      className="grid grid-cols-6 gap-x-4 py-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto] xl:py-0"
     >
-      <TextField ref={keepField} label="First name" kind="name" className="col-span-3 lg:col-span-1" {...field('first_name')} />
-      <TextField label="Last name" kind="name" className="col-span-3 lg:col-span-1" {...field('last_name')} />
-      <TextField label="Email" kind="email" className="col-span-4 lg:col-span-1" {...field('email')} />
-      <TextField label="Title" kind="name" className="col-span-2 lg:col-span-1" {...field('title')} />
-      <div className="col-span-6 flex min-h-[52px] items-center gap-3 self-start lg:col-span-1">
+      <TextField ref={keepField} label="First name" kind="name" className="col-span-3 xl:col-span-1" {...field('first_name')} />
+      <TextField label="Last name" kind="name" className="col-span-3 xl:col-span-1" {...field('last_name')} />
+      <TextField label="Email" kind="email" className="col-span-4 xl:col-span-1" {...field('email')} />
+      <TextField label="Title" kind="name" className="col-span-2 xl:col-span-1" {...field('title')} />
+      <div className="col-span-6 flex min-h-[52px] items-center gap-3 self-start xl:col-span-1">
         <label htmlFor={switchId} className="t-meta cursor-pointer text-ink2">
           Gets invoices
         </label>

@@ -4,7 +4,7 @@
 // Copyright: 2027 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { Fragment } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import { Archive, ArchiveRestore, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useClientPeople } from '../../api/client-people'
@@ -58,7 +58,11 @@ function ClientLoader() {
   // A client the server no longer has must not be shown from the copy that was loaded before.
   const isGone = clientId === null || isMissing(client.error)
 
-  if (client.data && !isGone) return client.data.is_client ? <ClientPage client={client.data} /> : <Navigate to={formAddress(client.data.id, params)} replace />
+  if (client.data && !isGone) {
+    if (client.data.is_client) return <ClientPage client={client.data} />
+    // The copy can be from before the contact became a client, so the newest one decides.
+    if (!client.isFetching) return <Navigate to={formAddress(client.data.id, params)} replace />
+  }
   return (
     <Screen title="Client" back={back} width="wide">
       {isGone ? (
@@ -85,10 +89,26 @@ function ClientPage({ client }: { client: Contact }) {
   const name = contactName(client) || 'No name'
   const form = formAddress(client.id, params)
   const archived = parseMoment(client.archived_at)
+  const isArchived = archived !== null
+  const isRestoring = useRef(false)
+  const buttons = useRef<HTMLDivElement>(null)
 
   /** Deletes the client, and goes back to the list when it is gone. */
   async function remove() {
     if (await actions.remove(client)) void navigate(listAddress(params), { replace: true })
+  }
+
+  // The note goes away with its Restore button, so the menu button takes the keyboard from it.
+  useEffect(() => {
+    if (isArchived || !isRestoring.current) return
+    isRestoring.current = false
+    buttons.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus()
+  }, [isArchived])
+
+  /** Brings the client back from the note. */
+  function restore() {
+    isRestoring.current = true
+    void actions.restore(client)
   }
 
   return (
@@ -101,7 +121,7 @@ function ClientPage({ client }: { client: Contact }) {
         <>
           <HeroPerson name={name} detail={<ClientReach client={client} />} url={client.avatar_url} big />
           <div className="mt-5 flex flex-wrap items-end gap-x-9 gap-y-5">
-            <div className="flex flex-wrap items-center gap-2.5 lg:ml-auto">
+            <div ref={buttons} className="flex flex-wrap items-center gap-2.5 lg:ml-auto">
               <PillLink to={form} icon={<Pencil size={17} strokeWidth={2.4} aria-hidden="true" />} data-testid="edit-client">
                 Edit
               </PillLink>
@@ -124,7 +144,7 @@ function ClientPage({ client }: { client: Contact }) {
         <Slip>
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3" data-testid="archived-note">
             <p className="t-body max-w-prose">Archived on {formatDate(archived)}. Their history is all here. Bring them back to start a new project.</p>
-            <Pill size="small" onClick={() => void actions.restore(client)}>
+            <Pill size="small" onClick={restore}>
               Restore
             </Pill>
           </div>

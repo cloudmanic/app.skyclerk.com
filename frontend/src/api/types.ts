@@ -152,6 +152,8 @@ export interface ClientPerson {
   phone: string
   /** Whether they receive the invoices. */
   invoice_to: boolean
+  /** The id that the app gave the person before they were sent. */
+  client_uuid: string | null
 }
 
 /** A stored file, such as a receipt. */

@@ -6,15 +6,30 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import { useBlocker } from 'react-router'
-import { useOverlay } from '../design/overlays'
+import { useOverlay, type ConfirmOptions } from '../design/overlays'
+
+const QUESTION: ConfirmOptions = { title: 'Leave without saving?', message: 'What you filled in will be lost.', cancel: 'Keep editing', confirm: 'Leave', danger: true }
+
+/** Asks the question for the form that is open, or null while no form has changes. */
+let askForm: (() => Promise<boolean>) | null = null
+
+/**
+ * Says whether the open form may go away. It is for a way out that is not a link, such as opening another business.
+ */
+export async function mayLeaveForm(): Promise<boolean> {
+  return askForm ? askForm() : true
+}
 
 /**
  * Asks before the person leaves a form with changes that are not saved: by a link, by Back, and by closing the tab.
- * It returns a function that runs a navigation without asking, for after a save.
+ * It returns a function that runs a navigation without asking, for after a save. Once the form is gone it does nothing,
+ * so a slow save does not pull somebody back.
  */
 export function useLeaveGuard(hasChanges: boolean): (go: () => void) => void {
   const overlay = useOverlay()
+  const isHere = useRef(false)
   const isFree = useRef(false)
+  const waiting = useRef<(() => void) | null>(null)
   const blocker = useBlocker(({ currentLocation, nextLocation }) => hasChanges && !isFree.current && currentLocation.pathname !== nextLocation.pathname)
   const isBlocked = blocker.state === 'blocked'
 
@@ -25,25 +40,14 @@ export function useLeaveGuard(hasChanges: boolean): (go: () => void) => void {
   }, [blocker])
 
   useEffect(() => {
-    if (!isBlocked) return
-    void overlay.confirm({ title: 'Leave without saving?', message: 'What you filled in will be lost.', cancel: 'Keep editing', confirm: 'Leave', danger: true }).then((leaves) => {
-      if (leaves) latest.current.proceed?.()
-      else latest.current.reset?.()
-    })
-  }, [isBlocked, overlay])
-
-  // The browser asks in its own words when the tab is closed or loaded again.
-  useEffect(() => {
-    if (!hasChanges) return
-    /** Makes the browser ask. */
-    function ask(event: BeforeUnloadEvent) {
-      event.preventDefault()
+    isHere.current = true
+    return () => {
+      isHere.current = false
     }
-    window.addEventListener('beforeunload', ask)
-    return () => window.removeEventListener('beforeunload', ask)
-  }, [hasChanges])
+  }, [])
 
-  return useCallback((go) => {
+  /** Runs a navigation that the blocker lets through. */
+  const runFree = useCallback((go: () => void) => {
     isFree.current = true
     try {
       go()
@@ -51,4 +55,45 @@ export function useLeaveGuard(hasChanges: boolean): (go: () => void) => void {
       isFree.current = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!isBlocked) return
+    void overlay.confirm(QUESTION).then((leaves) => {
+      const next = waiting.current
+      waiting.current = null
+      if (leaves) {
+        latest.current.proceed?.()
+        return
+      }
+      latest.current.reset?.()
+      if (next) runFree(next)
+    })
+  }, [isBlocked, overlay, runFree])
+
+  // The browser asks in its own words when the tab is closed or loaded again.
+  useEffect(() => {
+    if (!hasChanges) return
+    /** Asks in the words of the app. */
+    const ask = () => overlay.confirm(QUESTION)
+    /** Makes the browser ask. */
+    function askOnClose(event: BeforeUnloadEvent) {
+      event.preventDefault()
+    }
+    askForm = ask
+    window.addEventListener('beforeunload', askOnClose)
+    return () => {
+      if (askForm === ask) askForm = null
+      window.removeEventListener('beforeunload', askOnClose)
+    }
+  }, [hasChanges, overlay])
+
+  return useCallback(
+    (go) => {
+      if (!isHere.current) return
+      // The question is about the page that is open now, so the page must not change under it.
+      if (latest.current.state === 'blocked') waiting.current = go
+      else runFree(go)
+    },
+    [runFree],
+  )
 }
