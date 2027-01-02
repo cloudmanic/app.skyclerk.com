@@ -145,6 +145,7 @@ type Datastore interface {
 
 	// TimeSettings
 	GetTimeSettings(accountId uint) (TimeSettings, error)
+	UpdateTimeSettings(accountId uint, input TimeSettingsInput) (TimeSettings, int64, error)
 
 	// What time is worth
 	PriceTimeEntry(entry *TimeEntry) error
