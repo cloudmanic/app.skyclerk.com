@@ -5,8 +5,10 @@
 //
 
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import { Columns, RowGroup, RuledStack, SectionLabel, Slip } from './groups'
+import userEvent from '@testing-library/user-event'
+import { createRef, useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { AddRow, Columns, Disclosure, FormSection, RowGroup, RuledStack, SectionLabel, Slip } from './groups'
 
 describe('SectionLabel', () => {
   it('is a heading, with something at the end of its line when given', () => {
@@ -97,6 +99,73 @@ describe('RuledStack', () => {
     )
     const rows = [...(container.firstElementChild?.children ?? [])]
     expect(rows.map((row) => row.textContent)).toEqual(['Name', 'Email'])
+  })
+})
+
+describe('FormSection', () => {
+  it('has a heading, its lines and a hint, each only when given', () => {
+    const { rerender } = render(
+      <FormSection title="Who they are" hint="The rest can wait.">
+        <label>Company</label>
+        {null}
+      </FormSection>,
+    )
+    expect(screen.getByRole('heading', { level: 2, name: 'Who they are' })).toBeInTheDocument()
+    expect(screen.getByText('Company')).toBeInTheDocument()
+    expect(screen.getByText('The rest can wait.')).toBeInTheDocument()
+    rerender(
+      <FormSection>
+        <label>Company</label>
+      </FormSection>,
+    )
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.queryByText('The rest can wait.')).toBeNull()
+  })
+})
+
+describe('AddRow', () => {
+  it('is a button that says what it adds, and can be given the keyboard', async () => {
+    const onClick = vi.fn()
+    const ref = createRef<HTMLButtonElement>()
+    render(<AddRow ref={ref} title="Add a person" onClick={onClick} testId="add" />)
+    const button = screen.getByRole('button', { name: 'Add a person' })
+    expect(button).toBe(screen.getByTestId('add'))
+    expect(button).toHaveAttribute('type', 'button')
+    expect(ref.current).toBe(button)
+    await userEvent.click(button)
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Disclosure', () => {
+  /** Holds whether the rows are open, the way a screen does. */
+  function Held() {
+    const [open, setOpen] = useState(false)
+    return (
+      <Disclosure title="More details" detail="2" open={open} onToggle={() => setOpen((was) => !was)}>
+        <p>Fax</p>
+        {null}
+        <p>Twitter</p>
+      </Disclosure>
+    )
+  }
+
+  it('opens and closes its rows, and tells screen readers which it is', async () => {
+    render(<Held />)
+    const button = screen.getByRole('button', { name: /More details/ })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).not.toHaveAttribute('aria-controls')
+    expect(button).toHaveTextContent('2')
+    expect(screen.queryByText('Fax')).toBeNull()
+
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const rows = document.getElementById(button.getAttribute('aria-controls') as string) as HTMLElement
+    expect([...rows.children].map((row) => row.textContent)).toEqual(['Fax', 'Twitter'])
+
+    await userEvent.keyboard('{Enter}')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Fax')).toBeNull()
   })
 })
 

@@ -12,7 +12,7 @@ import type { Account } from '../../api/types'
 import { useUsers } from '../../api/users'
 import { Pill } from '../../design/buttons'
 import { PickerRow, TextField } from '../../design/fields'
-import { Columns, RowGroup, RuledStack } from '../../design/groups'
+import { AddRow, Columns, FormSection, RowGroup, RuledStack } from '../../design/groups'
 import { Avatar, MoneyText, PenWord } from '../../design/marks'
 import { useOverlay } from '../../design/overlays'
 import { InfoRow, ListRow, NavRow } from '../../design/rows'
@@ -25,7 +25,7 @@ import { closingNote, summarizeBilling } from './billingSummary'
 import { currenciesByName, currencyByCode, currencyName } from './currencies'
 import { accountNameProblem } from './forms'
 import { LINKS } from './MoreScreen'
-import { AddRow, FormSection, LinkRow, listName, LooseText, useOwner } from './parts'
+import { LinkRow, listName, LooseText, useOwner } from './parts'
 
 /** The amount that shows how money will be written. It has thousands and cents, where formats differ most. */
 const SAMPLE_AMOUNT = 1234.56

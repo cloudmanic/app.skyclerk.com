@@ -5,6 +5,7 @@
 //
 
 import { act, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Me } from '../api/types'
 import { getSession, signIn } from '../lib/session'
@@ -12,6 +13,7 @@ import { memberFixture } from '../api/testing'
 import { renderScreen, TEST_ACCOUNT, TEST_ME } from '../test/render'
 import { fail, json, mockServer, type Handler } from '../test/server'
 import { Sidebar } from './Sidebar'
+import { useLeaveGuard } from './useLeaveGuard'
 
 /** A second business the test person can open. */
 const SECOND = { id: 2, name: 'Second Account LLC', owner_id: 99, locale: 'en-US', currency: 'USD', starred: false }
@@ -26,10 +28,16 @@ const GUEST: Me = { ...TEST_ME, accounts: [{ ...TEST_ACCOUNT, owner_id: 99 }] }
  * Draws the sidebar at an address for a person, inside a frame whose actions the test can watch. In a business that
  * is not theirs the person is a member unless told otherwise.
  */
-function renderSidebar({ me = TEST_ME, route = '/', members = json([memberFixture()]) }: { me?: Me; route?: string; members?: Handler } = {}) {
+function renderSidebar({ me = TEST_ME, route = '/', members = json([memberFixture()]), screen }: { me?: Me; route?: string; members?: Handler; screen?: ReactNode } = {}) {
   const shell = { addEntry: vi.fn(), snapReceipt: vi.fn() }
   mockServer({ 'GET /oauth/me': json(me), 'GET /api/v3/1/members': members, 'GET /api/v3/2/members': members })
-  return { ...renderScreen(<Sidebar className="for-the-test" />, { route, path: '*', shell }), shell }
+  return { ...renderScreen(<><Sidebar className="for-the-test" />{screen}</>, { route, path: '*', shell }), shell }
+}
+
+/** A form with something typed in it. */
+function ChangedForm() {
+  useLeaveGuard(true)
+  return null
 }
 
 /** Returns the names of the places in the sidebar, in their order. */
@@ -121,7 +129,7 @@ describe('Sidebar', () => {
     ['/invoices/5', 'Invoices'],
     ['/snapclerk', 'Snap!Clerk'],
     ['/more', 'More'],
-    ['/settings/contacts', 'More'],
+    ['/settings/clients', 'More'],
     ['/clients/12', 'More'],
     ['/support', 'More'],
   ])('marks the place %s belongs to as the current one', async (route, title) => {
@@ -186,6 +194,22 @@ describe('Sidebar', () => {
       expect(await screen.findByRole('button', { name: 'Account: Second Account LLC. Switch account' })).toBeInTheDocument()
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(window.localStorage.getItem('account_id')).toBe('2')
+    })
+
+    it('asks first when a form has changes', async () => {
+      const { user } = renderSidebar({ me: ME_WITH_TWO, screen: <ChangedForm /> })
+      for (const [answer, opened] of [
+        ['Keep editing', 1],
+        ['Leave', 2],
+      ] as const) {
+        await user.click(await screen.findByTestId('account-switcher'))
+        await user.click(screen.getByRole('radio', { name: 'Second Account LLC' }))
+        expect(await screen.findByTestId('dialog-title')).toHaveTextContent('Leave without saving?')
+        expect(getSession().accountId).toBe(1)
+        await user.click(screen.getByRole('button', { name: answer }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        await waitFor(() => expect(getSession().accountId).toBe(opened))
+      }
     })
 
     it('changes nothing when the open business is picked again', async () => {

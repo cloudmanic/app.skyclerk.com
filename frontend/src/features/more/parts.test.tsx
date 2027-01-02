@@ -8,7 +8,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderScreen } from '../../test/render'
 import { fail, json, mockServer } from '../../test/server'
-import { AddRow, FormSection, HeroPerson, LinkRow, listName, LooseText, ManagersOnly, OwnerOnly, RoleSection, RowAction } from './parts'
+import { HeroPerson, LinkRow, listName, LooseText, ManagersOnly, OwnerOnly, RoleSection, RowAction } from './parts'
 import { at, JANE_MEMBER, ME_MEMBER, meRoute, SAM, SAM_MEMBER, SAM_OWNS } from './testData'
 
 const MEMBERS = `GET ${at('/members')}`
@@ -22,43 +22,18 @@ describe('listName', () => {
   })
 })
 
-describe('LooseText and FormSection', () => {
-  it('draw their text, with a heading only when one is given', () => {
-    renderScreen(
-      <>
-        <LooseText>Quiet words</LooseText>
-        <FormSection title="Who they are" hint="A hint">
-          <span>Line one</span>
-        </FormSection>
-        <FormSection>
-          <span>Line two</span>
-        </FormSection>
-      </>,
-      { signedIn: false },
-    )
+describe('LooseText', () => {
+  it('draws its text', () => {
+    renderScreen(<LooseText>Quiet words</LooseText>, { signedIn: false })
     expect(screen.getByText('Quiet words')).toBeInTheDocument()
-    expect(screen.getAllByRole('heading')).toHaveLength(1)
-    expect(screen.getByRole('heading')).toHaveTextContent('Who they are')
-    expect(screen.getByText('A hint')).toBeInTheDocument()
-    expect(screen.getByText('Line two')).toBeInTheDocument()
   })
 })
 
-describe('AddRow and RowAction', () => {
-  it('call back on a click', async () => {
-    const add = vi.fn()
+describe('RowAction', () => {
+  it('calls back on a click', async () => {
     const act = vi.fn()
-    const { user } = renderScreen(
-      <>
-        <AddRow title="Add a label" onClick={add} testId="add" />
-        <RowAction label="Delete Travel" icon={<span>x</span>} danger onClick={act} />
-      </>,
-      { signedIn: false },
-    )
-    await user.click(screen.getByTestId('add'))
+    const { user } = renderScreen(<RowAction label="Delete Travel" icon={<span>x</span>} danger onClick={act} />, { signedIn: false })
     await user.click(screen.getByRole('button', { name: 'Delete Travel' }))
-    expect(screen.getByTestId('add')).toHaveTextContent('Add a label')
-    expect(add).toHaveBeenCalledTimes(1)
     expect(act).toHaveBeenCalledTimes(1)
   })
 })
@@ -87,6 +62,11 @@ describe('HeroPerson', () => {
     renderScreen(<HeroPerson name="Jane Baker" detail="jane@example.com" />, { signedIn: false })
     expect(screen.getByText('Jane Baker')).toBeInTheDocument()
     expect(screen.getByText('jane@example.com')).toBeInTheDocument()
+  })
+
+  it('can hold links in its quiet line', () => {
+    renderScreen(<HeroPerson name="Jane Baker" detail={<a href="mailto:jane@example.com">jane@example.com</a>} />, { signedIn: false })
+    expect(screen.getByRole('link', { name: 'jane@example.com' })).toHaveAttribute('href', 'mailto:jane@example.com')
   })
 
   it('draws no second line without a detail', () => {
@@ -164,6 +144,19 @@ describe('ManagersOnly', () => {
     server.on({ [MEMBERS]: json([{ ...JANE_MEMBER, role: 'admin' }]) })
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('The screen')).toBeInTheDocument()
+  })
+})
+
+describe('ManagersOnly with the words of its screen', () => {
+  it('says them while the role loads, and when it does not load', async () => {
+    mockServer({ ...meRoute(ME_MEMBER), [MEMBERS]: fail('No.', 500) })
+    renderScreen(
+      <ManagersOnly title="Clients" back="/more" loadingText="Loading your clients…" errorText="We could not load your clients.">
+        <p>The screen</p>
+      </ManagersOnly>,
+    )
+    expect(screen.getByText('Loading your clients…')).toBeInTheDocument()
+    expect(await screen.findByText('We could not load your clients.')).toBeInTheDocument()
   })
 })
 

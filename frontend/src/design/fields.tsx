@@ -4,7 +4,7 @@
 // Copyright: 2026 Cloudmanic Labs, LLC. All rights reserved.
 //
 
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type RefAttributes } from 'react'
 import { ChevronRight, CircleX, Eye, EyeOff, Search } from 'lucide-react'
 import { cx } from '../lib/cx'
 import { formatDayLong, parseDay, toDayString } from '../lib/dates'
@@ -65,7 +65,7 @@ export function FieldRow({ label, htmlFor, problem, hint, noteId, labelWidth = '
 /** The kinds of text a field takes, which set the keyboard and the browser's autofill. */
 export type TextKind = 'text' | 'name' | 'email' | 'password' | 'new-password' | 'number' | 'tel' | 'url'
 
-interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value' | 'type'> {
+interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value' | 'type'>, RefAttributes<HTMLInputElement> {
   label: string
   value: string
   onChange: (value: string) => void
@@ -73,6 +73,11 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'on
   problem?: string | null
   hint?: string
   labelWidth?: LabelWidth
+  /**
+   * Leaves the label row out, for a field inside a row or a table. The label then names the field for screen readers
+   * and stands in it while it is empty. Passwords have no bare form.
+   */
+  bare?: boolean
 }
 
 /** The classes of a text box in a form row. Every part that takes typed text in a row uses them. */
@@ -81,7 +86,7 @@ export const INPUT_CLASS = 't-field min-h-[52px] w-full min-w-0 bg-transparent t
 /**
  * A line of a form that takes typed text. Passwords get an eye to show what was typed.
  */
-export function TextField({ label, value, onChange, kind = 'text', problem, hint, labelWidth, id, className, ...rest }: TextFieldProps) {
+export function TextField({ label, value, onChange, kind = 'text', problem, hint, labelWidth, bare, id, className, ...rest }: TextFieldProps) {
   const ownId = useId()
   const inputId = id ?? ownId
   const [shows, setShows] = useState(false)
@@ -89,22 +94,41 @@ export function TextField({ label, value, onChange, kind = 'text', problem, hint
   const type = isSecret ? (shows ? 'text' : 'password') : kind === 'email' ? 'email' : kind === 'tel' ? 'tel' : kind === 'url' ? 'url' : 'text'
   const autoComplete =
     kind === 'email' ? 'email' : kind === 'password' ? 'current-password' : kind === 'new-password' ? 'new-password' : kind === 'tel' ? 'tel' : undefined
+  const note = problem || hint
+  const input = (
+    <input
+      id={inputId}
+      type={type}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      inputMode={kind === 'number' ? 'numeric' : undefined}
+      autoComplete={autoComplete}
+      autoCapitalize={kind === 'name' ? 'words' : kind === 'text' ? undefined : 'none'}
+      autoCorrect={kind === 'text' ? undefined : 'off'}
+      spellCheck={kind === 'text' ? undefined : false}
+      aria-label={bare ? label : undefined}
+      aria-invalid={problem ? true : undefined}
+      aria-describedby={bare && note ? `${inputId}note` : undefined}
+      placeholder={bare ? label : undefined}
+      className={INPUT_CLASS}
+      {...rest}
+    />
+  )
+  if (bare) {
+    return (
+      <div className={cx('min-w-0', className)}>
+        {input}
+        {note && (
+          <p id={`${inputId}note`} role={problem ? 'alert' : undefined} className={cx('t-meta pb-[9px]', problem ? 'text-out' : 'text-ink2')}>
+            {note}
+          </p>
+        )}
+      </div>
+    )
+  }
   return (
     <FieldRow label={label} htmlFor={inputId} problem={problem} hint={hint} labelWidth={labelWidth} className={className}>
-      <input
-        id={inputId}
-        type={type}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        inputMode={kind === 'number' ? 'numeric' : undefined}
-        autoComplete={autoComplete}
-        autoCapitalize={kind === 'name' ? 'words' : kind === 'text' ? undefined : 'none'}
-        autoCorrect={kind === 'text' ? undefined : 'off'}
-        spellCheck={kind === 'text' ? undefined : false}
-        aria-invalid={problem ? true : undefined}
-        className={INPUT_CLASS}
-        {...rest}
-      />
+      {input}
       {isSecret && (
         <button
           type="button"

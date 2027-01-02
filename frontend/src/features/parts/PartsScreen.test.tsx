@@ -41,6 +41,17 @@ describe('PartsScreen', () => {
     expect(screen.getByTestId('reported')).toHaveTextContent('95,00 €')
   })
 
+  it('has fields without a label row, and a row that opens more rows', async () => {
+    const { user } = renderScreen(<PartsScreen />, { route: '/parts', signedIn: false })
+    await user.type(screen.getByRole('textbox', { name: 'First name' }), 'Leo')
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Leo')
+    await user.click(screen.getByRole('switch', { name: 'Gets invoices' }))
+    expect(screen.getByRole('switch', { name: 'Gets invoices' })).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: /More details/ }))
+    await user.type(screen.getByLabelText('Fax'), '555')
+    expect(screen.getByLabelText('Fax')).toHaveValue('555')
+  })
+
   it('opens a sheet with a list in it', async () => {
     const { user } = renderScreen(<PartsScreen />, { route: '/parts', signedIn: false })
     await user.click(screen.getByRole('button', { name: 'Open a sheet' }))

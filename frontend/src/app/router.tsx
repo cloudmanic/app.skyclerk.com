@@ -5,7 +5,7 @@
 //
 
 import type { ComponentType } from 'react'
-import { Navigate, Outlet, ScrollRestoration, useLocation, type RouteObject } from 'react-router'
+import { generatePath, Navigate, Outlet, ScrollRestoration, useLocation, useParams, type RouteObject } from 'react-router'
 import { LoadingState } from '../design/states'
 import { AppShell, GuestOnly, RequireSignIn } from './AppShell'
 import { Ping } from './Ping'
@@ -33,11 +33,14 @@ function Root() {
 }
 
 /**
- * Sends an address the app used to have to the one that replaced it, and keeps what came after the `?`.
+ * Sends an address the app used to have to the one that replaced it, and keeps its parts, such as an id, and what came
+ * after the `?`. `query` is put in front of that, where the new screen needs it to show the same thing.
  */
-function Moved({ to }: { to: string }) {
+function Moved({ to, query = '' }: { to: string; query?: string }) {
+  const params = useParams()
   const { search } = useLocation()
-  return <Navigate to={to + search} replace />
+  const all = [query, search.slice(1)].filter(Boolean).join('&')
+  return <Navigate to={generatePath(to, params) + (all && `?${all}`)} replace />
 }
 
 /** What shows while the first screen downloads. */
@@ -112,9 +115,13 @@ export const routes: RouteObject[] = [
               { path: 'settings/account', lazy: screen(() => import('../features/more/AccountSettingsScreen'), (m) => m.AccountSettingsScreen) },
               { path: 'settings/users', lazy: screen(() => import('../features/more/UsersScreen'), (m) => m.UsersScreen) },
               { path: 'settings/users/add', lazy: screen(() => import('../features/more/InviteUserScreen'), (m) => m.InviteUserScreen) },
-              { path: 'settings/contacts', lazy: screen(() => import('../features/more/ContactsScreen'), (m) => m.ContactsScreen) },
-              { path: 'settings/contacts/new', lazy: screen(() => import('../features/more/ContactEditorScreen'), (m) => m.ContactEditorScreen) },
-              { path: 'settings/contacts/:id', lazy: screen(() => import('../features/more/ContactEditorScreen'), (m) => m.ContactEditorScreen) },
+              { path: 'settings/clients', lazy: screen(() => import('../features/more/ContactsScreen'), (m) => m.ContactsScreen) },
+              // `/settings/clients/new` is this route too. A new client gets its own address while its form is still open,
+              // and a route of its own would start the form again.
+              { path: 'settings/clients/:id', lazy: screen(() => import('../features/more/ContactEditorScreen'), (m) => m.ContactEditorScreen) },
+              { path: 'clients/:id', lazy: screen(() => import('../features/clients/ClientScreen'), (m) => m.ClientScreen) },
+              { path: 'settings/contacts', element: <Moved to="/settings/clients" query="tab=everyone" /> },
+              { path: 'settings/contacts/:id', element: <Moved to="/settings/clients/:id" /> },
               { path: 'settings/categories-labels', lazy: screen(() => import('../features/more/CategoriesLabelsScreen'), (m) => m.CategoriesLabelsScreen) },
               { path: 'settings/billing', lazy: screen(() => import('../features/more/BillingScreen'), (m) => m.BillingScreen) },
               { path: 'support', lazy: screen(() => import('../features/more/SupportScreen'), (m) => m.SupportScreen) },

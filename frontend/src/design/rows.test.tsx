@@ -250,6 +250,19 @@ describe('TotalsStrip', () => {
     expect(figureFor('Entries')).toHaveTextContent('32')
   })
 
+  it('colours a text that is given a way, and no other', () => {
+    render(
+      <TotalsStrip
+        items={[
+          { label: 'outstanding', text: '$1,200.00' },
+          { label: 'late', text: '$400.00', flow: 'out' },
+        ]}
+      />,
+    )
+    expect(figureFor('late')).toHaveClass('text-out')
+    expect(figureFor('outstanding')).toHaveClass('text-ink')
+  })
+
   it('writes zero for an item that has neither an amount nor text', () => {
     render(<TotalsStrip items={[{ label: 'Profit' }]} />)
     expect(figureFor('Profit')).toHaveTextContent('$0.00')

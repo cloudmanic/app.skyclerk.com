@@ -10,14 +10,14 @@ import { createCategory, deleteCategory, updateCategory, useCategories } from '.
 import { useRefresh } from '../../api/core'
 import { createLabel, deleteLabel, updateLabel, useLabels } from '../../api/labels'
 import { WordTabs } from '../../design/buttons'
-import { RowGroup } from '../../design/groups'
+import { AddRow, RowGroup } from '../../design/groups'
 import { useOverlay } from '../../design/overlays'
 import { ListRow } from '../../design/rows'
 import { Screen } from '../../design/screen'
 import { ErrorState, LoadingState } from '../../design/states'
 import { errorMessage, fieldError } from '../../lib/api'
 import { cx } from '../../lib/cx'
-import { AddRow, RowAction } from './parts'
+import { RowAction } from './parts'
 import { canDelete, deleteWarning, detail, GROUP_ORDER, groupOf, GROUPS, lockedMessage, sortingItems, type SortingGroup, type SortingItem } from './sorting'
 
 const ICON = { size: 17, strokeWidth: 2.3, 'aria-hidden': true } as const

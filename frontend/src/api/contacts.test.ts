@@ -10,6 +10,7 @@ import { track } from '../lib/analytics'
 import { signInForTest } from '../test/render'
 import { fail, failFields, json, mockServer, NO_CONTENT, page } from '../test/server'
 import {
+  archiveContact,
   contactBody,
   contactName,
   CONTACTS_PAGE_SIZE,
@@ -18,6 +19,7 @@ import {
   findOrCreateContact,
   getContact,
   listContacts,
+  restoreContact,
   updateContact,
   useContact,
   useContacts,
@@ -79,6 +81,14 @@ describe('contactBody', () => {
     expect(body).not.toHaveProperty('avatar_url')
     expect(Object.keys(body)).toHaveLength(16)
   })
+
+  it('sends the second address line and the client mark only when they are given, and never the figures', () => {
+    const body = contactBody(contactFixture({ address2: ' Suite 4 ', is_client: false, archived_at: null, display_name: 'Home Depot', active_project_count: 2, unbilled_cents: 5, outstanding_cents: 6, late_cents: 7 }))
+    expect(Object.keys(body)).toHaveLength(18)
+    expect(body).toMatchObject({ address2: 'Suite 4', is_client: false })
+    expect(contactBody({ name: 'Acme' })).not.toHaveProperty('is_client')
+    expect(contactBody({ name: 'Acme' })).not.toHaveProperty('address2')
+  })
 })
 
 describe('listContacts', () => {
@@ -94,6 +104,12 @@ describe('listContacts', () => {
     const server = mockServer({ 'GET /api/v3/1/contacts': page([]) })
     await listContacts({ search: ' depot ', limit: 5, page: 2, order: 'ContactsId', sort: 'DESC' })
     expect(server.requests[0].query).toEqual({ page: '2', limit: '5', search: 'depot', order: 'ContactsId', sort: 'DESC' })
+  })
+
+  it('sends the kind, and the order of the names people go by', async () => {
+    const server = mockServer({ 'GET /api/v3/1/contacts': page([]) })
+    await listContacts({ kind: 'archived', order: 'display_name' })
+    expect(server.requests[0].query).toEqual({ kind: 'archived', page: '1', limit: '50', order: 'display_name' })
   })
 
   it('can ask for every contact at once, and knows that list has no next page', async () => {
@@ -167,6 +183,26 @@ describe('deleteContact', () => {
   it('throws the server\'s reason when entries still use the contact', async () => {
     mockServer({ 'DELETE /api/v3/1/contacts/51': fail('Can not delete contact. It is in use by one or more ledger entries.') })
     await expect(deleteContact(51)).rejects.toMatchObject({ status: 400, message: 'Can not delete contact. It is in use by one or more ledger entries.' })
+    expect(track).not.toHaveBeenCalled()
+  })
+})
+
+describe('archiveContact and restoreContact', () => {
+  it('put a client away and bring it back, and record it', async () => {
+    const server = mockServer({
+      'POST /api/v3/1/contacts/51/archive': json(contactFixture({ archived_at: '2026-12-03T12:00:00Z' })),
+      'POST /api/v3/1/contacts/51/restore': json(contactFixture({ archived_at: null })),
+    })
+    expect((await archiveContact(51)).archived_at).toBe('2026-12-03T12:00:00Z')
+    expect(track).toHaveBeenLastCalledWith('client-archive')
+    expect((await restoreContact(51)).archived_at).toBeNull()
+    expect(track).toHaveBeenLastCalledWith('client-restore')
+    expect(server.requests).toHaveLength(2)
+  })
+
+  it('throw the refusal with what is in the way, and record nothing', async () => {
+    mockServer({ 'POST /api/v3/1/contacts/51/archive': { status: 409, body: { error: 'Archive its projects first.', code: 'active_projects', details: { projects: [{ id: 3, name: 'Brand guide' }] } } } })
+    await expect(archiveContact(51)).rejects.toMatchObject({ status: 409, code: 'active_projects', details: { projects: [{ id: 3, name: 'Brand guide' }] } })
     expect(track).not.toHaveBeenCalled()
   })
 })

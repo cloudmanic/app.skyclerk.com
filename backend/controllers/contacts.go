@@ -246,6 +246,8 @@ func (t *Controller) CreateContact(c *gin.Context) {
 	o.Facebook = strings.Trim(o.Facebook, " ")
 	o.Linkedin = strings.Trim(o.Linkedin, " ")
 	o.Website = strings.Trim(o.Website, " ")
+	o.Fax = strings.Trim(o.Fax, " ")
+	o.AccountNumber = strings.Trim(o.AccountNumber, " ")
 
 	// Create category
 	err := t.db.CreateContact(&o)
@@ -268,8 +270,8 @@ func (t *Controller) CreateContact(c *gin.Context) {
 }
 
 //
-// UpdateContact - Update a contact within the account. A field that is left out is emptied, except is_client and
-// address2: apps that do not know these two must not turn a client back into a plain contact.
+// UpdateContact - Update a contact within the account. A field that is left out is emptied, except is_client, address2,
+// fax and account_number: apps that do not send these must not turn a client back into a plain contact, or lose text.
 //
 func (t *Controller) UpdateContact(c *gin.Context) {
 
@@ -292,7 +294,7 @@ func (t *Controller) UpdateContact(c *gin.Context) {
 
 	// Setup Contact obj
 	o := models.Contact{}
-	sent := sentFields(c, "is_client", "address2")
+	sent := sentFields(c, "is_client", "address2", "fax", "account_number")
 
 	// Here we parse the JSON sent in, assign it to a struct, set validation errors if any.
 	if t.ValidateRequest(c, &o, "update") != nil {
@@ -325,6 +327,14 @@ func (t *Controller) UpdateContact(c *gin.Context) {
 
 		if sent["address2"] {
 			con.Address2 = strings.Trim(o.Address2, " ")
+		}
+
+		if sent["fax"] {
+			con.Fax = strings.Trim(o.Fax, " ")
+		}
+
+		if sent["account_number"] {
+			con.AccountNumber = strings.Trim(o.AccountNumber, " ")
 		}
 
 		if sent["is_client"] && con.IsClient && !o.IsClient {
