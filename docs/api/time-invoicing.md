@@ -1073,8 +1073,8 @@ All problems of one request come together in `errors`. A problem in a list has i
 
 Everything that the caller can track time to, and what they used last. Every timer uses this one call.
 
-Who: every role. The reply holds no money and no contact details, and is the same for everybody, apart from `recent`
-and `last_used`.
+Who: every role. The reply holds no money and no contact details. It is the same for everybody, apart from `recent`,
+`last_used` and the recent projects that a search or the limit would leave out.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -1122,8 +1122,9 @@ and `last_used`.
 }
 ```
 
-- `clients` has every pair of project and task that time can go to, and no other. An archived project, an archived task,
-  a task that was removed from the project, and a client with nothing left are not in it.
+- Without `search`, and when `truncated` is false, `clients` has every pair of project and task that time can go to. It
+  never has another one: an archived project, an archived task, a task that was removed from the project, and a client
+  with nothing left are not in it.
 - Clients, projects and tasks are sorted by name, without regard to letter case.
 - `id` of a task is the value to send as `task_id`.
 - `billable` of a task says what an entry would be: the project is not `non_billable`, and the task is billable on it.
@@ -1148,9 +1149,17 @@ How a client uses it:
 
 - Load it at the start, when the picker opens, and when the window gets the focus. Send the `ETag` each time.
 - Keep the copy on the device, for each business and each person, so that the picker works without a connection.
-- Do not check whether a pair is still allowed. Send it. If the project was archived a minute ago, the server answers 409
-  `project_archived`, and the client loads the picker again.
+- Do not check whether a pair is still allowed. Send it. If that changed a minute ago, the server refuses it, and the
+  client loads the picker again. The refusals are 409 `project_archived`, 409 `task_archived`, 422 `task_not_on_project`,
+  and 400 `validation_failed` on `project_id` or `task_id` for one that was deleted.
 - After a timer starts, move its pair to the front of `recent` yourself. The next load confirms it.
+
+Errors:
+
+| Status | Code | When |
+|---|---|---|
+| 401 | none | Not signed in, or not in this business |
+| 500 | `server_error` | A fault on our side. Keep using your copy |
 
 ### Time settings
 

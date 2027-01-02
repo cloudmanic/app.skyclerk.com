@@ -252,20 +252,22 @@ func TestBindAndValidate07(t *testing.T) {
 }
 
 //
-// TestAddMiddleware01 - a page on another address may ask whether its copy is still good, and may read the ETag.
+// TestAddMiddleware01 - a page on another address may ask whether its copy is still good, and may read the ETag. An id
+// in the address must be a number.
 //
 func TestAddMiddleware01(t *testing.T) {
 	t.Setenv("SITE_URL", "https://app.skyclerk.example")
+	t.Setenv("LOCAL_IP", "127.0.0.1")
 	gin.SetMode("release")
 
 	c := &Controller{}
 	r := gin.New()
 	c.addMiddleware(r)
-	r.GET("/things", func(g *gin.Context) { g.Header("ETag", `W/"abc"`) })
+	r.GET("/things/:id", func(g *gin.Context) { g.Header("ETag", `W/"abc"`) })
 
 	// send makes a request from the address of the web app.
-	send := func(method string, headers map[string]string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "/things", nil)
+	send := func(method string, path string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
 		req.Header.Set("Origin", "https://app.skyclerk.example")
 
 		for name, value := range headers {
@@ -278,18 +280,20 @@ func TestAddMiddleware01(t *testing.T) {
 		return w
 	}
 
-	w := send("OPTIONS", map[string]string{"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization,if-none-match"})
+	w := send("OPTIONS", "/things/5", map[string]string{"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization,if-none-match"})
 	st.Expect(t, w.Code < 300, true)
 	st.Expect(t, w.Header().Get("Access-Control-Allow-Origin"), "https://app.skyclerk.example")
 	allowed := strings.Split(strings.ToLower(w.Header().Get("Access-Control-Allow-Headers")), ",")
 	st.Expect(t, slices.Contains(allowed, "if-none-match"), true)
 	st.Expect(t, slices.Contains(allowed, "authorization"), true)
 
-	w = send("GET", nil)
+	w = send("GET", "/things/5", nil)
 	st.Expect(t, w.Code, 200)
 	exposed := strings.Split(strings.ToLower(w.Header().Get("Access-Control-Expose-Headers")), ",")
 	st.Expect(t, slices.Contains(exposed, "etag"), true)
 	st.Expect(t, slices.Contains(exposed, "x-last-page"), true)
+
+	st.Expect(t, send("GET", "/things/web", nil).Code, 400)
 }
 
 /* End File */

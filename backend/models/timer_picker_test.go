@@ -113,7 +113,7 @@ func TestGetTimerPicker02(t *testing.T) {
 	bob := addContact(t, s.db, Contact{FirstName: "bob", LastName: "Stone"})
 	emil := addContact(t, s.db, Contact{Name: "Émile B"})
 	emma := addContact(t, s.db, Contact{Name: "émile a"})
-	twin := addContact(t, s.db, Contact{Name: "acme studio", FirstName: "Hidden", LastName: "Person"})
+	twin := addContact(t, s.db, Contact{Name: "Acme Studio"})
 
 	for _, client := range []Contact{zoe, bob, emil, emma} {
 		s.with(client, "One", s.design)
@@ -131,7 +131,7 @@ func TestGetTimerPicker02(t *testing.T) {
 	s.create(draft)
 
 	st.Expect(t, outline(s.picker("")), "Acme Studio: B* (admin*, Design*, Meetings*, Travel*), d* (Design*), éclair a* (Design*), Éclair B* (Design*); "+
-		"acme studio: a* (Design*), c* (Design*); bob Stone: One* (Design*); zebra: One* (Design*); émile a: One* (Design*); Émile B: One* (Design*)")
+		"Acme Studio: a* (Design*), c* (Design*); bob Stone: One* (Design*); zebra: One* (Design*); émile a: One* (Design*); Émile B: One* (Design*)")
 }
 
 //
@@ -258,8 +258,12 @@ func TestGetTimerPicker05(t *testing.T) {
 		}
 
 		st.Expect(t, len(pairs), allowed)
-		st.Expect(t, len(picker.Recent), 0)
 		st.Expect(t, allowed > 3, true)
+
+		// A mixed row takes none of the five places for recent pairs either.
+		recent, err := recentPairs(s.db, accountId, s.owner.Id)
+		st.Expect(t, err, nil)
+		st.Expect(t, len(recent), 0)
 	}
 }
 
