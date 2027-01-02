@@ -335,4 +335,70 @@ func TestGetInvoiceRecipients01(t *testing.T) {
 	expectRefusal(t, err, 404, "not_found")
 }
 
+//
+// TestGetContactUse02 - projects, and the time on them, of this contact in this business. Only active projects are
+// named.
+//
+func TestGetContactUse02(t *testing.T) {
+	s := newProjectTest(t)
+	active, archived := s.create(s.draft("Website")), s.create(s.draft("Old"))
+	draft := s.draft("Theirs")
+	draft.Project.ContactId = addContact(t, s.db, Contact{Name: "Northwind"}).Id
+	other := s.create(draft)
+
+	s.time(active.Id, s.design.Id, nil)
+	s.time(archived.Id, s.design.Id, nil)
+	s.time(other.Id, s.design.Id, nil)
+	deleted := s.time(active.Id, s.design.Id, nil)
+	st.Assert(t, s.db.New().Delete(&deleted).Error, nil)
+	st.Assert(t, s.db.ArchiveProject(33, archived.Id), nil)
+
+	use, err := s.db.GetContactUse(33, s.acme.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, use, ContactUse{Projects: 2, TimeEntries: 2, ActiveProjects: []ProjectRef{{Id: active.Id, Name: "Website"}}})
+
+	use, err = s.db.GetContactUse(34, s.acme.Id)
+	st.Expect(t, err, nil)
+	st.Expect(t, use, ContactUse{})
+}
+
+//
+// TestArchiveClient03 - an active project stops an archive, and an archived one stops only a delete. A project that is
+// gone stops nothing.
+//
+func TestArchiveClient03(t *testing.T) {
+	s := newProjectTest(t)
+	project := s.create(s.draft("Website"))
+
+	err := s.db.ArchiveClient(33, s.acme.Id)
+	expectRefusal(t, err, 409, "active_projects")
+	st.Expect(t, err.(*apperr.Error).Details, map[string]interface{}{"projects": []ProjectRef{{Id: project.Id, Name: "Website"}}})
+	expectRefusal(t, s.db.DeleteContactByAccountAndId(33, s.acme.Id), 409, "in_use")
+
+	st.Assert(t, s.db.ArchiveProject(33, project.Id), nil)
+	st.Expect(t, s.db.ArchiveClient(33, s.acme.Id), nil)
+	expectRefusal(t, s.db.DeleteContactByAccountAndId(33, s.acme.Id), 409, "in_use")
+
+	st.Assert(t, s.db.DeleteProjectByAccountAndId(33, project.Id), nil)
+	st.Expect(t, s.db.DeleteContactByAccountAndId(33, s.acme.Id), nil)
+}
+
+//
+// TestFillClientFigures01 - each client gets the number of its own active projects.
+//
+func TestFillClientFigures01(t *testing.T) {
+	s := newProjectTest(t)
+	s.create(s.draft("Website"))
+	s.create(s.draft("Brand guide"))
+	st.Assert(t, s.db.ArchiveProject(33, s.create(s.draft("Old")).Id), nil)
+	other := addContact(t, s.db, Contact{Name: "Northwind"})
+
+	clients := []Client{{Contact: other}, {Contact: s.acme}}
+	st.Expect(t, s.db.FillClientFigures(33, clients), nil)
+	st.Expect(t, clients[0].ActiveProjectCount, 0)
+	st.Expect(t, clients[1].ActiveProjectCount, 2)
+	st.Expect(t, clients[1].UnbilledCents, int64(0))
+	st.Expect(t, s.db.FillClientFigures(33, nil), nil)
+}
+
 /* End File */

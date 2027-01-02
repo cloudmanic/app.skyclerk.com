@@ -104,6 +104,23 @@ type Datastore interface {
 	ArchiveTask(accountId uint, id uint) error
 	RestoreTask(accountId uint, id uint) error
 	DeleteTaskByAccountAndId(accountId uint, id uint) error
+	GetTaskCounts(accountId uint, ids []uint) (map[uint]TaskCounts, error)
+	AddTaskToActiveProjects(accountId uint, id uint) (added int, restored int, unchanged int, err error)
+
+	// Project
+	GetProjectByAccountAndId(accountId uint, id uint) (Project, error)
+	GetProjectDetails(accountId uint, id uint) (ProjectDetails, error)
+	GetProjectUse(accountId uint, id uint) (ProjectUse, error)
+	QueryProjects(accountId uint, q ProjectQuery) ([]ProjectRow, int, error)
+	CreateProject(draft *ProjectDraft) (bool, error)
+	UpdateProject(draft ProjectDraft) error
+	UpdateProjectTasks(accountId uint, id uint, tasks []ProjectTaskInput) error
+	UpdateProjectMembers(accountId uint, id uint, members []ProjectMemberInput) error
+	ArchiveProject(accountId uint, id uint) error
+	RestoreProject(accountId uint, id uint) error
+	DuplicateProject(accountId uint, id uint, wanted ProjectCopy) (Project, bool, error)
+	DeleteProjectByAccountAndId(accountId uint, id uint) error
+	CheckTrackable(accountId uint, projectId uint, taskId uint) error
 
 	// Label
 	GetLabelByAccountAndId(accountId uint, labelId uint) (Label, error)
@@ -133,6 +150,7 @@ type Datastore interface {
 	GetAccountMember(accountId uint, userId uint) (AccountMember, error)
 	GetAccountMemberByAccountAndId(accountId uint, id uint) (AccountMember, error)
 	GetMemberRole(accountId uint, userId uint) (string, error)
+	GetOwnerRate(accountId uint) (int64, error)
 	GetUsersWhoSeeBooks(accountId uint) []User
 	ArchiveMember(accountId uint, userId uint) error
 	TransferOwnership(accountId uint, newOwnerId uint) error

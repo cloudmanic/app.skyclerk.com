@@ -100,11 +100,7 @@ func (t *Controller) newClients(accountId uint, contacts []models.Contact) ([]mo
 func withApiMoments(contact models.Contact) models.Contact {
 	contact.CreatedAt = apiMoment(contact.CreatedAt)
 	contact.UpdatedAt = apiMoment(contact.UpdatedAt)
-
-	if contact.ArchivedAt != nil {
-		archivedAt := apiMoment(*contact.ArchivedAt)
-		contact.ArchivedAt = &archivedAt
-	}
+	contact.ArchivedAt = apiMomentOrNil(contact.ArchivedAt)
 
 	return contact
 }
@@ -114,6 +110,19 @@ func withApiMoments(contact models.Contact) models.Contact {
 //
 func apiMoment(moment time.Time) time.Time {
 	return moment.UTC().Truncate(time.Second)
+}
+
+//
+// apiMomentOrNil is apiMoment for a moment that may not be set.
+//
+func apiMomentOrNil(moment *time.Time) *time.Time {
+	if moment == nil {
+		return nil
+	}
+
+	written := apiMoment(*moment)
+
+	return &written
 }
 
 //
